@@ -59,16 +59,24 @@ func (s *BrandingService) GetBranding() (*BrandingConfigResponse, error) {
 	return s.store.Load().ToResponse(), nil
 }
 
+// UpdateBrandingInput is the writable subset of BrandingConfig.
+// NotFoundContact is optional — an empty string means "don't show a contact
+// line" (see BrandingConfig.NotFoundContact).
+type UpdateBrandingInput struct {
+	SiteName        string
+	NotFoundContact string
+}
+
 // UpdateBranding updates the branding configuration
-func (s *BrandingService) UpdateBranding(siteName string) error {
+func (s *BrandingService) UpdateBranding(in UpdateBrandingInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	cfg := s.store.Load()
 
-	// Validate site name
 	ve := sharederrors.NewValidationErrors()
-	trimmedSiteName := strings.TrimSpace(siteName)
+	trimmedSiteName := strings.TrimSpace(in.SiteName)
+	trimmedNotFoundContact := strings.TrimSpace(in.NotFoundContact)
 
 	switch {
 	case trimmedSiteName == "":
@@ -79,11 +87,27 @@ func (s *BrandingService) UpdateBranding(siteName string) error {
 		ve.Add("siteName", "Site name contains invalid control characters")
 	}
 
+	// Unlike site name, the contact is optional — empty just hides the
+	// contact line — so it's only validated when non-empty. It's also
+	// interpolated into a single-line translated sentence, so (unlike site
+	// name) a newline isn't a reasonable value either.
+	if trimmedNotFoundContact != "" {
+		switch {
+		case len(trimmedNotFoundContact) > cfg.BrandingConstraints.MaxNotFoundContactLength:
+			ve.Add("notFoundContact", fmt.Sprintf("Contact must not exceed %d characters", cfg.BrandingConstraints.MaxNotFoundContactLength))
+		case strings.ContainsAny(trimmedNotFoundContact, "\r\n"):
+			ve.Add("notFoundContact", "Contact must be a single line")
+		case containsControlCharacters(trimmedNotFoundContact):
+			ve.Add("notFoundContact", "Contact contains invalid control characters")
+		}
+	}
+
 	if ve.HasErrors() {
 		return ve
 	}
 
 	cfg.SiteName = trimmedSiteName
+	cfg.NotFoundContact = trimmedNotFoundContact
 
 	if err := s.store.Save(cfg); err != nil {
 		return sharederrors.NewLocalizedError(
