@@ -14,6 +14,12 @@
     "label": "Nombre del sitio",
     "placeholder": "LeafWiki"
   },
+  "notFoundPage": {
+    "title": "Contacto de Página No Encontrada",
+    "description": "Se muestra como una línea adicional debajo del mensaje predeterminado para una URL que no existe, y también, a propósito, para una página a la que alguien no tiene acceso de lectura, para que una denegación nunca revele que una página existe. Déjalo en blanco para ocultarla.",
+    "contactLabel": "Contacto",
+    "contactPlaceholder": "wiki-admin@example.com"
+  },
   "logo": {
     "title": "Logotipo",
     "description": "El logotipo que se muestra en el encabezado junto al nombre del sitio.",
