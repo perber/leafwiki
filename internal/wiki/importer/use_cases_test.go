@@ -141,3 +141,16 @@ func assertMessageDoesNotLeakInternalDetail(t *testing.T, localized *sharederror
 		}
 	}
 }
+
+// An import started while the wiki shuts down gets a localized error, not a
+// raw one that would surface as a generic 500.
+func TestExecuteImportUseCase_Execute_MapsImporterClosedError(t *testing.T) {
+	svc := newTestImporterService(t, nil, tree.NewSlugService(nil))
+	svc.Close()
+
+	_, err := NewExecuteImportUseCase(svc).Execute(context.Background(), ExecuteImportInput{UserID: "u1"})
+	localized, ok := sharederrors.AsLocalizedError(err)
+	if !ok || localized.Code != "importer_state_unavailable" {
+		t.Fatalf("expected LocalizedError importer_state_unavailable, got %v", err)
+	}
+}
