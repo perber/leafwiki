@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
@@ -72,6 +75,13 @@ func (f *rootReservedFixture) moveDraftNamed(slug, parentID string) error {
 		Execute(context.Background(), pages.MovePageInput{UserID: "user1", ID: draft.ID, Version: draft.Version(), ParentID: parentID})
 }
 
+func (f *rootReservedFixture) applyRefactor(page *tree.Page, in pages.RefactorPreviewInput) error {
+	in.PageID = page.ID
+	_, err := pages.NewApplyPageRefactorUseCase(f.deps.tree, f.deps.slug, f.deps.revision, f.deps.links, slog.Default(), nil).
+		Execute(context.Background(), pages.RefactorApplyInput{UserID: "user1", Version: page.Version(), RefactorPreviewInput: in, RewriteLinks: true})
+	return err
+}
+
 func (f *rootReservedFixture) previewRefactor(page *tree.Page, in pages.RefactorPreviewInput) error {
 	in.PageID = page.ID
 	_, err := pages.NewPreviewPageRefactorUseCase(f.deps.tree, f.deps.slug, f.deps.links, slog.Default()).Execute(context.Background(), in)
@@ -125,6 +135,16 @@ func TestPageUseCases_RootReservedSlug_RejectedAtRootAllowedBelow(t *testing.T) 
 			return f.previewRefactor(f.draft, pages.RefactorPreviewInput{Kind: pages.RefactorKindMove, NewParentID: &f.notes.ID})
 		}},
 		{name: "ensure path under settings", run: func(f *rootReservedFixture) error { return f.ensurePath("settings/x") }, wantField: "path"},
+		{name: "create Settings (capitalised) at root", run: func(f *rootReservedFixture) error { return f.create(nil, "Settings") }, wantField: "slug"},
+		{name: "create static at root", run: func(f *rootReservedFixture) error { return f.create(nil, "static") }, wantField: "slug"},
+		{name: "copy as HISTORY to root", run: func(f *rootReservedFixture) error { return f.copyTo(nil, "HISTORY") }, wantField: "slug"},
+		{name: "refactor rename to settings at root", run: func(f *rootReservedFixture) error {
+			return f.applyRefactor(f.notes, pages.RefactorPreviewInput{Kind: pages.RefactorKindRename, Title: "Settings", Slug: "settings", Content: &f.notes.Content})
+		}, wantField: "slug"},
+		{name: "refactor rename to settings below root", run: func(f *rootReservedFixture) error {
+			return f.applyRefactor(f.draft, pages.RefactorPreviewInput{Kind: pages.RefactorKindRename, Title: "Settings", Slug: "settings", Content: &f.draft.Content})
+		}},
+		{name: "ensure path to a top-level route name", run: func(f *rootReservedFixture) error { return f.ensurePath("api") }, wantField: "path"},
 		{name: "ensure path to a nested settings", run: func(f *rootReservedFixture) error { return f.ensurePath("docs/settings") }},
 	}
 	for _, tc := range tests {
@@ -154,5 +174,71 @@ func assertRootReservedFieldError(t *testing.T, err error, field string) {
 	}
 	if len(ve.Errors) != 1 || ve.Errors[0].Field != field || ve.Errors[0].Message != "slug is reserved at the top level" {
 		t.Fatalf("field errors = %+v, want one on %s with message %q", ve.Errors, field, "slug is reserved at the top level")
+	}
+}
+
+// The refactor preview checks a rename slug where the page lands, so it rejects
+// a rename to a top-level route name the same way apply does, and the rejected
+// refactor leaves linking pages and the page itself untouched.
+func TestPageRefactor_RenameToRootReservedSlug_PreviewAndApplyRejectWithoutRewritingLinks(t *testing.T) {
+	f := newRootReservedFixture(t)
+	refContent := "[Notes](/notes)"
+	draft, err := f.deps.tree.GetPage(f.draft.ID)
+	if err != nil {
+		t.Fatalf("GetPage(draft): %v", err)
+	}
+	if _, err := pages.NewUpdatePageUseCase(f.deps.tree, f.deps.slug, f.deps.orchestrator(), slog.Default(), nil).
+		Execute(context.Background(), pages.UpdatePageInput{UserID: "user1", ID: draft.ID, Version: draft.Version(), Title: draft.Title, Slug: draft.Slug, Content: &refContent, Kind: &draft.Kind}); err != nil {
+		t.Fatalf("link draft to notes: %v", err)
+	}
+
+	in := pages.RefactorPreviewInput{PageID: f.notes.ID, Kind: pages.RefactorKindRename, Title: "Settings", Slug: "settings", Content: &f.notes.Content}
+	_, err = pages.NewPreviewPageRefactorUseCase(f.deps.tree, f.deps.slug, f.deps.links, slog.Default()).Execute(context.Background(), in)
+	assertRootReservedFieldError(t, err, "slug")
+
+	assertRootReservedFieldError(t, f.applyRefactor(f.notes, in), "slug")
+	after, err := f.deps.tree.GetPage(f.draft.ID)
+	if err != nil {
+		t.Fatalf("GetPage(draft) after apply: %v", err)
+	}
+	if after.Content != refContent {
+		t.Fatalf("linking page content = %q after rejected refactor, want %q", after.Content, refContent)
+	}
+	if _, err := f.deps.tree.FindPageByRoutePath("notes"); err != nil {
+		t.Fatalf("notes moved despite rejected refactor: %v", err)
+	}
+}
+
+// A top-level page that predates the reservation can still be saved, retitled
+// and case-renamed through the use case, the way the editor saves it.
+func TestUpdatePageUseCase_LegacyRootReservedPage_StaysEditable(t *testing.T) {
+	deps := newTestDeps(t)
+	if err := os.MkdirAll(filepath.Join(deps.storageDir, "root"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(deps.storageDir, "root", "history.md"), []byte("# History\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := deps.tree.ReconstructTreeFromFS(); err != nil {
+		t.Fatalf("ReconstructTreeFromFS: %v", err)
+	}
+	update := pages.NewUpdatePageUseCase(deps.tree, deps.slug, deps.orchestrator(), slog.Default(), nil)
+
+	for _, step := range []struct{ title, slug string }{
+		{"History", "history"},
+		{"Project history", "history"},
+		{"Project history", "History"},
+	} {
+		page, err := deps.tree.FindPageByRoutePath(strings.ToLower(step.slug))
+		if err != nil {
+			page, err = deps.tree.FindPageByRoutePath(step.slug)
+		}
+		if err != nil {
+			t.Fatalf("find legacy page before %+v: %v", step, err)
+		}
+		content := "# " + step.title + "\n"
+		if _, err := update.Execute(context.Background(), pages.UpdatePageInput{UserID: "user1", ID: page.ID, Version: page.Version(), Title: step.title, Slug: step.slug, Content: &content, Kind: &page.Kind}); err != nil {
+			t.Fatalf("update legacy history page to %+v: %v", step, err)
+		}
 	}
 }

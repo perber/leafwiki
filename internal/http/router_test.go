@@ -954,6 +954,81 @@ func TestCreatePageEndpoint_PageAlreadyExists(t *testing.T) {
 	}
 }
 
+// A route name at the top level is a validation_error on the slug field, like
+// any other slug rule, so the form shows it under the slug input; its message
+// is the errors key the UI translates. assets is a slug validation error at
+// every level. A move has no slug field and gets page_slug_reserved.
+func TestPageEndpoints_RootReservedSlug_ErrorSurface(t *testing.T) {
+	w := createWikiTestInstance(t)
+	defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
+	router := createRouterTestInstance(w, t)
+	notes := createPageViaAPI(t, router, "Notes", "notes", nil, pageNodeKind())
+	docs := createPageViaAPI(t, router, "Docs", "docs", nil, pageNodeKind())
+	archive := createPageViaAPI(t, router, "Archive", "archive", nil, pageNodeKind())
+	nestedHistory := createPageViaAPI(t, router, "History", "history", &archive.ID, pageNodeKind())
+
+	type localized struct {
+		Error struct {
+			Code     string `json:"code"`
+			Template string `json:"template"`
+		} `json:"error"`
+	}
+	type validation struct {
+		Error  string `json:"error"`
+		Fields []struct {
+			Field   string `json:"field"`
+			Message string `json:"message"`
+		} `json:"fields"`
+	}
+
+	tests := []struct {
+		name         string
+		method       string
+		url          string
+		body         string
+		wantStatus   int
+		wantCode     string
+		wantFieldErr string
+		wantFieldMsg string
+	}{
+		{name: "create history at root", method: http.MethodPost, url: "/api/pages", body: `{"title":"History","slug":"history"}`, wantStatus: http.StatusBadRequest, wantFieldErr: "slug", wantFieldMsg: "slug is reserved at the top level"},
+		{name: "create History at root", method: http.MethodPost, url: "/api/pages", body: `{"title":"History","slug":"History"}`, wantStatus: http.StatusBadRequest, wantFieldErr: "slug", wantFieldMsg: "slug is reserved at the top level"},
+		{name: "rename to history at root", method: http.MethodPut, url: "/api/pages/" + notes.ID, body: `{"title":"Notes","slug":"history","content":"x","version":"` + notes.Version + `"}`, wantStatus: http.StatusBadRequest, wantFieldErr: "slug", wantFieldMsg: "slug is reserved at the top level"},
+		{name: "move history to root", method: http.MethodPut, url: "/api/pages/" + nestedHistory.ID + "/move", body: `{"parentId":"root","version":"` + nestedHistory.Version + `"}`, wantStatus: http.StatusBadRequest, wantCode: "page_slug_reserved"},
+		{name: "create history below root", method: http.MethodPost, url: "/api/pages", body: `{"title":"History","slug":"history","parentId":"` + docs.ID + `"}`, wantStatus: http.StatusCreated},
+		{name: "create assets at root", method: http.MethodPost, url: "/api/pages", body: `{"title":"Assets","slug":"assets"}`, wantStatus: http.StatusBadRequest, wantFieldErr: "slug"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := authenticatedRequest(t, router, tc.method, tc.url, strings.NewReader(tc.body))
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d; body %s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantCode != "" {
+				var resp localized
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("body %s: %v", rec.Body.String(), err)
+				}
+				if resp.Error.Code != tc.wantCode || resp.Error.Template != "slug is reserved at the top level" {
+					t.Fatalf("error = %+v, want code %s with the localized template; body %s", resp.Error, tc.wantCode, rec.Body.String())
+				}
+			}
+			if tc.wantFieldErr != "" {
+				var resp validation
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("body %s: %v", rec.Body.String(), err)
+				}
+				if resp.Error != "validation_error" || len(resp.Fields) != 1 || resp.Fields[0].Field != tc.wantFieldErr {
+					t.Fatalf("response = %+v, want validation_error on %s", resp, tc.wantFieldErr)
+				}
+				if tc.wantFieldMsg != "" && resp.Fields[0].Message != tc.wantFieldMsg {
+					t.Fatalf("field message = %q, want %q", resp.Fields[0].Message, tc.wantFieldMsg)
+				}
+			}
+		})
+	}
+}
+
 func TestGetTreeEndpoint(t *testing.T) {
 	w := createWikiTestInstance(t)
 	defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
