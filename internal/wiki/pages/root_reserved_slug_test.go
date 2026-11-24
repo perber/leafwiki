@@ -96,6 +96,7 @@ func TestPageUseCases_RootReservedSlug_RejectedAtRootAllowedBelow(t *testing.T) 
 		wantReserved bool   // reserved slug reported as tree.ErrSlugReserved
 	}{
 		{name: "create settings at root", run: func(f *rootReservedFixture) error { return f.create(nil, "settings") }, wantField: "slug"},
+		{name: "create history at root", run: func(f *rootReservedFixture) error { return f.create(nil, "history") }, wantField: "slug"},
 		{name: "create e at root", run: func(f *rootReservedFixture) error { return f.create(nil, "e") }, wantField: "slug"},
 		{name: "create settings below root", run: func(f *rootReservedFixture) error { return f.create(&f.docs.ID, "settings") }},
 		{name: "copy as settings to root", run: func(f *rootReservedFixture) error { return f.copyTo(nil, "settings") }, wantField: "slug"},

@@ -5,228 +5,35 @@ import (
 	"testing"
 )
 
-func TestGenerateUniqueChildSlug_NoConflict(t *testing.T) {
-	parent := &PageNode{
-		Children: []*PageNode{},
-	}
-
-	s := NewSlugService()
-	result := s.GenerateUniqueChildSlug(parent, "", "My Page")
-
-	if result != "my-page" {
-		t.Errorf("Expected 'my-page', got '%s'", result)
-	}
-}
-
-func TestGenerateUniqueChildSlug_WithConflict(t *testing.T) {
-	parent := &PageNode{
-		Children: []*PageNode{
-			{ID: "id", Slug: "my-page"},
-		},
-	}
-
-	s := NewSlugService()
-	result := s.GenerateUniqueChildSlug(parent, "new-id-same-parent", "My Page")
-
-	if result != "my-page-1" {
-		t.Errorf("Expected 'my-page-1', got '%s'", result)
-	}
-}
-
-func TestGenerateUniqueChildSlug_MultipleConflicts(t *testing.T) {
-	parent := &PageNode{
-		Children: []*PageNode{
-			{ID: "id1", Slug: "my-page"},
-			{ID: "id2", Slug: "my-page-1"},
-			{ID: "id3", Slug: "my-page-2"},
-		},
-	}
-
-	s := NewSlugService()
-	result := s.GenerateUniqueChildSlug(parent, "new-id", "My Page")
-
-	if result != "my-page-3" {
-		t.Errorf("Expected 'my-page-3', got '%s'", result)
-	}
-}
-
-func TestGenerateUniqueChildSlug_SlugShouldBeTheSame(t *testing.T) {
-	parent := &PageNode{
-		Children: []*PageNode{
-			{ID: "id1", Slug: "my-page"},
-		},
-	}
-
-	s := NewSlugService()
-	result := s.GenerateUniqueChildSlug(parent, "id1", "My Page")
-
-	if result != "my-page" {
-		t.Errorf("Expected 'my-page', got '%s'", result)
-	}
-}
-
-func TestGenerateUniqueChildSlug_SpecialCharacters(t *testing.T) {
-	parent := &PageNode{}
-
-	s := NewSlugService()
-	result := s.GenerateUniqueChildSlug(parent, "", "Äpfel & Bäume!")
-
-	if result != "apfel-and-baume" {
-		t.Errorf("Expected 'aepfel-and-baume', got '%s'", result)
-	}
-}
-
-func TestNormalizePath(t *testing.T) {
-	s := NewSlugService()
-
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"folder/subfolder/page.md", "folder/subfolder/page-md"},
-		{"My Folder/Another Folder/Page Title.md", "my-folder/another-folder/page-title-md"},
-		{"Äpfel & Bäume/Über uns.md", "apfel-and-baume/uber-uns-md"},
-		{"folder//subfolder///page.md", "folder/subfolder/page-md"},
-		{"/leading/slash/page.md", "leading/slash/page-md"},
-		{"only-file.md", "only-file-md"},
-		{"MediaWiki/Main_Page", "mediawiki/main_page"},
-	}
-
-	for _, test := range tests {
-
-		result, err := s.NormalizePath(test.input, true)
-		if err != nil {
-			t.Errorf("Unexpected error for input %v: %v", test.input, err)
-			continue
-		}
-
-		if result != test.expected {
-			t.Errorf("For input %v, expected %v but got %v", test.input, test.expected, result)
-		}
-	}
-}
-
-func TestIsValidSlug_AllowsUppercase(t *testing.T) {
-	s := NewSlugService()
-
-	if err := s.IsValidSlug("ABCD-efg"); err != nil {
-		t.Fatalf("expected uppercase slug to be valid, got %v", err)
-	}
-}
-
-func TestIsValidSlug_AllowsUnderscore(t *testing.T) {
-	s := NewSlugService()
-
-	if err := s.IsValidSlug("Main_Page-2"); err != nil {
-		t.Fatalf("expected underscore slug to be valid, got %v", err)
-	}
-	if err := s.IsValidSlug("main page"); err == nil {
-		t.Fatal("expected slug with space to be invalid")
-	}
-}
-
-func TestGenerateValidSlug_KeepsUnderscores(t *testing.T) {
-	s := NewSlugService()
-
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"Main_Page", "main_page"},
-		{"Foo_Bar (Baz)", "foo_bar-baz"},
-		{"_x_", "x"}, // gosimple/slug trims leading and trailing underscores
-	}
-
-	for _, test := range tests {
-		if got := s.GenerateValidSlug(test.input); got != test.expected {
-			t.Errorf("GenerateValidSlug(%q) = %q, want %q", test.input, got, test.expected)
-		}
-	}
-}
-
-func TestGenerateValidSlug_ReservedSlugGetsSuffix(t *testing.T) {
-	s := NewSlugService()
-
-	if got := s.GenerateValidSlug("assets"); got != "assets-1" {
-		t.Fatalf("GenerateValidSlug(assets) = %q, want assets-1", got)
-	}
-	// Route names are reserved only at the top level, GenerateValidSlug has no parent.
-	if got := s.GenerateValidSlug("api"); got != "api" {
-		t.Fatalf("GenerateValidSlug(api) = %q, want api", got)
-	}
-}
-
-func TestNormalizePathToValidSlugs_ReservedSegmentGetsSuffix(t *testing.T) {
-	s := NewSlugService()
-
-	got, err := s.NormalizePathToValidSlugs("Reference/Assets", false)
-	if err != nil {
-		t.Fatalf("NormalizePathToValidSlugs err: %v", err)
-	}
-	if got != "reference/assets-1" {
-		t.Fatalf("NormalizePathToValidSlugs = %q, want reference/assets-1", got)
-	}
-}
-
-func TestNormalizeFilenameToValidSlug_ReservedSlugGetsSuffix(t *testing.T) {
-	s := NewSlugService()
-
-	got, err := s.NormalizeFilenameToValidSlug("Assets.md", false)
-	if err != nil {
-		t.Fatalf("NormalizeFilenameToValidSlug err: %v", err)
-	}
-	if got != "assets-1.md" {
-		t.Fatalf("NormalizeFilenameToValidSlug = %q, want assets-1.md", got)
-	}
-}
-
-func TestNormalizeFilenameToValidSlug_UnderscoreFilename(t *testing.T) {
-	s := NewSlugService()
-
-	got, err := s.NormalizeFilenameToValidSlug("CODE_OF_CONDUCT.md", false)
-	if err != nil {
-		t.Fatalf("NormalizeFilenameToValidSlug err: %v", err)
-	}
-	if got != "code_of_conduct.md" {
-		t.Fatalf("NormalizeFilenameToValidSlug = %q, want code_of_conduct.md", got)
-	}
-}
-
-func TestGenerateUniqueChildSlug_SymbolOnlyTitleFallsBack(t *testing.T) {
-	s := NewSlugService()
-	for _, title := range []string{"\U0001F3E0", "", "   ", "\u2192", "\u2605 \u2606"} {
-		parent := &PageNode{Children: []*PageNode{}}
-		if got := s.GenerateUniqueChildSlug(parent, "", title); got != "page" {
-			t.Errorf("title %q: expected 'page', got '%s'", title, got)
-		}
-	}
-}
-
-func TestGenerateUniqueChildSlug_SymbolOnlyTitleWithConflict(t *testing.T) {
-	parent := &PageNode{
-		Children: []*PageNode{
-			{ID: "id1", Slug: "page"},
-			{ID: "id2", Slug: "page-1"},
-		},
-	}
-
-	s := NewSlugService()
-	if got := s.GenerateUniqueChildSlug(parent, "other", "\U0001F3E0"); got != "page-2" {
-		t.Errorf("Expected 'page-2', got '%s'", got)
-	}
-}
-
-func TestGenerateUniqueChildSlug_SuffixesRootReservedSlugOnlyAtRoot(t *testing.T) {
-	s := NewSlugService()
+func TestSlugService_GenerateUniqueChildSlug(t *testing.T) {
 	root := &PageNode{ID: "root"}
 	section := &PageNode{ID: "docs", Parent: root}
+	withChildren := func(slugs ...string) *PageNode {
+		parent := &PageNode{ID: "parent", Children: []*PageNode{}}
+		for i, slug := range slugs {
+			parent.Children = append(parent.Children, &PageNode{ID: "id" + string(rune('1'+i)), Slug: slug})
+		}
+		return parent
+	}
 
 	tests := []struct {
-		name   string
-		parent *PageNode
-		title  string
-		want   string
+		name      string
+		parent    *PageNode
+		currentID string
+		title     string
+		want      string
 	}{
+		{name: "no conflict", parent: withChildren(), title: "My Page", want: "my-page"},
+		{name: "conflict gets a suffix", parent: withChildren("my-page"), currentID: "new-id-same-parent", title: "My Page", want: "my-page-1"},
+		{name: "several conflicts take the next free suffix", parent: withChildren("my-page", "my-page-1", "my-page-2"), currentID: "new-id", title: "My Page", want: "my-page-3"},
+		{name: "the page's own slug is no conflict", parent: withChildren("my-page"), currentID: "id1", title: "My Page", want: "my-page"},
+		{name: "special characters are transliterated", parent: &PageNode{}, title: "Äpfel & Bäume!", want: "apfel-and-baume"},
+		{name: "symbol-only title falls back: emoji", parent: withChildren(), title: "\U0001F3E0", want: "page"},
+		{name: "symbol-only title falls back: empty", parent: withChildren(), title: "", want: "page"},
+		{name: "symbol-only title falls back: spaces", parent: withChildren(), title: "   ", want: "page"},
+		{name: "symbol-only title falls back: arrow", parent: withChildren(), title: "→", want: "page"},
+		{name: "symbol-only title falls back: stars", parent: withChildren(), title: "★ ☆", want: "page"},
+		{name: "symbol-only title fallback with conflicts", parent: withChildren("page", "page-1"), currentID: "other", title: "\U0001F3E0", want: "page-2"},
 		{name: "static at root", parent: root, title: "Static", want: "static-1"},
 		{name: "static below root", parent: section, title: "Static", want: "static"},
 		{name: "settings at root", parent: root, title: "Settings", want: "settings-1"},
@@ -234,21 +41,53 @@ func TestGenerateUniqueChildSlug_SuffixesRootReservedSlugOnlyAtRoot(t *testing.T
 		{name: "forgot-password at root", parent: root, title: "Forgot password", want: "forgot-password-1"},
 		{name: "index stays reserved below root", parent: section, title: "Index", want: "index-1"},
 	}
+	s := NewSlugService()
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := s.GenerateUniqueChildSlug(tc.parent, "", tc.title); got != tc.want {
+			if got := s.GenerateUniqueChildSlug(tc.parent, tc.currentID, tc.title); got != tc.want {
 				t.Fatalf("GenerateUniqueChildSlug(%q) = %q, want %q", tc.title, got, tc.want)
 			}
 		})
 	}
 }
 
-func TestSlugService_IsValidSlug_ReservesOnlyIndexAndAssetsEverywhere(t *testing.T) {
+func TestSlugService_NormalizePath(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "extension becomes part of the slug", input: "folder/subfolder/page.md", want: "folder/subfolder/page-md"},
+		{name: "spaces become dashes", input: "My Folder/Another Folder/Page Title.md", want: "my-folder/another-folder/page-title-md"},
+		{name: "umlauts are transliterated", input: "Äpfel & Bäume/Über uns.md", want: "apfel-and-baume/uber-uns-md"},
+		{name: "empty segments are dropped", input: "folder//subfolder///page.md", want: "folder/subfolder/page-md"},
+		{name: "leading slash is dropped", input: "/leading/slash/page.md", want: "leading/slash/page-md"},
+		{name: "single file", input: "only-file.md", want: "only-file-md"},
+		{name: "underscores are kept", input: "MediaWiki/Main_Page", want: "mediawiki/main_page"},
+	}
+	s := NewSlugService()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := s.NormalizePath(tc.input, true)
+			if err != nil {
+				t.Fatalf("NormalizePath(%q): %v", tc.input, err)
+			}
+			if got != tc.want {
+				t.Fatalf("NormalizePath(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSlugService_IsValidSlug(t *testing.T) {
 	tests := []struct {
 		name    string
 		slug    string
 		wantErr bool
 	}{
+		{name: "uppercase is allowed", slug: "ABCD-efg"},
+		{name: "underscore is allowed", slug: "Main_Page-2"},
+		{name: "space is invalid", slug: "main page", wantErr: true},
 		{name: "index is reserved", slug: "index", wantErr: true},
 		{name: "index is reserved in any case", slug: "Index", wantErr: true},
 		{name: "assets is reserved", slug: "assets", wantErr: true},
@@ -263,6 +102,29 @@ func TestSlugService_IsValidSlug_ReservesOnlyIndexAndAssetsEverywhere(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			if err := s.IsValidSlug(tc.slug); (err != nil) != tc.wantErr {
 				t.Fatalf("IsValidSlug(%q) = %v, wantErr %v", tc.slug, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestSlugService_GenerateValidSlug(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "underscores are kept", input: "Main_Page", want: "main_page"},
+		{name: "underscores are kept next to punctuation", input: "Foo_Bar (Baz)", want: "foo_bar-baz"},
+		{name: "leading and trailing underscores are trimmed by gosimple/slug", input: "_x_", want: "x"},
+		{name: "reserved slug gets a suffix", input: "assets", want: "assets-1"},
+		// Route names are reserved only at the top level, GenerateValidSlug has no parent.
+		{name: "route name stays", input: "api", want: "api"},
+	}
+	s := NewSlugService()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.GenerateValidSlug(tc.input); got != tc.want {
+				t.Fatalf("GenerateValidSlug(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}
@@ -293,13 +155,14 @@ func TestSlugService_GenerateValidSlugAt_AppliesRootReservationOnlyAtRoot(t *tes
 	}
 }
 
-func TestSlugService_NormalizePathToValidSlugs_RootReservationOnlyForFirstSegment(t *testing.T) {
+func TestSlugService_NormalizePathToValidSlugs(t *testing.T) {
 	tests := []struct {
 		name   string
 		input  string
 		atRoot bool
 		want   string
 	}{
+		{name: "reserved segment gets a suffix", input: "Reference/Assets", atRoot: false, want: "reference/assets-1"},
 		{name: "route name as first segment at root", input: "Settings/X", atRoot: true, want: "settings-1/x"},
 		{name: "route name after a leading slash", input: "/Settings/X", atRoot: true, want: "settings-1/x"},
 		{name: "route name as second segment", input: "Docs/Settings", atRoot: true, want: "docs/settings"},
@@ -321,13 +184,15 @@ func TestSlugService_NormalizePathToValidSlugs_RootReservationOnlyForFirstSegmen
 	}
 }
 
-func TestSlugService_NormalizeFilenameToValidSlug_RootReservationOnlyAtRoot(t *testing.T) {
+func TestSlugService_NormalizeFilenameToValidSlug(t *testing.T) {
 	tests := []struct {
 		name   string
 		input  string
 		atRoot bool
 		want   string
 	}{
+		{name: "reserved slug gets a suffix", input: "Assets.md", atRoot: false, want: "assets-1.md"},
+		{name: "underscores are kept", input: "CODE_OF_CONDUCT.md", atRoot: false, want: "code_of_conduct.md"},
 		{name: "route name at root", input: "Settings.md", atRoot: true, want: "settings-1.md"},
 		{name: "route name below root", input: "Settings.md", atRoot: false, want: "settings.md"},
 		{name: "api below root", input: "API.md", atRoot: false, want: "api.md"},
