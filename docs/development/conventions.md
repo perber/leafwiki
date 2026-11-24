@@ -192,6 +192,9 @@ methods → unexported helpers. Exported identifiers have a doc comment.
 
 - Ignored close/cleanup errors are explicit: `defer func() { _ = f.Close() }()`.
 - No testify; stdlib `testing` only (see [Tests](#tests)).
+- Panics are recovered by `recoverPanics` (`internal/http/recovery.go`); don't add
+  `gin.Recovery` or `gin.Default()`, which dump the request, secrets in URLs included, into the
+  log ([ADR-0019](./adr/0019-capability-routes-without-identity.md)).
 
 ### Long-running work
 
