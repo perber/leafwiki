@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	httpinternal "github.com/perber/wiki/internal/http"
 	authmw "github.com/perber/wiki/internal/http/middleware/auth"
@@ -26,7 +25,7 @@ import (
 // subtree share link to it.
 type isolationFixture struct {
 	w      *wiki.Wiki
-	router *gin.Engine
+	router *httpinternal.Router
 	token  string
 	pageID string
 	asset  string
@@ -234,7 +233,7 @@ func TestShares_Routes_AreTheFourReads(t *testing.T) {
 }
 
 // No other method succeeds on a share route, not even with the token in every
-// credential slot and a body.
+// credential slot and a body, and the refusal is hardened like the reads.
 func TestShares_Routes_RefuseOtherMethods(t *testing.T) {
 	f := newIsolationFixture(t, false)
 	methods := []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions}
@@ -253,7 +252,27 @@ func TestShares_Routes_RefuseOtherMethods(t *testing.T) {
 				if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
 					t.Fatalf("status = %d, want 404 or 405: %s", rec.Code, rec.Body.String())
 				}
+				assertCapabilityHeaders(t, rec)
 			})
+		}
+	}
+}
+
+// A share URL with extra trailing slashes or segments is never redirected:
+// gin's redirect would copy the token into Location, unhardened.
+func TestShares_Routes_DoNotRedirectTrailingSlashes(t *testing.T) {
+	f := newIsolationFixture(t, false)
+	for _, template := range shareTemplates {
+		for _, suffix := range []string{"/", "//", "///", "/x/"} {
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				t.Run(method+" "+template+suffix, func(t *testing.T) {
+					rec := f.serve(method, f.url(template)+suffix, nil)
+					if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+						t.Errorf("status = %d, want 404 or 405 (Location %q)", rec.Code, rec.Header().Get("Location"))
+					}
+					assertCapabilityHeaders(t, rec)
+				})
+			}
 		}
 	}
 }

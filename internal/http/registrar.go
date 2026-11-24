@@ -53,7 +53,9 @@ func (p *capabilityPrefixes) add(prefix string) {
 
 // match returns the capability prefix path falls under, or "". It checks the
 // path as sent and cleaned, so neither "/api//shared/x" nor
-// "/api/shared/../x" slips past "/api/shared".
+// "/api/shared/../x" slips past "/api/shared", and ignores case, so
+// "/api/Shared/x" doesn't either. Routing stays case-sensitive; this only
+// decides about logging and hardening.
 func (p *capabilityPrefixes) match(path string) string {
 	if p == nil {
 		return ""
@@ -61,13 +63,25 @@ func (p *capabilityPrefixes) match(path string) string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	for _, candidate := range []string{path, pathpkg.Clean(path)} {
+		candidate = strings.ToLower(candidate)
 		for _, prefix := range p.prefixes {
-			if candidate == prefix || strings.HasPrefix(candidate, prefix+"/") {
+			lower := strings.ToLower(prefix)
+			if candidate == lower || strings.HasPrefix(candidate, lower+"/") {
 				return prefix
 			}
 		}
 	}
 	return ""
+}
+
+// hardenUnmatched is the first NoRoute handler: a request below a capability
+// prefix that matches no route still carries the secret in its URL, so its
+// answer gets the hardening headers too.
+func (p *capabilityPrefixes) hardenUnmatched(c *gin.Context) {
+	if p.match(c.Request.URL.Path) != "" {
+		setCapabilityHeaders(c.Writer.Header())
+	}
+	c.Next()
 }
 
 // CapabilityGroup returns a read-only "/api<path>" group for capability URLs:
@@ -79,7 +93,8 @@ func (p *capabilityPrefixes) match(path string) string {
 // access log shows the route template instead of the URL. The group is meant
 // for reads only: a write route registered in it answers 405, since it would
 // bypass the restore write gate and CSRF. Methods without a registered route
-// (HEAD included) get the router's normal 404.
+// (HEAD included) get the router's normal 404, with the hardening headers, and
+// no URL below the group's prefix is ever redirected (see Router.ServeHTTP).
 func (ctx RouterContext) CapabilityGroup(path string) *gin.RouterGroup {
 	prefix := ctx.Opts.BasePath + "/api" + path
 	ctx.capabilities.add(prefix)
@@ -90,9 +105,7 @@ func (ctx RouterContext) CapabilityGroup(path string) *gin.RouterGroup {
 
 func capabilityGuard(c *gin.Context) {
 	c.Set(capabilityRequestKey, true)
-	c.Header("Referrer-Policy", "no-referrer")
-	c.Header("X-Robots-Tag", "noindex, nofollow")
-	c.Header("Cache-Control", "no-store")
+	setCapabilityHeaders(c.Writer.Header())
 	switch c.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 	default:
@@ -100,6 +113,14 @@ func capabilityGuard(c *gin.Context) {
 		return
 	}
 	c.Next()
+}
+
+// setCapabilityHeaders keeps a URL that carries a secret out of Referer
+// headers, search engines and caches (ADR-0019).
+func setCapabilityHeaders(h http.Header) {
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Robots-Tag", "noindex, nofollow")
+	h.Set("Cache-Control", "no-store")
 }
 
 // APIAuthGroup returns an "/api" group that always requires an authenticated

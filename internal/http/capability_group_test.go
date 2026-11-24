@@ -54,7 +54,7 @@ func newCapabilityWiki(t *testing.T) *wiki.Wiki {
 
 // newCapabilityRouter wires the probe next to the real registrars, with
 // reverse-proxy auth (optionally auto-provisioning) and API keys enabled.
-func newCapabilityRouter(t *testing.T, w *wiki.Wiki, autoCreate bool, override func(*httpinternal.RouterOptions)) *gin.Engine {
+func newCapabilityRouter(t *testing.T, w *wiki.Wiki, autoCreate bool, override func(*httpinternal.RouterOptions)) *httpinternal.Router {
 	t.Helper()
 	trusted, err := authmw.ParseTrustedProxies("127.0.0.1")
 	if err != nil {
@@ -200,6 +200,7 @@ func TestCapabilityGroup_KeepsSecretOutOfRequestLog(t *testing.T) {
 		{name: "matched route", url: "/api/probe/s3cret?also=s3cret", wantPath: "/api/probe/:secret"},
 		{name: "unmatched path below the prefix", url: "/api/probe/s3cret/unknown?also=s3cret", wantPath: "/api/probe/…"},
 		{name: "doubled slash before the prefix", url: "/api//probe/s3cret", wantPath: "/api/probe/…"},
+		{name: "prefix in another case", url: "/api/Probe/s3cret", wantPath: "/api/probe/…"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -226,6 +227,90 @@ func TestCapabilityGroup_KeepsSecretOutOfRequestLog(t *testing.T) {
 			}
 			if !strings.Contains(line, "path="+tc.wantPath) {
 				t.Errorf("request log path: got %s, want path=%s", line, tc.wantPath)
+			}
+		})
+	}
+}
+
+// A URL below a capability prefix that matches no route still carries the
+// secret, so it gets the hardening headers too, and gin's trailing-slash
+// redirect, which would copy the URL into Location, is replaced by the plain
+// 404 every other unmatched /api path gets, for every method.
+func TestCapabilityGroup_HardensUnmatchedURLs(t *testing.T) {
+	tests := []struct {
+		name     string
+		basePath string
+		method   string
+		url      string
+	}{
+		{name: "unknown path below the prefix", method: http.MethodGet, url: "/api/probe/s3cret/unknown"},
+		{name: "trailing slash", method: http.MethodGet, url: "/api/probe/s3cret/"},
+		{name: "doubled trailing slash", method: http.MethodGet, url: "/api/probe/s3cret//"},
+		{name: "extra segment with a trailing slash", method: http.MethodGet, url: "/api/probe/s3cret/x/"},
+		{name: "write with a doubled trailing slash", method: http.MethodPost, url: "/api/probe/s3cret//"},
+		{name: "write with a trailing slash", method: http.MethodPost, url: "/api/probe/s3cret/"},
+		{name: "method without a route", method: http.MethodHead, url: "/api/probe/s3cret"},
+		{name: "prefix in another case", method: http.MethodGet, url: "/api/Probe/s3cret"},
+		{name: "doubled slash before the prefix", method: http.MethodGet, url: "/api//probe/s3cret"},
+		{name: "trailing slash under a base path", basePath: "/wiki", method: http.MethodGet, url: "/wiki/api/probe/s3cret/"},
+		{name: "doubled trailing slash under a base path", basePath: "/wiki", method: http.MethodGet, url: "/wiki/api/probe/s3cret//"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newCapabilityWiki(t)
+			router := newCapabilityRouter(t, w, false, func(o *httpinternal.RouterOptions) { o.BasePath = tc.basePath })
+			unmatched := serveCapability(router, tc.method, tc.basePath+"/api/no-such-route", nil)
+
+			rec := serveCapability(router, tc.method, tc.url, nil)
+
+			if rec.Header().Get("Location") != "" {
+				t.Errorf("Location = %q, want no redirect", rec.Header().Get("Location"))
+			}
+			if rec.Code != http.StatusNotFound || rec.Body.String() != unmatched.Body.String() {
+				t.Errorf("got %d %q, want 404 %q like any unmatched /api path", rec.Code, rec.Body.String(), unmatched.Body.String())
+			}
+			for header, value := range map[string]string{
+				"Referrer-Policy": "no-referrer",
+				"X-Robots-Tag":    "noindex, nofollow",
+				"Cache-Control":   "no-store",
+			} {
+				if got := rec.Header().Get(header); got != value {
+					t.Errorf("%s = %q, want %q", header, got, value)
+				}
+			}
+		})
+	}
+}
+
+// gin's debug output names the path of every trailing-slash redirect before
+// the guard replaces the answer; below a capability prefix it shows only the
+// prefix, elsewhere the path as before.
+func TestCapabilityGroup_RedirectDebugLog_OmitsTheSecret(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{name: "capability URL", url: "/api/probe/s3cret/", want: "redirecting request 301: /api/probe/… --> /api/probe/…"},
+		{name: "capability prefix in another case", url: "/api/Probe/s3cret/", want: ""},
+		{name: "other URL", url: "/api/config/", want: "redirecting request 301: /api/config --> /api/config"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			w := newCapabilityWiki(t)
+			router := newCapabilityRouter(t, w, false, nil)
+
+			serveCapability(router, http.MethodGet, tc.url, nil)
+
+			if strings.Contains(logs.String(), "s3cret") {
+				t.Errorf("the debug log holds the secret:\n%s", logs.String())
+			}
+			if tc.want != "" && !strings.Contains(logs.String(), tc.want) {
+				t.Errorf("debug log lacks %q:\n%s", tc.want, logs.String())
 			}
 		})
 	}

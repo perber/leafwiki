@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/pagedisplay"
@@ -25,7 +24,7 @@ const displaySettingsURL = "/api/admin/settings/display"
 // newDisplaySettingsRouter is the fixture for the display-settings routes: a
 // test router whose instance-settings registrar and /api/config share one
 // pagedisplay.Service.
-func newDisplaySettingsRouter(t *testing.T) (*gin.Engine, *pagedisplay.Service) {
+func newDisplaySettingsRouter(t *testing.T) (*httpinternal.Router, *pagedisplay.Service) {
 	t.Helper()
 	w := createWikiTestInstance(t)
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
@@ -38,7 +37,7 @@ func newDisplaySettingsRouter(t *testing.T) (*gin.Engine, *pagedisplay.Service) 
 
 // routerWithDisplayAPIKeys builds a wiki with API-key management enabled and
 // the instance-settings routes backed by a fresh pagedisplay.Service.
-func routerWithDisplayAPIKeys(t *testing.T) (*wiki.Wiki, *gin.Engine, *pagedisplay.Service) {
+func routerWithDisplayAPIKeys(t *testing.T) (*wiki.Wiki, *httpinternal.Router, *pagedisplay.Service) {
 	t.Helper()
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
 		StorageDir:             t.TempDir(),

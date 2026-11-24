@@ -37,11 +37,34 @@ var Environment = "development"
 const DefaultFaviconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🌿</text></svg>`
 
 // slogWriter forwards gin debug output (e.g. route registration) to slog at Debug level.
-type slogWriter struct{ logger *slog.Logger }
+type slogWriter struct {
+	logger       *slog.Logger
+	capabilities *capabilityPrefixes
+}
 
 func (sw *slogWriter) Write(p []byte) (n int, err error) {
-	sw.logger.Debug(strings.TrimSpace(string(p)))
+	sw.logger.Debug(sw.redactRedirect(strings.TrimSpace(string(p))))
 	return len(p), nil
+}
+
+// ginRedirectLine starts gin's debug line for a trailing-slash redirect,
+// "<prefix><code>: <path> --> <url>", written before the redirect guard
+// replaces the answer (see Router).
+const ginRedirectLine = "[GIN-debug] redirecting request "
+
+// redactRedirect logs a redirect below a capability prefix with the prefix
+// only, as the access log does.
+func (sw *slogWriter) redactRedirect(msg string) string {
+	rest, ok := strings.CutPrefix(msg, ginRedirectLine)
+	if !ok {
+		return msg
+	}
+	code, rest, _ := strings.Cut(rest, ": ")
+	path, _, _ := strings.Cut(rest, " --> ")
+	if prefix := sw.capabilities.match(path); prefix != "" {
+		return ginRedirectLine + code + ": " + prefix + "/… --> " + prefix + "/…"
+	}
+	return msg
 }
 
 // slogErrorWriter forwards gin Error logs to slog.
@@ -195,7 +218,7 @@ type FrontendConfig struct {
 
 // NewRouter creates the HTTP engine, builds the shared RouterContext, delegates all
 // API and static routes to the provided registrars, and wires up the embedded SPA.
-func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts RouterOptions) *gin.Engine {
+func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts RouterOptions) *Router {
 	if opts.MaxAssetUploadSizeBytes <= 0 {
 		opts.MaxAssetUploadSizeBytes = assets.DefaultMaxUploadSizeBytes
 	}
@@ -214,13 +237,13 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 		gin.SetMode(gin.DebugMode)
 	}
 
-	gin.DefaultWriter = &slogWriter{logger: slog.Default().With("component", "gin")}
+	capabilities := &capabilityPrefixes{}
+	gin.DefaultWriter = &slogWriter{logger: slog.Default().With("component", "gin"), capabilities: capabilities}
 	gin.DefaultErrorWriter = &slogErrorWriter{logger: slog.Default().With("component", "gin")}
 
 	authCookies := auth_middleware.NewAuthCookies(opts.AllowInsecure, opts.AccessTokenTimeout, opts.RefreshTokenTimeout)
 	csrfCookie := security.NewCSRFCookie(opts.AllowInsecure, 3*24*time.Hour)
 
-	capabilities := &capabilityPrefixes{}
 	engine := gin.New()
 	if err := configureClientAddress(engine, opts.TrustedProxies, opts.UnixSocket); err != nil {
 		panic("failed to configure the trusted proxies: " + err.Error())
@@ -340,9 +363,9 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 
 		shell.setIndex(fs.ReadFile(fsys, "index.html"))
 	}
-	engine.NoRoute(shell.serve)
+	engine.NoRoute(capabilities.hardenUnmatched, shell.serve)
 
-	return engine
+	return &Router{engine: engine, capabilities: capabilities, notFound: shell.writeNotFound}
 }
 
 // GetAndHead registers a route for GET and HEAD. Use it for every non-API GET

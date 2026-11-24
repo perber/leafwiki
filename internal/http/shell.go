@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -164,11 +165,24 @@ func (h *shellHandler) setIndex(index []byte, err error) {
 	h.indexErr = err
 }
 
+// writeNotFound writes the 404 of a request that no route, responder or
+// shell takes: "Page not found" with the embedded frontend, gin's default
+// 404 without it.
+func (h *shellHandler) writeNotFound(w http.ResponseWriter) {
+	contentType, body := gin.MIMEPlain, "404 page not found"
+	if h.embedded {
+		contentType, body = "text/plain; charset=utf-8", "Page not found"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = io.WriteString(w, body)
+}
+
 func (h *shellHandler) serve(c *gin.Context) {
 	routePath, ok := shellRoutePath(c.Request.URL.Path, h.basePath)
 	if !ok || !isShellRequest(c.Request.Method, routePath) {
 		if h.embedded {
-			c.String(http.StatusNotFound, "Page not found")
+			h.writeNotFound(c.Writer)
 		}
 		return
 	}

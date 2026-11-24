@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/http/dto"
@@ -864,7 +863,7 @@ func canonicalAPIRoute(method, routePath, deploymentBasePath string) (apiRoute, 
 }
 
 // actualAPIRoutes is the canonical API inventory of a built router.
-func actualAPIRoutes(engine *gin.Engine, deploymentBasePath string) map[apiRoute]struct{} {
+func actualAPIRoutes(engine *httpinternal.Router, deploymentBasePath string) map[apiRoute]struct{} {
 	routes := make(map[apiRoute]struct{})
 	for _, info := range engine.Routes() {
 		if r, ok := canonicalAPIRoute(info.Method, info.Path, deploymentBasePath); ok {
@@ -984,14 +983,14 @@ func parseAPIRouteExceptions(literal map[string]string) (map[apiRoute]string, er
 // managers behind backup/snapshot/restore are nil: registration needs none of
 // them, and inventory never sends requests. If route registration becomes
 // conditional on another option, enable it here in the same PR.
-func newAPIDocsRouter(t *testing.T) (*wiki.Wiki, *gin.Engine) {
+func newAPIDocsRouter(t *testing.T) (*wiki.Wiki, *httpinternal.Router) {
 	t.Helper()
 	return newAPIDocsRouterWith(t, nil)
 }
 
 // newAPIDocsRouterWith is newAPIDocsRouter with extra router options, for
 // scenarios about global middleware such as reverse-proxy authentication.
-func newAPIDocsRouterWith(t *testing.T, override func(*httpinternal.RouterOptions, *wiki.Wiki)) (*wiki.Wiki, *gin.Engine) {
+func newAPIDocsRouterWith(t *testing.T, override func(*httpinternal.RouterOptions, *wiki.Wiki)) (*wiki.Wiki, *httpinternal.Router) {
 	t.Helper()
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
 		StorageDir:             t.TempDir(),
@@ -1165,7 +1164,7 @@ func TestAPIDocs_Health_InvalidSessionCookiesAreNotValidated(t *testing.T) {
 // rejecting the identity a trusted proxy asserts, before the handler runs.
 func TestAPIDocs_Health_RejectedProxyIdentityReturnsFlatError(t *testing.T) {
 	const trustedAddr = "127.0.0.1:1234"
-	proxyRouter := func(autoCreate bool) *gin.Engine {
+	proxyRouter := func(autoCreate bool) *httpinternal.Router {
 		_, router := newAPIDocsRouterWith(t, func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
 			trusted, err := authmw.ParseTrustedProxies("127.0.0.1")
 			if err != nil {

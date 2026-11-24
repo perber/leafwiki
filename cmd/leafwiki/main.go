@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"github.com/gin-gonic/gin"
 	"github.com/perber/wiki/internal/backup"
 	"github.com/perber/wiki/internal/core/auth"
 	"github.com/perber/wiki/internal/core/email"
@@ -461,7 +460,7 @@ func buildPublicAccessService(cmd *cli.Command, cfg *serverConfig) *publicaccess
 }
 
 func runServer(
-	router *gin.Engine,
+	router *httpinternal.Router,
 	host, port, unixSocket, dataDir string,
 	metrics *httpmetrics.HTTPMetrics,
 	metricsHost, metricsPort string,
