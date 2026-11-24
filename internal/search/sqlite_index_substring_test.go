@@ -37,6 +37,10 @@ func TestSQLiteIndex_Search_FindsAWordInsideALongerToken(t *testing.T) {
 		substringTestPage{id: "camelCase", title: "API", body: "See buildFuzzyQuery in the code."},
 		substringTestPage{id: "umlautCompound", title: "Störungsmeldung Straßenbeleuchtung", body: "Lampe defekt."},
 		substringTestPage{id: "unrelated", title: "Unrelated", body: "Nothing to see here."},
+		substringTestPage{id: "cpp", title: "Toolchain", body: "Links against libc++abi."},
+		substringTestPage{id: "hashtag", title: "Tags", body: "Tagged #release-notes today."},
+		substringTestPage{id: "cjk", title: "日本語ページ", body: "です"},
+		substringTestPage{id: "longWord", title: "Long", body: "x" + strings.Repeat("qwertz", 50)},
 	)
 
 	tests := []struct {
@@ -55,6 +59,20 @@ func TestSQLiteIndex_Search_FindsAWordInsideALongerToken(t *testing.T) {
 		{query: "orungsmeld", want: []string{"umlautCompound"}},
 		{query: "markdwon syntax", want: []string{"hyphenTitle"}},
 		{query: "wwwnothing", want: []string{}},
+		{query: "c++", want: []string{"cpp"}},
+		{query: "ease-no", want: []string{"hashtag"}},
+		{query: "本語ペ", want: []string{"cjk"}},
+		{query: strings.Repeat("ertzqw", 30), want: []string{"longWord"}},
+		// remove_diacritics folds the query as well as the text.
+		{query: "BELEUCHTÜNG", want: []string{"umlautCompound"}},
+		{query: "straßen", want: []string{"umlautCompound"}},
+		// Neither tokenizer folds ß to ss.
+		{query: "strassen", want: []string{}},
+		{query: "...", want: []string{}},
+		{query: "in fuzzy", want: []string{"camelCase"}},
+		{query: "of fuzzy", want: []string{}},
+		// All words shorter than three runes: token prefixes only.
+		{query: "at ni", want: []string{"underscore"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.query, func(t *testing.T) {
@@ -202,6 +220,7 @@ func TestSQLiteIndex_Search_HighlightsTheSubstringInTitleAndExcerpt(t *testing.T
 		substringTestPage{id: "b", title: "Wikisuche", body: "Kein Treffer im Text."},
 		substringTestPage{id: "c", title: "Störungsmeldung", body: "x"},
 		substringTestPage{id: "d", title: "Entities", body: "Tom & Jerry: camping"},
+		substringTestPage{id: "f", title: "カイトとガイド", body: "x"},
 		substringTestPage{id: "e", title: "Long", body: "one two three four five six seven eight nine ten eleven twelve foo-barbazqux thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"},
 	)
 
@@ -215,6 +234,9 @@ func TestSQLiteIndex_Search_HighlightsTheSubstringInTitleAndExcerpt(t *testing.T
 		{query: "orungs", id: "c", title: "St<b>örungs</b>meldung", excerpt: "x"},
 		// The excerpt is escaped exactly once, like snippet()'s.
 		{query: "mping", id: "d", title: "Entities", excerpt: "Tom &amp; Jerry: ca<b>mping</b>"},
+		// Only the hit SQLite matched is marked, not a word that differs
+		// from it in a voicing mark (see TestHighlightSubstrings_EdgeCases_MarkEveryFoldedOccurrenceOnce).
+		{query: "ガイド", id: "f", title: "カイトと<b>ガイド</b>", excerpt: "x"},
 		// A long body is cut to a window around the first hit.
 		{query: "rbazq", id: "e", title: "Long", excerpt: "...six seven eight nine ten eleven twelve foo-ba<b>rbazq</b>ux thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"},
 	}
