@@ -34,7 +34,11 @@ caches, search engines and the access log.
 1. **`RouterContext.CapabilityGroup(path)`** returns a route group for capability URLs at
    `BasePath + "/api" + path`. It is built from `RouterContext.Engine`, not from `Base`, so none of
    `Base`'s middlewares run: no session, no reverse-proxy identity, no API key. Engine-level
-   middleware (access log, metrics, panic recovery) still applies.
+   middleware (access log, metrics, panic recovery) still applies. Panic recovery is LeafWiki's
+   own (`internal/http/recovery.go`), not gin's: it logs one structured line with the method,
+   the path as the access log shows it (decision 4), the panic value and the stack, and never
+   dumps the request, whose URL and headers would carry the secret. A broken connection keeps
+   gin's handling: no 500, a warning with the method and path.
 2. **The group is read-only.** A write route registered in it answers 405 from the group's guard:
    it would bypass the restore write gate and CSRF, so the group refuses it by construction
    instead of by convention. Methods without a registered route (HEAD included) get the
@@ -67,9 +71,9 @@ caches, search engines and the access log.
   that is documented with the feature.
 - Every future capability route (shared tree, shared assets) gets the same exemption and
   hardening without repeating it.
-- **Known gap:** gin's panic recovery logs the request line, including the URL, at error level. A
-  panic in a capability handler would therefore write the secret to the error log. Closing it
-  means replacing the recovery middleware for all routes; that is left for a follow-up.
+- **Residual:** a panic value that itself contains the URL (a handler panicking with a message
+  built from the request) is still logged as it is. The recovery cannot know which part of an
+  arbitrary value is secret.
 - **Known gap:** requests that match no route of the group are answered outside it, without the
   hardening headers: the router's 404, and gin's trailing-slash redirect (`…/page/` → 301 with the
   URL in `Location`). Only the link holder's own mistyped URL triggers them; changing it means

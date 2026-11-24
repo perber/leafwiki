@@ -231,7 +231,7 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 	if opts.Metrics != nil {
 		engine.Use(opts.Metrics.Middleware())
 	}
-	engine.Use(gin.RecoveryWithWriter(gin.DefaultErrorWriter))
+	engine.Use(recoverPanics(capabilities))
 	engine.Use(warnOnUntrustedForwarding(slog.Default(), opts.TrustedProxies))
 	if !opts.DisableSecurityHeaders {
 		// On the engine, not on a group: some slices build their /api groups
