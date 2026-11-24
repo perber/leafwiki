@@ -71,7 +71,7 @@ docker run -p 8080:8080 -v ~/leafwiki-data:/app/data \
 **Core functionality:**
 - Tree navigation — explicit hierarchy, not flat note feeds
 - Manual page ordering — sort order is explicit, not driven by filename (see [Sorting Pages](#sorting-pages))
-- Full-text search across titles and content, with tag-based filtering; finds matches from two characters, with built-in query syntax help (phrases, `title:`, `OR`, `NOT`, `word*`)
+- Full-text search across titles and content, with tag-based filtering; finds matches from two characters, and from three also inside longer words (`syntax` finds `Markdown-Syntax`); title matches rank first, then headings, then the text; built-in query syntax help (phrases, `title:`, `OR`, `NOT`, `word*`)
 - Tags on pages — searchable and filterable across the wiki
 - Backlinks and link status per page (incoming, outgoing, broken links), with a dedicated admin view for auditing broken links
 - Built-in Markdown editor with live preview, keyboard shortcuts, and autocomplete for internal page links
