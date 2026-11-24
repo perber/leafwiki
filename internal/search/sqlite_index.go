@@ -853,21 +853,22 @@ func rankMatches(ctx context.Context, db *sql.DB, parsed searchQuery, whereClaus
 	`, searchRankExpr(true), whereClause, orderBy)
 	queryArgs := append(append(append([]interface{}{}, whereArgs...), orderArgs...), limit, offset)
 	if substring != nil {
-		tierExpr, tierArgs, tierCount := searchTierExpr(parsed)
+		tierExpr, tierArgs, _ := searchTierExpr(parsed)
+		substringTier, substringTierArgs := substringTierExpr(parsed)
 		rankQuery = fmt.Sprintf(`
 		SELECT rowid, substring_only, score FROM (
 			SELECT rowid, %s AS tier, 0 AS substring_only, %s AS score
 			FROM pages
 			WHERE %s
 			UNION ALL
-			SELECT rowid, %d, 1, %s
+			SELECT rowid, %s, 1, %s
 			FROM pages_trigram
 			WHERE %s
 		)
 		ORDER BY tier, substring_only, score ASC, rowid
 		LIMIT ? OFFSET ?;
-	`, tierExpr, searchRankExpr(true), whereClause, tierCount+1, substringRankExpr, substring.where)
-		queryArgs = append(append(append(append([]interface{}{}, tierArgs...), whereArgs...), substring.args...), limit, offset)
+	`, tierExpr, searchRankExpr(true), whereClause, substringTier, substringRankExpr, substring.where)
+		queryArgs = append(append(append(append(append([]interface{}{}, tierArgs...), whereArgs...), substringTierArgs...), substring.args...), limit, offset)
 	}
 	rows, err := db.QueryContext(ctx, rankQuery, queryArgs...)
 	if err != nil {
@@ -898,7 +899,7 @@ func renderRanked(ctx context.Context, db *sql.DB, parsed searchQuery, ranked []
 			tokenRowids = append(tokenRowids, m.rowid)
 		}
 	}
-	tokenItems, err := renderMatches(ctx, db, parsed.fts, tokenRowids)
+	tokenItems, err := renderMatches(ctx, db, parsed.fts, titleMarkWords(parsed), tokenRowids)
 	if err != nil {
 		return nil, err
 	}
@@ -926,6 +927,15 @@ func renderRanked(ctx context.Context, db *sql.DB, parsed searchQuery, ranked []
 		results = append(results, r)
 	}
 	return results, nil
+}
+
+// titleMarkWords are the words that a token match's title is marked with in
+// Go when SQLite's highlight finds none of them there: the words that may
+// match a title as a substring (the title substring tier). Shorter words and
+// operator queries get no such marks.
+func titleMarkWords(parsed searchQuery) []string {
+	long, _ := titleSubstringWords(parsed)
+	return long
 }
 
 // renderSubstringMatches returns the result items of substring-only matches
@@ -973,7 +983,7 @@ func renderSubstringMatches(ctx context.Context, db *sql.DB, terms []string, row
 // for these rows only. The rowids travel as one JSON array, since a page of
 // a search with a negative limit ("all") can hold more rowids than SQLite
 // allows bound variables.
-func renderMatches(ctx context.Context, db *sql.DB, ftsQuery string, rowids []int64) (map[int64]SearchResultItem, error) {
+func renderMatches(ctx context.Context, db *sql.DB, ftsQuery string, titleWords []string, rowids []int64) (map[int64]SearchResultItem, error) {
 	items := make(map[int64]SearchResultItem, len(rowids))
 	if len(rowids) == 0 {
 		return items, nil
@@ -1009,7 +1019,13 @@ func renderMatches(ctx context.Context, db *sql.DB, ftsQuery string, rowids []in
 		if err := rows.Scan(&rowid, &r.PageID, &r.Path, &r.Kind, &r.Title, &r.Excerpt, &content, &bm25Score); err != nil {
 			return nil, err
 		}
-		r.Title = sanitizeSearchTitle(r.Title)
+		if !strings.Contains(r.Title, hitStart) && len(titleWords) > 0 {
+			// The token match is in the text; a title that holds a word only
+			// inside a longer word (the title substring tier) gets that mark.
+			r.Title = highlightSubstrings(r.Title, titleWords)
+		} else {
+			r.Title = sanitizeSearchTitle(r.Title)
+		}
 		if strings.TrimSpace(r.Excerpt) == "" {
 			r.Excerpt = excerpt.FromBody(content)
 		}

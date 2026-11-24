@@ -14,6 +14,8 @@ const minSubstringTermRunes = 3
 // searchQuery is raw user search input parsed into an FTS5 MATCH argument
 // plus the literal words it was built from.
 type searchQuery struct {
+	// raw is the trimmed user input.
+	raw string
 	// fts is the FTS5 MATCH argument; "" when there is nothing to match.
 	fts string
 	// literalOnly is true when every field went through the literal path:
@@ -78,7 +80,7 @@ func parseSearchQuery(q string) searchQuery {
 		return searchQuery{fts: q, termCount: nearCallTermCount(q)}
 	}
 
-	parsed := searchQuery{literalOnly: true}
+	parsed := searchQuery{raw: q, literalOnly: true}
 	fields := splitFTS5AwareFields(q)
 	sanitized := make([]string, len(fields))
 	for i := range fields {
@@ -537,13 +539,24 @@ func searchRankExpr(hasQuery bool) string {
 	return "0.0"
 }
 
+// minTitleSubstringRunes is the shortest word whose substring match in a
+// title ranks among the title tiers. A three-letter word is mostly still
+// being typed, and inside a longer title word ("set" in "Asset") it is too
+// weak to beat a match in the text, so its substring matches stay in the
+// last tier.
+const minTitleSubstringRunes = 4
+
 // searchTier is one rank tier: cond is an SQL boolean over the current pages
 // row (rowid, columns), args are its bound arguments. A tier is a predicate
 // rather than a MATCH string so that tiers on other tables or on plain
-// equality can join the list.
+// equality can join the list. substring is true for a tier that pages which
+// match only as substrings can meet; such a tier is also evaluated over
+// pages_trigram, which is contentless, so its cond may refer to the row only
+// by rowid (subqueries on either table are fine).
 type searchTier struct {
-	cond string
-	args []interface{}
+	cond      string
+	args      []interface{}
+	substring bool
 }
 
 // matchTier is the tier of the pages that match the FTS5 expression expr.
@@ -561,14 +574,30 @@ func matchTier(expr string) searchTier {
 // them: in an operator query the user chose the matching, so it keeps the
 // plain bm25 order.
 //
-// The tiers of a literal-only query: every word as a whole word, then every
-// word but the last as a whole word and the last as a prefix (search as you
-// type: the last word is the one still being typed), then, implicitly, all
-// other matches ("pi" only in "Pipeline"); pages that match only as
-// substrings follow after all of them (substringOnlyWhere). One word gets
-// only the first tier, since its second would equal the plain prefix query. Like
-// quoteWordsAsPrefixTerms the terms need no escaping, because the words come
-// from splitIntoIndexWords and can't contain a quote.
+// The tiers follow the attribute-before-exactness order of search engines
+// (ADR-0026): where every word matches decides first, how it matches second.
+//
+//  1. the title equals the query (ignoring ASCII case and extra spaces);
+//  2. every word is a whole word of the title;
+//  3. in the title, every word but the last is a whole word and the last one
+//     a prefix (search as you type: the last word is still being typed);
+//  4. every word is a whole word or a prefix in the title ("instal" ranks
+//     "Installation unter Windows" first);
+//  5. every word occurs in the title, words of minTitleSubstringRunes or more
+//     anywhere in it ("syntax" in "Markdown-Syntax"), shorter ones as a
+//     prefix;
+//  6. every word is a whole word of the headings;
+//  7. every word is a whole word or a prefix in the headings;
+//  8. every word is a whole word anywhere;
+//  9. every word but the last is a whole word, the last one a prefix;
+//  10. (implicit) every other token match ("pi" only in "Pipeline");
+//  11. (implicit) the pages that match only as substrings
+//     (substringOnlyWhere).
+//
+// A tier that equals another one for this query (the last-word-prefix tiers
+// of a single word) is left out. Like quoteWordsAsPrefixTerms the terms need no
+// escaping, because the words come from splitIntoIndexWords and can't
+// contain a quote.
 //
 // Tiers only order coarse match quality. Scores within a tier (proximity,
 // backlinks, recency) belong in the rank expression (searchRankExpr), not in
@@ -576,21 +605,87 @@ func matchTier(expr string) searchTier {
 //
 // Known limitation: the index keeps a sentence's final period on the last
 // word ("voll."), so such a word never matches as a whole word and its page
-// only reaches the last tier.
+// only reaches the prefix tiers.
 func searchTiers(q searchQuery) []searchTier {
 	if q.fts == "" || !q.literalOnly || len(q.literalWords) == 0 {
 		return nil
 	}
-	quoted := make([]string, len(q.literalWords))
-	for i, w := range q.literalWords {
-		quoted[i] = `"` + w + `"`
+	whole := quoteWords(q.literalWords, "")
+	prefix := quoteWords(q.literalWords, "*")
+	tiers := []searchTier{
+		{
+			cond: "rowid IN (SELECT rowid FROM pages WHERE pages MATCH ? AND title = ? COLLATE NOCASE)",
+			args: []interface{}{"title : (" + whole + ")", strings.Join(strings.Fields(q.raw), " ")},
+		},
+		matchTier("title : (" + whole + ")"),
 	}
-	tiers := []searchTier{matchTier(strings.Join(quoted, " "))}
-	if len(quoted) > 1 {
-		quoted[len(quoted)-1] += "*"
-		tiers = append(tiers, matchTier(strings.Join(quoted, " ")))
+	if lastPrefix, ok := lastWordPrefix(q.literalWords); ok {
+		tiers = append(tiers, matchTier("title : ("+lastPrefix+")"))
+	}
+	tiers = append(tiers, matchTier("title : ("+prefix+")"))
+	if t, ok := titleSubstringTier(q); ok {
+		tiers = append(tiers, t)
+	}
+	tiers = append(tiers,
+		matchTier("headings : ("+whole+")"),
+		matchTier("headings : ("+prefix+")"),
+		matchTier(whole),
+	)
+	if lastPrefix, ok := lastWordPrefix(q.literalWords); ok {
+		tiers = append(tiers, matchTier(lastPrefix))
 	}
 	return tiers
+}
+
+// lastWordPrefix quotes every word but the last as a whole word and the last
+// one as a prefix (search as you type: the last word is the one still being
+// typed). For a single word that equals the plain prefix query, so there is
+// none.
+func lastWordPrefix(words []string) (string, bool) {
+	if len(words) < 2 {
+		return "", false
+	}
+	last := len(words) - 1
+	return quoteWords(words[:last], "") + " " + quoteWords(words[last:], "*"), true
+}
+
+// titleSubstringTier is the tier of the pages whose title holds every word of
+// q: those of at least minTitleSubstringRunes runes anywhere (pages_trigram),
+// the shorter ones as a token prefix ("git syntax" ranks "Git
+// Markdown-Syntax" here). Without a word that long there is no such tier;
+// the title prefix tier already covers the query.
+func titleSubstringTier(q searchQuery) (searchTier, bool) {
+	long, short := titleSubstringWords(q)
+	if len(long) == 0 {
+		return searchTier{}, false
+	}
+	t := searchTier{
+		cond:      "rowid IN (SELECT rowid FROM pages_trigram WHERE pages_trigram MATCH ?)",
+		args:      []interface{}{"title : (" + quoteWords(long, "") + ")"},
+		substring: true,
+	}
+	if len(short) > 0 {
+		t.cond += " AND rowid IN (SELECT rowid FROM pages WHERE pages MATCH ?)"
+		t.args = append(t.args, "title : ("+quoteWords(short, "*")+")")
+	}
+	return t, true
+}
+
+// titleSubstringWords splits the literal words of q into those that may
+// match a title as a substring (minTitleSubstringRunes or more) and the rest,
+// which have to match as a token prefix. An operator query has none.
+func titleSubstringWords(q searchQuery) (long, short []string) {
+	if !q.literalOnly {
+		return nil, nil
+	}
+	for _, w := range q.literalWords {
+		if utf8.RuneCountInString(w) >= minTitleSubstringRunes {
+			long = append(long, w)
+		} else {
+			short = append(short, w)
+		}
+	}
+	return long, short
 }
 
 // searchOrderBy is the ORDER BY clause of a token search and its bound
@@ -624,6 +719,27 @@ func searchTierExpr(q searchQuery) (string, []interface{}, int) {
 	}
 	fmt.Fprintf(&tier, " ELSE %d END", len(tiers))
 	return tier.String(), args, len(tiers)
+}
+
+// substringTierExpr numbers the tier of a substring-only match of q like
+// searchTierExpr numbers a token match: the tiers such a page can meet keep
+// their number, every other substring-only match ranks after all token
+// matches. It returns the expression and its bound arguments.
+func substringTierExpr(q searchQuery) (string, []interface{}) {
+	tiers := searchTiers(q)
+	var tier strings.Builder
+	var args []interface{}
+	for i, t := range tiers {
+		if t.substring {
+			fmt.Fprintf(&tier, " WHEN %s THEN %d", t.cond, i)
+			args = append(args, t.args...)
+		}
+	}
+	last := fmt.Sprintf("%d", len(tiers)+1)
+	if tier.Len() == 0 {
+		return last, nil
+	}
+	return "CASE" + tier.String() + " ELSE " + last + " END", args
 }
 
 // substringRankExpr ranks substring-only matches like searchRankExpr ranks
