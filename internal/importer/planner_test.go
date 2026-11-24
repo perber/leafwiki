@@ -399,57 +399,11 @@ func TestPlanner_CreatePlan_TitleExtractionError_AddsNote(t *testing.T) {
 	}
 }
 
-func TestPlanner_analyzeEntry_NormalizesSourceDirSegments(t *testing.T) {
-	// "My Guides/Intro.md" -> "my-guides/intro" via centralized SlugService creation normalization.
-	tmp := t.TempDir()
-	test_utils.WriteFile(t, tmp, "My Guides/Intro.md", "# Intro")
-
-	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
-	p := newPlannerWithFake(wiki)
-
-	res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "My Guides/Intro.md"}}, PlanOptions{
-		SourceBasePath: tmp,
-		TargetBasePath: "docs",
-	})
-	if err != nil {
-		t.Fatalf("CreatePlan err: %v", err)
-	}
-	if len(res.Errors) != 0 {
-		t.Fatalf("Errors = %#v", res.Errors)
-	}
-	if res.Items[0].TargetPath != "docs/my-guides/intro" {
-		t.Fatalf("TargetPath = %q (want docs/my-guides/intro)", res.Items[0].TargetPath)
-	}
-}
-
-func TestPlanner_analyzeEntry_ReservedSlugSegmentsUseCentralizedSafeNormalization(t *testing.T) {
-	tmp := t.TempDir()
-	test_utils.WriteFile(t, tmp, "Reference/Assets.md", "# Assets")
-
-	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
-	p := newPlannerWithFake(wiki)
-
-	res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "Reference/Assets.md"}}, PlanOptions{
-		SourceBasePath: tmp,
-		TargetBasePath: "docs",
-	})
-	if err != nil {
-		t.Fatalf("CreatePlan err: %v", err)
-	}
-	if len(res.Errors) != 0 {
-		t.Fatalf("Errors = %#v", res.Errors)
-	}
-	if got := res.Items[0].TargetPath; got != "docs/reference/assets-1" {
-		t.Fatalf("TargetPath = %q (want docs/reference/assets-1)", got)
-	}
-	if got := res.Items[0].DesiredSlug; got != "assets-1" {
-		t.Fatalf("DesiredSlug = %q (want assets-1)", got)
-	}
-}
-
-// Route names (settings, api, …) are reserved only directly under the root, so
-// the planner suffixes them only where the page lands at the top level.
-func TestPlanner_analyzeEntry_RootReservedSlugsGetSuffixOnlyAtTopLevel(t *testing.T) {
+// Source path segments become slugs through the SlugService. Route names
+// (settings, api, …) are reserved only directly under the root, so the planner
+// suffixes them only where the page lands at the top level; index and assets
+// get a suffix at every level.
+func TestPlanner_analyzeEntry_NormalizesPathSegmentsToSlugs(t *testing.T) {
 	tests := []struct {
 		name       string
 		sourcePath string
@@ -457,6 +411,8 @@ func TestPlanner_analyzeEntry_RootReservedSlugsGetSuffixOnlyAtTopLevel(t *testin
 		wantPath   string
 		wantSlug   string
 	}{
+		{name: "folder names are slugged", sourcePath: "My Guides/Intro.md", targetBase: "docs", wantPath: "docs/my-guides/intro", wantSlug: "intro"},
+		{name: "reserved page name gets a suffix", sourcePath: "Reference/Assets.md", targetBase: "docs", wantPath: "docs/reference/assets-1", wantSlug: "assets-1"},
 		{name: "top-level folder", sourcePath: "Settings/X.md", wantPath: "settings-1/x", wantSlug: "x"},
 		{name: "top-level page", sourcePath: "Settings.md", wantPath: "settings-1", wantSlug: "settings-1"},
 		{name: "top-level section", sourcePath: "Settings/index.md", wantPath: "settings-1", wantSlug: "settings-1"},

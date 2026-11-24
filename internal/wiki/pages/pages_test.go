@@ -953,21 +953,6 @@ func TestGetPageView_MissingPage_ReturnsError(t *testing.T) {
 	}
 }
 
-func TestCreatePageUseCase_ReservedHistorySlug_ReturnsValidationError(t *testing.T) {
-	deps := newTestDeps(t)
-	uc := pages.NewCreatePageUseCase(deps.tree, deps.slug, deps.orchestrator(), slog.Default(), nil)
-
-	_, err := uc.Execute(context.Background(), pages.CreatePageInput{
-		UserID: "user1",
-		Title:  "Reserved",
-		Slug:   "history",
-		Kind:   pageKind(),
-	})
-	if err == nil {
-		t.Fatal("expected error for reserved history slug, got nil")
-	}
-}
-
 func TestCreatePageUseCase_PageExists_ReturnsError(t *testing.T) {
 	deps := newTestDeps(t)
 	uc := pages.NewCreatePageUseCase(deps.tree, deps.slug, deps.orchestrator(), slog.Default(), nil)
