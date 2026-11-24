@@ -40,6 +40,12 @@ func TestSlugService_GenerateUniqueChildSlug(t *testing.T) {
 		{name: "settings below root", parent: section, title: "Settings", want: "settings"},
 		{name: "forgot-password at root", parent: root, title: "Forgot password", want: "forgot-password-1"},
 		{name: "index stays reserved below root", parent: section, title: "Index", want: "index-1"},
+		{name: "route name and its first suffix both taken at root", parent: &PageNode{ID: "root", Children: []*PageNode{{ID: "a", Slug: "settings-1"}}}, currentID: "new", title: "Settings", want: "settings-2"},
+		// Documents current behaviour: a legacy top-level page named settings is
+		// not suggested its own slug back. The edit dialog then treats the slug
+		// as hand-picked and keeps it (SlugInputWithSuggestion).
+		{name: "legacy top-level page is not suggested its own route name", parent: &PageNode{ID: "root", Children: []*PageNode{{ID: "legacy", Slug: "settings"}}}, currentID: "legacy", title: "Settings", want: "settings-1"},
+		{name: "unicode title transliterates into a route name at root", parent: root, title: "Séttings", want: "settings-1"},
 	}
 	s := NewSlugService()
 	for _, tc := range tests {

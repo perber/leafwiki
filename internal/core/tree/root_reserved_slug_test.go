@@ -147,3 +147,90 @@ func TestNodeStore_ReconstructTreeFromFS_LoadsRootReservedSlugsAndWarnsAtRoot(t 
 		}
 	}
 }
+
+// Case variants of a route name are reserved at the root for every way a page
+// gets a slug there, not only for create.
+func TestTreeService_RootReservedSlugs_CaseVariantsRejectedOnEveryEntryPath(t *testing.T) {
+	for _, variant := range []string{"Settings", "SETTINGS", "sEtTiNgS"} {
+		t.Run(variant, func(t *testing.T) {
+			svc, _ := newLoadedService(t)
+			docsID, err := svc.CreateNode("system", nil, "Docs", "docs", ptrKind(NodeKindSection))
+			if err != nil {
+				t.Fatalf("CreateNode docs: %v", err)
+			}
+			nestedID, err := svc.CreateNode("system", docsID, "Nested", variant, ptrKind(NodeKindPage))
+			if err != nil {
+				t.Fatalf("CreateNode(%q) under docs: %v", variant, err)
+			}
+			otherID, err := svc.CreateNode("system", nil, "Other", "other", ptrKind(NodeKindPage))
+			if err != nil {
+				t.Fatalf("CreateNode other: %v", err)
+			}
+
+			if err := svc.UpdateNode(UpdateNodeInput{UserID: "system", ID: *otherID, Title: "Other", Slug: variant, ExpectedVersion: VersionUnchecked}); !errors.Is(err, ErrSlugReserved) {
+				t.Fatalf("rename to %q at root: got %v, want ErrSlugReserved", variant, err)
+			}
+			if err := svc.MoveNode("system", *nestedID, "root", VersionUnchecked); !errors.Is(err, ErrSlugReserved) {
+				t.Fatalf("move %q to root: got %v, want ErrSlugReserved", variant, err)
+			}
+			if err := svc.MoveNodeToPosition("system", *nestedID, "", VersionUnchecked, 0); !errors.Is(err, ErrSlugReserved) {
+				t.Fatalf("move %q to root position 0: got %v, want ErrSlugReserved", variant, err)
+			}
+			if _, err := svc.EnsurePagePath("system", variant+"/child", "Child", ptrKind(NodeKindPage)); !errors.Is(err, ErrSlugReserved) {
+				t.Fatalf("EnsurePagePath(%s/child): got %v, want ErrSlugReserved", variant, err)
+			}
+			if lookup, err := svc.LookupPagePath(variant); err != nil || lookup.CanCreate {
+				t.Fatalf("LookupPagePath(%s): CanCreate = %v, err = %v; want not creatable", variant, lookup != nil && lookup.CanCreate, err)
+			}
+			if got := NewSlugService().GenerateUniqueChildSlug(svc.GetTree(), "", variant); got != "settings-1" {
+				t.Fatalf("GenerateUniqueChildSlug(root, %q) = %q, want settings-1", variant, got)
+			}
+		})
+	}
+}
+
+// A legacy top-level page keeps working where it is. Moving it away is fine,
+// but once it has left the root it is a new arrival there and the reservation
+// applies, so it cannot come back under the same slug.
+func TestTreeService_LegacyRootReservedPage_MovesAndChildren(t *testing.T) {
+	svc, tmpDir := newLoadedService(t)
+	mustWriteFile(t, filepath.Join(tmpDir, "root", "settings", "index.md"), "# Settings", 0o644)
+	mustWriteFile(t, filepath.Join(tmpDir, "root", "docs", "index.md"), "# Docs", 0o644)
+	mustWriteFile(t, filepath.Join(tmpDir, "root", "a.md"), "# A", 0o644)
+	if err := svc.ReconstructTreeFromFS(); err != nil {
+		t.Fatalf("ReconstructTreeFromFS: %v", err)
+	}
+	legacy, err := svc.FindPageByRoutePath("settings")
+	if err != nil {
+		t.Fatalf("legacy settings section not loaded: %v", err)
+	}
+	docs, err := svc.FindPageByRoutePath("docs")
+	if err != nil {
+		t.Fatalf("docs not loaded: %v", err)
+	}
+
+	// Children below a legacy top-level page can be created by both entry paths.
+	if _, err := svc.CreateNode("system", &legacy.ID, "Child", "child", ptrKind(NodeKindPage)); err != nil {
+		t.Fatalf("CreateNode under legacy settings: %v", err)
+	}
+	if _, err := svc.EnsurePagePath("system", "settings/other", "Other", ptrKind(NodeKindPage)); err != nil {
+		t.Fatalf("EnsurePagePath(settings/other) under legacy settings: %v", err)
+	}
+	if lookup, err := svc.LookupPagePath("settings/third"); err != nil || !lookup.CanCreate {
+		t.Fatalf("LookupPagePath(settings/third): CanCreate = %v, err = %v; want creatable", lookup != nil && lookup.CanCreate, err)
+	}
+	// Renaming it to a different route name is a new reservation hit.
+	if err := svc.UpdateNode(UpdateNodeInput{UserID: "system", ID: legacy.ID, Title: "Settings", Slug: "history", ExpectedVersion: VersionUnchecked}); !errors.Is(err, ErrSlugReserved) {
+		t.Fatalf("rename legacy settings to history: got %v, want ErrSlugReserved", err)
+	}
+
+	if err := svc.MoveNode("system", legacy.ID, docs.ID, VersionUnchecked); err != nil {
+		t.Fatalf("move legacy settings into docs: %v", err)
+	}
+	if err := svc.MoveNode("system", legacy.ID, "root", VersionUnchecked); !errors.Is(err, ErrSlugReserved) {
+		t.Fatalf("move settings back to root: got %v, want ErrSlugReserved", err)
+	}
+	if _, err := svc.FindPageByRoutePath("docs/settings/child"); err != nil {
+		t.Fatalf("subtree did not stay under docs after the rejected move: %v", err)
+	}
+}
