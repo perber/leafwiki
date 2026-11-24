@@ -142,7 +142,8 @@ resync-derived state.
   `modernc.org/sqlite`: the token table `pages` and the substring table `pages_trigram`,
   goldmark-based content extraction + `htmlutil` sanitization), `search_query.go` (user input →
   FTS5 MATCH argument and literal terms, WHERE/rank/snippet expressions, the substring-only
-  condition), `indexing_status.go`, `search_result.go`.
+  condition), `substring_highlight.go` (title and excerpt marks for substring-only matches),
+  `indexing_status.go`, `search_result.go`.
 - **`internal/usersettings`** — per-user preferences (language, auto-save, date/time format):
   `usersettings_store.go` (`usersettings.db`), `usersettings_service.go`, `language.go`
   (allowed languages), `dateformat.go`. Real state, part of full backup/restore.

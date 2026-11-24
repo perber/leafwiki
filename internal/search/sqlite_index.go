@@ -902,7 +902,7 @@ func renderRanked(ctx context.Context, db *sql.DB, parsed searchQuery, ranked []
 	if err != nil {
 		return nil, err
 	}
-	substringItems, err := renderSubstringMatches(ctx, db, substringRowids)
+	substringItems, err := renderSubstringMatches(ctx, db, parsed.substringTerms, substringRowids)
 	if err != nil {
 		return nil, err
 	}
@@ -930,8 +930,9 @@ func renderRanked(ctx context.Context, db *sql.DB, parsed searchQuery, ranked []
 
 // renderSubstringMatches returns the result items of substring-only matches
 // by rowid. pages_trigram is contentless and has no highlight() or snippet(),
-// so the title and excerpt come unmarked.
-func renderSubstringMatches(ctx context.Context, db *sql.DB, rowids []int64) (map[int64]SearchResultItem, error) {
+// so the title and an excerpt around the first hit are marked in Go
+// (substring_highlight.go).
+func renderSubstringMatches(ctx context.Context, db *sql.DB, terms []string, rowids []int64) (map[int64]SearchResultItem, error) {
 	items := make(map[int64]SearchResultItem, len(rowids))
 	if len(rowids) == 0 {
 		return items, nil
@@ -958,8 +959,8 @@ func renderSubstringMatches(ctx context.Context, db *sql.DB, rowids []int64) (ma
 		if err := rows.Scan(&rowid, &r.PageID, &r.Path, &r.Kind, &title, &content); err != nil {
 			return nil, err
 		}
-		r.Title = sanitizeSearchTitle(title)
-		r.Excerpt = excerpt.FromBody(content)
+		r.Title = highlightSubstrings(title, terms)
+		r.Excerpt = substringExcerpt(content, terms)
 		items[rowid] = r
 	}
 	return items, rows.Err()

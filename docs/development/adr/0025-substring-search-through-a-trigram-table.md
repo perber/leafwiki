@@ -2,8 +2,7 @@
 
 ## Status
 
-Proposed (2026-11-24). The marks for substring-only matches (`substring_highlight.go`)
-follow in the next pull request.
+Proposed (2026-11-24)
 
 ## Context
 
