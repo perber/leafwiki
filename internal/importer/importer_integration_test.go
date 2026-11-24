@@ -551,3 +551,78 @@ func TestImporterService_ExecuteCurrentPlan_ImportsObsidianWikiLinksFixture(t *t
 		t.Fatalf("expected 1 uploaded asset, got %#v", assets)
 	}
 }
+
+// Route names (settings, history, ...) are reserved only directly under the
+// root. The planner suffixes them where an imported page lands at the top
+// level, and every link to that page, relative or wiki link with a path hint,
+// must be rewritten to the same planned path, with and without a target base.
+func TestImporterService_ExecuteCurrentPlan_RootReservedSlugsKeepLinksConsistent(t *testing.T) {
+	tests := []struct {
+		name       string
+		targetBase string
+		settings   string
+		history    string
+	}{
+		{name: "import at the root", targetBase: "", settings: "settings-1", history: "history-1"},
+		{name: "import below a target base", targetBase: "wiki", settings: "wiki/settings", history: "wiki/history"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ws := t.TempDir()
+			integMustWrite(t, ws, "Settings.md", "# Settings")
+			integMustWrite(t, ws, "History/index.md", "# History")
+			integMustWrite(t, ws, "History/X.md", "# X\n\n[back](../Settings.md)")
+			integMustWrite(t, ws, "Docs/Settings.md", "# Docs Settings\n\n[x](../History/X.md)\n[[History/X]]\n[[History/X#Top|Top]]")
+			integMustWrite(t, ws, "Home.md", "# Home\n\n[s](Settings.md)\n[x](History/X.md)\n[d](Docs/Settings.md)\n[[History/X]]\n[[Docs/Settings|DS]]")
+
+			w := newTestWiki(t)
+			defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
+			is := newTestImporterService(t, w)
+			probe := newImporterProbe(w)
+
+			plan, err := is.CreateImportPlanFromFolder(ws, tc.targetBase)
+			if err != nil {
+				t.Fatalf("CreateImportPlanFromFolder err: %v", err)
+			}
+			if len(plan.Errors) != 0 {
+				t.Fatalf("plan errors = %#v", plan.Errors)
+			}
+			res, err := is.ExecuteCurrentPlan("system")
+			if err != nil {
+				t.Fatalf("ExecuteCurrentPlan err: %v", err)
+			}
+			if res.ImportedCount != 5 {
+				t.Fatalf("imported %d pages, want 5: %#v", res.ImportedCount, res)
+			}
+
+			prefix := ""
+			if tc.targetBase != "" {
+				prefix = tc.targetBase + "/"
+			}
+			wantContent := map[string][]string{
+				tc.settings:              nil,
+				tc.history:               nil,
+				tc.history + "/x":        {"[back](/" + tc.settings + ")"},
+				prefix + "docs/settings": {"[x](/" + tc.history + "/x)", "[[" + tc.history + "/x]]", "[Top](/" + tc.history + "/x#Top)"},
+				prefix + "home": {
+					"[s](/" + tc.settings + ")",
+					"[x](/" + tc.history + "/x)",
+					"[d](/" + prefix + "docs/settings)",
+					"[[" + tc.history + "/x]]",
+					"[[" + prefix + "docs/settings|DS]]",
+				},
+			}
+			for route, fragments := range wantContent {
+				page, err := probe.FindByPath(route)
+				if err != nil {
+					t.Fatalf("FindByPath(%q) err: %v", route, err)
+				}
+				for _, fragment := range fragments {
+					if !strings.Contains(page.Content, fragment) {
+						t.Fatalf("%s content does not contain %q:\n%s", route, fragment, page.Content)
+					}
+				}
+			}
+		})
+	}
+}
