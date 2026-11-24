@@ -7,11 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/gin-gonic/gin"
 )
 
-func frontendTemplateRouter(tb testing.TB, base string) *gin.Engine {
+func frontendTemplateRouter(tb testing.TB, base string) *Router {
 	tb.Helper()
 	old := EmbedFrontend
 	EmbedFrontend = "true"

@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/publicaccess"
@@ -28,13 +26,13 @@ import (
 
 // newSEOTestRouter builds a real wiki (with its welcome page) and the router
 // on top of it; public access is settings-managed so tests can toggle it.
-func newSEOTestRouter(t *testing.T, basePath string) (*Wiki, *publicaccess.Service, *gin.Engine) {
+func newSEOTestRouter(t *testing.T, basePath string) (*Wiki, *publicaccess.Service, *httpinternal.Router) {
 	t.Helper()
 	return newSEOTestRouterWithPublicURL(t, basePath, "")
 }
 
 // newSEOTestRouterWithPublicURL is newSEOTestRouter with --public-url set.
-func newSEOTestRouterWithPublicURL(t *testing.T, basePath, publicURL string) (*Wiki, *publicaccess.Service, *gin.Engine) {
+func newSEOTestRouterWithPublicURL(t *testing.T, basePath, publicURL string) (*Wiki, *publicaccess.Service, *httpinternal.Router) {
 	t.Helper()
 	w, public := newSEOTestWiki(t, publicURL)
 	router := httpinternal.NewRouter(w.Registrars(), w.FrontendConfig(), httpinternal.RouterOptions{
@@ -1592,7 +1590,7 @@ const googlebotUserAgent = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.
 
 // crawlerBodyWiki builds a public wiki under /wiki with a section, a page
 // linking another page by wikilink and a child page.
-func crawlerBodyWiki(t *testing.T) (*Wiki, *publicaccess.Service, *gin.Engine) {
+func crawlerBodyWiki(t *testing.T) (*Wiki, *publicaccess.Service, *httpinternal.Router) {
 	t.Helper()
 	w, public, router := newSEOTestRouter(t, "/wiki")
 	setPublicAccess(t, public, true)

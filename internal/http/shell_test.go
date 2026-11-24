@@ -103,7 +103,7 @@ func TestRenderShell_ExistingConfig_MatchesPreviousOutput(t *testing.T) {
 	}
 }
 
-func shellRouter(t *testing.T, embed bool, cfg wikihttp.FrontendConfig, basePath string) *gin.Engine {
+func shellRouter(t *testing.T, embed bool, cfg wikihttp.FrontendConfig, basePath string) *wikihttp.Router {
 	t.Helper()
 	old := wikihttp.EmbedFrontend
 	wikihttp.EmbedFrontend = "false"

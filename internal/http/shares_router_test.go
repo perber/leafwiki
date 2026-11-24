@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/perber/wiki/internal/core/tree"
+	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/sharing"
 	"github.com/perber/wiki/internal/wiki"
 )
@@ -25,7 +25,7 @@ import (
 //	internal
 type sharesFixture struct {
 	w        *wiki.Wiki
-	router   *gin.Engine
+	router   *httpinternal.Router
 	customer string
 	contract string
 	internal string

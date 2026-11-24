@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/perber/wiki/internal/core/assets"
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	"github.com/perber/wiki/internal/core/revision"
@@ -68,7 +67,7 @@ func testRouterOptions() httpinternal.RouterOptions {
 
 // newTestRouter builds a router from testRouterOptions; override, when
 // non-nil, adjusts only the options the scenario is about.
-func newTestRouter(w *wiki.Wiki, override func(*httpinternal.RouterOptions)) *gin.Engine {
+func newTestRouter(w *wiki.Wiki, override func(*httpinternal.RouterOptions)) *httpinternal.Router {
 	opts := testRouterOptions()
 	if override != nil {
 		override(&opts)
@@ -76,29 +75,29 @@ func newTestRouter(w *wiki.Wiki, override func(*httpinternal.RouterOptions)) *gi
 	return httpinternal.NewRouter(w.Registrars(), w.FrontendConfig(), opts)
 }
 
-func createRouterTestInstance(w *wiki.Wiki, t *testing.T) *gin.Engine {
+func createRouterTestInstance(w *wiki.Wiki, t *testing.T) *httpinternal.Router {
 	return newTestRouter(w, nil)
 }
 
-func createRouterTestInstanceWithMetricsEnabled(w *wiki.Wiki, t *testing.T) *gin.Engine {
+func createRouterTestInstanceWithMetricsEnabled(w *wiki.Wiki, t *testing.T) *httpinternal.Router {
 	return newTestRouter(w, func(o *httpinternal.RouterOptions) {
 		o.Metrics = httpmetrics.NewHTTPMetrics("test")
 	})
 }
 
-func createRouterTestInstanceWithRevision(w *wiki.Wiki, t *testing.T) *gin.Engine {
+func createRouterTestInstanceWithRevision(w *wiki.Wiki, t *testing.T) *httpinternal.Router {
 	return newTestRouter(w, func(o *httpinternal.RouterOptions) {
 		o.EnableRevision = true
 	})
 }
 
-func createRouterTestInstanceWithMaxAssetUploadSize(w *wiki.Wiki, t *testing.T, maxAssetUploadSizeBytes int64) *gin.Engine {
+func createRouterTestInstanceWithMaxAssetUploadSize(w *wiki.Wiki, t *testing.T, maxAssetUploadSizeBytes int64) *httpinternal.Router {
 	return newTestRouter(w, func(o *httpinternal.RouterOptions) {
 		o.MaxAssetUploadSizeBytes = maxAssetUploadSizeBytes
 	})
 }
 
-func createRouterTestInstanceWithAllowInsecure(w *wiki.Wiki, allowInsecure bool, t *testing.T) *gin.Engine {
+func createRouterTestInstanceWithAllowInsecure(w *wiki.Wiki, allowInsecure bool, t *testing.T) *httpinternal.Router {
 	return newTestRouter(w, func(o *httpinternal.RouterOptions) {
 		o.AllowInsecure = allowInsecure
 	})
@@ -3442,7 +3441,7 @@ func TestGetPagePermalinkEndpoint_PublicAccessAllowsUnauthenticatedReads(t *test
 // every read endpoint that used to be duplicated, across public on/off and
 // anonymous/authenticated — without depending on seeded business data.
 func TestReadRouteAccessMatrix(t *testing.T) {
-	buildRouter := func(t *testing.T, public bool) (*gin.Engine, *wiki.Wiki) {
+	buildRouter := func(t *testing.T, public bool) (*httpinternal.Router, *wiki.Wiki) {
 		t.Helper()
 		w := createWikiTestInstance(t)
 		t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
@@ -3536,7 +3535,7 @@ func TestReadRouteAccessMatrix(t *testing.T) {
 // publicaccess.Service backing both the toggle and the read-route gate. The
 // pagedisplay service is an unrelated throwaway — these tests don't assert
 // on it.
-func routerWithPublicAccess(t *testing.T, w *wiki.Wiki, svc *publicaccess.Service) *gin.Engine {
+func routerWithPublicAccess(t *testing.T, w *wiki.Wiki, svc *publicaccess.Service) *httpinternal.Router {
 	t.Helper()
 	tocSvc, err := pagedisplay.New(t.TempDir())
 	if err != nil {
@@ -3552,7 +3551,7 @@ func routerWithPublicAccess(t *testing.T, w *wiki.Wiki, svc *publicaccess.Servic
 // toggle endpoint into a test router, with the same pagedisplay.Service
 // backing both the toggle and /api/config. The public-access service is an
 // unrelated throwaway — these tests don't assert on it.
-func routerWithTocDisplay(t *testing.T, w *wiki.Wiki, svc *pagedisplay.Service) *gin.Engine {
+func routerWithTocDisplay(t *testing.T, w *wiki.Wiki, svc *pagedisplay.Service) *httpinternal.Router {
 	t.Helper()
 	paSvc, err := publicaccess.NewSettingsManaged(t.TempDir())
 	if err != nil {
@@ -3589,7 +3588,7 @@ func anonStatus(router http.Handler, method, path string) int {
 }
 
 // TestPublicAccessToggle_SettingsManaged_FlipsReadAccessOnTheSameEngine is the
-// "no restart" regression pin: one *gin.Engine, an anonymous GET /api/tree
+// "no restart" regression pin: one *httpinternal.Router, an anonymous GET /api/tree
 // goes 401 → 200 → 401 as the toggle endpoint is called.
 func TestPublicAccessToggle_SettingsManaged_FlipsReadAccessOnTheSameEngine(t *testing.T) {
 	w := createWikiTestInstance(t)
@@ -5176,7 +5175,7 @@ func TestIndexingStatusEndpoint(t *testing.T) {
 
 // uploadTestAsset is a helper function that creates a page, uploads an asset, and returns the asset URL and auth cookies.
 // If needsAuth is true, it will obtain authentication cookies; otherwise it will get CSRF token only (for AuthDisabled mode).
-func uploadTestAsset(t *testing.T, router *gin.Engine, w *wiki.Wiki, content string, needsAuth bool) (assetURL string, cookies []*http.Cookie) {
+func uploadTestAsset(t *testing.T, router *httpinternal.Router, w *wiki.Wiki, content string, needsAuth bool) (assetURL string, cookies []*http.Cookie) {
 	// Create a page
 	pageID := ""
 	if needsAuth {
