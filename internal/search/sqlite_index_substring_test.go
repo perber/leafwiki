@@ -73,10 +73,11 @@ func TestSQLiteIndex_Search_FindsAWordInsideALongerToken(t *testing.T) {
 }
 
 func TestSQLiteIndex_Search_RanksSubstringOnlyMatchesAfterTokenMatches(t *testing.T) {
-	// The substring-only page has the shortest title and the word in it, so
-	// bm25 over one table would rank it first.
+	// The substring-only page has the shortest text, so bm25 over one table
+	// would rank it first. (A substring in the title ranks among the title
+	// tiers, see TestSQLiteIndex_Search_RankingCases_RankByWhereThenHow.)
 	index := newSubstringIndex(t,
-		substringTestPage{id: "substringOnly", title: "Markdwon-Syntax", body: "Grammar."},
+		substringTestPage{id: "substringOnly", title: "Notes", body: "Markdwon-Syntax."},
 		substringTestPage{id: "prefixOnly", title: "Notes", body: "A long page about syntaxfehler and many other words."},
 		substringTestPage{id: "wholeWord", title: "Notes", body: "A long page about the markdown syntax and many other words."},
 	)

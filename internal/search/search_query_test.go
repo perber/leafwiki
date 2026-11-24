@@ -1,6 +1,7 @@
 package search
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -234,16 +235,87 @@ func TestSearchTiers_MatchExpressions(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			// The title and headings tiers repeat these words under a column
+			// filter (TestSearchTiers_LiteralQuery_ListsTitleAndHeadingsTiersFirst); this compares the
+			// tiers over every column.
 			var got []string
 			for _, tier := range searchTiers(parseSearchQuery(tc.input)) {
-				if len(tier.args) != 1 {
-					t.Fatalf("searchTiers(%q): tier %q has %d args, want its one MATCH expression", tc.input, tier.cond, len(tier.args))
+				expr := tier.args[0].(string)
+				if len(tier.args) == 1 && !tier.substring && !strings.HasPrefix(expr, "title : ") && !strings.HasPrefix(expr, "headings : ") {
+					got = append(got, expr)
 				}
-				got = append(got, tier.args[0].(string))
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("searchTiers(%q) MATCH expressions = %q, want %q", tc.input, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSearchTiers_LiteralQuery_ListsTitleAndHeadingsTiersFirst(t *testing.T) {
+	type tier struct {
+		args      []interface{}
+		substring bool
+	}
+	tests := []struct {
+		input string
+		want  []tier
+	}{
+		{input: "pi", want: []tier{
+			{args: []interface{}{`title : ("pi")`, "pi"}},
+			{args: []interface{}{`title : ("pi")`}},
+			{args: []interface{}{`title : ("pi"*)`}},
+			{args: []interface{}{`headings : ("pi")`}},
+			{args: []interface{}{`headings : ("pi"*)`}},
+			{args: []interface{}{`"pi"`}},
+		}},
+		{input: "  Pi   Setup ", want: []tier{
+			{args: []interface{}{`title : ("Pi" "Setup")`, "Pi Setup"}},
+			{args: []interface{}{`title : ("Pi" "Setup")`}},
+			{args: []interface{}{`title : ("Pi" "Setup"*)`}},
+			{args: []interface{}{`title : ("Pi"* "Setup"*)`}},
+			{args: []interface{}{`title : ("Setup")`, `title : ("Pi"*)`}, substring: true},
+			{args: []interface{}{`headings : ("Pi" "Setup")`}},
+			{args: []interface{}{`headings : ("Pi"* "Setup"*)`}},
+			{args: []interface{}{`"Pi" "Setup"`}},
+			{args: []interface{}{`"Pi" "Setup"*`}},
+		}},
+		// A three-rune word gets no title substring tier.
+		{input: "set", want: []tier{
+			{args: []interface{}{`title : ("set")`, "set"}},
+			{args: []interface{}{`title : ("set")`}},
+			{args: []interface{}{`title : ("set"*)`}},
+			{args: []interface{}{`headings : ("set")`}},
+			{args: []interface{}{`headings : ("set"*)`}},
+			{args: []interface{}{`"set"`}},
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			var got []tier
+			for _, st := range searchTiers(parseSearchQuery(tc.input)) {
+				got = append(got, tier{args: st.args, substring: st.substring})
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("searchTiers(%q) =\n  %v\nwant\n  %v", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+// A substring tier is also evaluated over the contentless pages_trigram, so
+// its condition may refer to the row by rowid only.
+func TestSearchTiers_SubstringTiers_ReferToTheRowByRowidOnly(t *testing.T) {
+	for _, q := range []string{"syntax", "git syntax", "pi markdown syntax"} {
+		for _, tier := range searchTiers(parseSearchQuery(q)) {
+			if !tier.substring {
+				continue
+			}
+			for _, part := range strings.Split(tier.cond, ") AND ") {
+				if !strings.HasPrefix(part, "rowid IN (SELECT ") {
+					t.Errorf("searchTiers(%q): substring tier cond %q refers to the row other than by rowid", q, tier.cond)
+				}
+			}
+		}
 	}
 }

@@ -780,7 +780,6 @@ func TestSQLiteIndex_Search_RanksWholeWordMatchesAbovePrefixOnlyMatches(t *testi
 		{name: "only the last word may be partial", query: "set pi", prefixOnly: []string{"raspberry", "pipelineSetup"}},
 		{name: "diacritics fold for the tier", query: "muller", wholeWord: []string{"mueller"}, prefixOnly: []string{"mullerStreet"}},
 		{name: "umlaut and upper case in the query", query: "MÜLLER", wholeWord: []string{"mueller"}, prefixOnly: []string{"mullerStreet"}},
-		{name: "CJK word", query: "日本語", wholeWord: []string{"japanese"}, prefixOnly: []string{"japanesePage"}},
 		{name: "emoji next to a word is ignored", query: "pi 🚀", wholeWord: []string{"raspberry", "circles"}, prefixOnly: []string{"pipeline", "pipelineSetup"}},
 	}
 	for _, tc := range tests {

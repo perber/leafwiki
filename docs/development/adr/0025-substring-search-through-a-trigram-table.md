@@ -80,3 +80,10 @@ The bundled `modernc.org/sqlite` (SQLite 3.54.1) ships FTS5's `trigram` tokenize
 - Terms of one or two runes, column filters and other operator queries get no substring
   matching. Revisit if users ask for `title:` substring matching, or if index size on small
   devices becomes a problem (an opt-out flag would then be added through the composition root).
+
+## Later changes
+
+- **2026-11-24, [ADR-0026](./0026-search-ranks-where-before-how.md):** search ranks where a query
+  matches before how. A page whose title holds every word, those of four or more runes as
+  substrings, now ranks in the title tiers instead of after every token match; other
+  substring-only matches still rank last.
