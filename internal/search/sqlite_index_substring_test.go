@@ -3,7 +3,9 @@ package search
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/perber/wiki/internal/core/tree"
 )
@@ -189,5 +191,100 @@ func TestSQLiteIndex_Search_PageFilterAppliesToSubstringMatches(t *testing.T) {
 	}
 	if !slices.Equal(ids, want) {
 		t.Errorf("SearchPageIDs with filter = %q, want %q", ids, want)
+	}
+}
+
+func TestSQLiteIndex_Search_HighlightsTheSubstringInTitleAndExcerpt(t *testing.T) {
+	index := newSubstringIndex(t,
+		// Markdown drops raw HTML outside code, so the markup sits in a code span.
+		substringTestPage{id: "a", title: "<i>Markdwon</i>-Syntax", body: "Intro text. Uses the `<markdwon-SYNTAX>` & more words after it."},
+		substringTestPage{id: "b", title: "Wikisuche", body: "Kein Treffer im Text."},
+		substringTestPage{id: "c", title: "Störungsmeldung", body: "x"},
+		substringTestPage{id: "d", title: "Entities", body: "Tom & Jerry: camping"},
+		substringTestPage{id: "e", title: "Long", body: "one two three four five six seven eight nine ten eleven twelve foo-barbazqux thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"},
+	)
+
+	tests := []struct {
+		query, id, title, excerpt string
+	}{
+		{query: "syntax", id: "a",
+			title:   "&lt;i&gt;Markdwon&lt;/i&gt;-<b>Syntax</b>",
+			excerpt: "Intro text. Uses the &lt;markdwon-<b>SYNTAX</b>&gt; &amp; more words after it."},
+		{query: "suche", id: "b", title: "Wiki<b>suche</b>", excerpt: "Kein Treffer im Text."},
+		{query: "orungs", id: "c", title: "St<b>örungs</b>meldung", excerpt: "x"},
+		// The excerpt is escaped exactly once, like snippet()'s.
+		{query: "mping", id: "d", title: "Entities", excerpt: "Tom &amp; Jerry: ca<b>mping</b>"},
+		// A long body is cut to a window around the first hit.
+		{query: "rbazq", id: "e", title: "Long", excerpt: "...six seven eight nine ten eleven twelve foo-ba<b>rbazq</b>ux thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.query, func(t *testing.T) {
+			result, err := index.Search(t.Context(), tc.query, nil, 0, 10)
+			if err != nil {
+				t.Fatalf("Search(%q) failed: %v", tc.query, err)
+			}
+			if len(result.Items) != 1 || result.Items[0].PageID != tc.id {
+				t.Fatalf("Search(%q) = %q, want only %q", tc.query, resultPageIDs(result), tc.id)
+			}
+			item := result.Items[0]
+			if item.Title != tc.title {
+				t.Errorf("title = %q, want %q", item.Title, tc.title)
+			}
+			if item.Excerpt != tc.excerpt {
+				t.Errorf("excerpt = %q, want %q", item.Excerpt, tc.excerpt)
+			}
+		})
+	}
+}
+
+// Numeric entities for the highlight markers (&#2; &#x3;) survive the
+// Markdown render as raw control characters; they must not fake a mark in
+// a substring-only excerpt.
+func TestSQLiteIndex_Search_EntityMarkersInContentDoNotFakeASubstringHighlight(t *testing.T) {
+	index := newSubstringIndex(t, substringTestPage{id: "a", title: "Plain", body: "xxfoobarxx &#2;fake&#3; and &#x2;fake2&#x3;"})
+
+	result, err := index.Search(t.Context(), "oobar", nil, 0, 10)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("Search = %q, want one result", resultPageIDs(result))
+	}
+	got := result.Items[0].Excerpt
+	if strings.Count(got, "<b>") != 1 || !strings.Contains(got, "xxf<b>oobar</b>xx") || strings.ContainsAny(got, hitStart+hitEnd) {
+		t.Errorf("excerpt = %q, want only oobar marked and no marker characters", got)
+	}
+}
+
+// Rendering a page of substring-only hits must not cost more than reading
+// the page text: the excerpt stops scanning at the first hit and works on a
+// window around it.
+func TestSQLiteIndex_Search_SubstringHitsInLargePagesRenderQuickly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("indexes 100 pages of 100 KB")
+	}
+	index := newTestIndex(t)
+	filler := strings.Repeat("Lorem ipsum dolor sit amet, Grüße aus Österreich. ", 2000) // ~100 KB
+	var inputs []IndexPageInput
+	for i := 0; i < 100; i++ {
+		id := fmt.Sprintf("big%03d", i)
+		inputs = append(inputs, IndexPageInput{Path: "docs/" + id, FilePath: "docs/" + id + ".md", PageID: id, Title: "Big " + id, Kind: tree.NodeKindPage, Raw: filler + " xxfoobarxx"})
+	}
+	if _, err := index.IndexPages(inputs); err != nil {
+		t.Fatalf("IndexPages: %v", err)
+	}
+
+	start := time.Now()
+	result, err := index.Search(t.Context(), "oobar", nil, 0, 100)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(result.Items) != 100 {
+		t.Fatalf("Search found %d items, want 100", len(result.Items))
+	}
+	t.Logf("Search(oobar) over 100 pages of 100 KB: %v", elapsed)
+	if elapsed > 1500*time.Millisecond {
+		t.Errorf("Search took %v, want well under a second", elapsed)
 	}
 }
