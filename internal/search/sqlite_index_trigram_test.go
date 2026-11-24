@@ -135,6 +135,72 @@ func TestSQLiteIndex_WritePathsKeepTheTrigramIndexInSync(t *testing.T) {
 				t.Errorf("RemovePageByFilePath removed %d rows, want 1", n)
 			}
 		}},
+		{name: "IndexPages skips an unparsable page and keeps its old rows", want: []string{"a", "c"}, rows: 3, write: func(t *testing.T, index *SQLiteIndex) {
+			failures, err := index.IndexPages([]IndexPageInput{
+				{Path: "docs/a", FilePath: "docs/a.md", PageID: "a", Title: "Renamed", Kind: tree.NodeKindPage, Raw: "---\nleafwiki_title: [unclosed\n---\nbody\n"},
+				{Path: "docs/b", FilePath: "docs/b.md", PageID: "b", Title: "Renamed", Kind: tree.NodeKindPage, Raw: "x"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(failures) != 1 || failures[0].PageID != "a" {
+				t.Errorf("failures = %v, want one for a", failures)
+			}
+		}},
+		{name: "IndexPages with one pageID twice keeps the last input", want: []string{"b", "c"}, rows: 3, write: func(t *testing.T, index *SQLiteIndex) {
+			if _, err := index.IndexPages([]IndexPageInput{
+				{Path: "docs/a", FilePath: "docs/a.md", PageID: "a", Title: "Markdwon-Syntax again", Kind: tree.NodeKindPage, Raw: "x"},
+				{Path: "docs/a", FilePath: "docs/a.md", PageID: "a", Title: "Renamed", Kind: tree.NodeKindPage, Raw: "x"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "IndexPages adds a new page and replaces one in the same batch", want: []string{"a", "c", "d"}, rows: 4, write: func(t *testing.T, index *SQLiteIndex) {
+			if _, err := index.IndexPages([]IndexPageInput{
+				{Path: "docs/d", FilePath: "docs/d.md", PageID: "d", Title: "Markdwon-Syntax D", Kind: tree.NodeKindPage, Raw: "x"},
+				{Path: "docs/b", FilePath: "docs/b.md", PageID: "b", Title: "Renamed", Kind: tree.NodeKindPage, Raw: "x"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "RemovePages with a duplicate and an unknown ID", want: []string{"b", "c"}, write: func(t *testing.T, index *SQLiteIndex) {
+			if err := index.RemovePages([]string{"a", "a", "missing"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "RemovePageByFilePath removes every row of that file", want: []string{"a", "c"}, write: func(t *testing.T, index *SQLiteIndex) {
+			if err := index.IndexPage("docs/b2", "docs/b.md", "b2", "Markdwon-Syntax B2", tree.NodeKindPage, "x"); err != nil {
+				t.Fatal(err)
+			}
+			n, err := index.RemovePageByFilePath("docs/b.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != 2 {
+				t.Errorf("RemovePageByFilePath removed %d rows, want 2", n)
+			}
+		}},
+		{name: "RemovePageByFilePath of an unknown file", want: []string{"a", "b", "c"}, write: func(t *testing.T, index *SQLiteIndex) {
+			n, err := index.RemovePageByFilePath("docs/missing.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != 0 {
+				t.Errorf("RemovePageByFilePath removed %d rows, want 0", n)
+			}
+		}},
+		{name: "a removed page's rowid reused by a new page", want: []string{"a", "b"}, write: func(t *testing.T, index *SQLiteIndex) {
+			// c holds the highest rowid; FTS5 hands it out again.
+			if err := index.RemovePage("c"); err != nil {
+				t.Fatal(err)
+			}
+			if err := index.IndexPage("docs/e", "docs/e.md", "e", "Other", tree.NodeKindPage, "x"); err != nil {
+				t.Fatal(err)
+			}
+			if got := trigramMatches(t, index, "other"); !slices.Equal(got, []string{"e"}) {
+				t.Errorf("pages_trigram MATCH other = %q, want [e]", got)
+			}
+		}, rows: 3},
 		{name: "Clear", want: nil, write: func(t *testing.T, index *SQLiteIndex) {
 			if err := index.Clear(); err != nil {
 				t.Fatal(err)
