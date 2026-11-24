@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	coreauth "github.com/perber/wiki/internal/core/auth"
 	httpinternal "github.com/perber/wiki/internal/http"
+	authmw "github.com/perber/wiki/internal/http/middleware/auth"
 	"github.com/perber/wiki/internal/publicaccess"
 	"github.com/perber/wiki/internal/sharing"
 	"github.com/perber/wiki/internal/wiki"
@@ -23,6 +25,7 @@ import (
 // in newAPIDocsRouter) with one shared page that has one asset, and a
 // subtree share link to it.
 type isolationFixture struct {
+	w      *wiki.Wiki
 	router *gin.Engine
 	token  string
 	pageID string
@@ -32,9 +35,18 @@ type isolationFixture struct {
 
 func newIsolationFixture(t *testing.T, public bool) *isolationFixture {
 	t.Helper()
-	w, router := newAPIDocsRouterWith(t, func(o *httpinternal.RouterOptions, _ *wiki.Wiki) {
+	return newIsolationFixtureWith(t, func(o *httpinternal.RouterOptions, _ *wiki.Wiki) {
 		o.PublicAccess = publicaccess.Fixed(public)
+	})
+}
+
+// newIsolationFixtureWith is newIsolationFixture with other router options,
+// for the auth modes.
+func newIsolationFixtureWith(t *testing.T, override func(*httpinternal.RouterOptions, *wiki.Wiki)) *isolationFixture {
+	t.Helper()
+	w, router := newAPIDocsRouterWith(t, func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
 		o.DisableRequestLog = true
+		override(o, w)
 	})
 	page := createPageViaAPI(t, router, "Shared", "shared", nil, nil)
 	uploadAssetViaAPI(t, router, page.ID, "logo.png", "shared logo")
@@ -44,7 +56,7 @@ func newIsolationFixture(t *testing.T, public bool) *isolationFixture {
 	if err != nil {
 		t.Fatalf("Create share link: %v", err)
 	}
-	return &isolationFixture{router: router, token: token, pageID: page.ID, asset: "logo.png"}
+	return &isolationFixture{w: w, router: router, token: token, pageID: page.ID, asset: "logo.png"}
 }
 
 // url fills the parameters of a route template: the share token, the shared
@@ -200,11 +212,9 @@ func TestShares_Token_DoesNotOpenPublicReads(t *testing.T) {
 // token in its path.
 func TestShares_Routes_AreTheFourReads(t *testing.T) {
 	f := newIsolationFixture(t, false)
-	want := []string{
-		"GET /api/shared/:token/assets/:pageId/:name",
-		"GET /api/shared/:token/page",
-		"GET /api/shared/:token/pages/:id",
-		"GET /api/shared/:token/tree",
+	var want []string
+	for _, template := range shareTemplates {
+		want = append(want, http.MethodGet+" "+template)
 	}
 	var got []string
 	for _, route := range f.router.Routes() {
@@ -216,10 +226,9 @@ func TestShares_Routes_AreTheFourReads(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("share routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	for _, route := range want {
-		template := strings.TrimPrefix(route, "GET ")
+	for _, template := range shareTemplates {
 		if rec := f.serve(http.MethodGet, f.url(template), nil); rec.Code != http.StatusOK {
-			t.Errorf("%s = %d, want 200: %s", route, rec.Code, rec.Body.String())
+			t.Errorf("GET %s = %d, want 200: %s", template, rec.Code, rec.Body.String())
 		}
 	}
 }
@@ -228,14 +237,8 @@ func TestShares_Routes_AreTheFourReads(t *testing.T) {
 // credential slot and a body.
 func TestShares_Routes_RefuseOtherMethods(t *testing.T) {
 	f := newIsolationFixture(t, false)
-	templates := []string{
-		"/api/shared/:token/assets/:pageId/:name",
-		"/api/shared/:token/page",
-		"/api/shared/:token/pages/:id",
-		"/api/shared/:token/tree",
-	}
 	methods := []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions}
-	for _, template := range templates {
+	for _, template := range shareTemplates {
 		for _, method := range methods {
 			t.Run(method+" "+template, func(t *testing.T) {
 				rec := f.serve(method, f.url(template), func(r *http.Request) {
@@ -251,6 +254,116 @@ func TestShares_Routes_RefuseOtherMethods(t *testing.T) {
 					t.Fatalf("status = %d, want 404 or 405: %s", rec.Code, rec.Body.String())
 				}
 			})
+		}
+	}
+}
+
+// shareTemplates are the share routes, as registered.
+var shareTemplates = []string{
+	"/api/shared/:token/assets/:pageId/:name",
+	"/api/shared/:token/page",
+	"/api/shared/:token/pages/:id",
+	"/api/shared/:token/tree",
+}
+
+// Whatever identity a request carries, in whatever auth mode, a share route
+// answers it exactly like an anonymous request in the same mode, and an
+// asserted identity is never provisioned as an account.
+func TestShares_Routes_IgnoreEveryAuthMode(t *testing.T) {
+	proxy := func(autoCreate bool) func(*httpinternal.RouterOptions, *wiki.Wiki) {
+		return func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
+			trusted, err := authmw.ParseTrustedProxies("10.0.0.0/8")
+			if err != nil {
+				t.Fatalf("ParseTrustedProxies: %v", err)
+			}
+			o.HTTPRemoteUser = httpinternal.HTTPRemoteUserConfig{
+				Enabled:        true,
+				HeaderName:     "Remote-User",
+				AutoCreate:     autoCreate,
+				DefaultRole:    coreauth.RoleViewer,
+				TrustedProxies: trusted,
+				UserService:    w.UserService,
+			}
+		}
+	}
+	modes := []struct {
+		name     string
+		override func(*httpinternal.RouterOptions, *wiki.Wiki)
+	}{
+		{name: "default", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.APIKeyService = nil }},
+		{name: "proxy auth", override: proxy(false)},
+		{name: "proxy auth with auto-create", override: proxy(true)},
+		{name: "API keys", override: func(*httpinternal.RouterOptions, *wiki.Wiki) {}},
+		{name: "public mode", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.PublicAccess = publicaccess.Fixed(true) }},
+		{name: "auth disabled", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.AuthDisabled = true }},
+	}
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			f := newIsolationFixtureWith(t, mode.override)
+			admin, err := f.w.UserService().GetUserByIdentifier("admin")
+			if err != nil {
+				t.Fatalf("admin: %v", err)
+			}
+			_, apiKey, err := f.w.APIKeyService().CreateAPIKey(coreauth.CreateAPIKeyParams{Name: "k", UserID: admin.ID, CreatedBy: admin.ID})
+			if err != nil {
+				t.Fatalf("CreateAPIKey: %v", err)
+			}
+			session := loginSession(t, f.router, "admin", "adminpassword")
+			header := func(name, value string) func(*http.Request) {
+				return func(r *http.Request) { r.Header.Set(name, value) }
+			}
+			credentials := []struct {
+				name  string
+				apply func(*http.Request)
+			}{
+				{name: "unknown proxy user", apply: header("Remote-User", "nobody")},
+				{name: "known proxy user", apply: header("Remote-User", "admin")},
+				{name: "proxy user to auto-create", apply: header("Remote-User", "new-person")},
+				{name: "valid API key", apply: header("Authorization", "Bearer "+apiKey)},
+				{name: "invalid API key", apply: header("Authorization", "Bearer lw_bogus_secret")},
+				{name: "session cookie", apply: func(r *http.Request) {
+					for _, c := range session.cookies {
+						r.AddCookie(c)
+					}
+				}},
+			}
+			for _, template := range shareTemplates {
+				url := f.url(template)
+				anonymous := f.serve(http.MethodGet, url, nil)
+				if anonymous.Code != http.StatusOK {
+					t.Fatalf("anonymous GET %s = %d, want 200: %s", template, anonymous.Code, anonymous.Body.String())
+				}
+				assertCapabilityHeaders(t, anonymous)
+				for _, cred := range credentials {
+					t.Run(template+" "+cred.name, func(t *testing.T) {
+						got := f.serve(http.MethodGet, url, cred.apply)
+						if got.Code != anonymous.Code || !bytes.Equal(got.Body.Bytes(), anonymous.Body.Bytes()) {
+							t.Fatalf("got %d %q, want the anonymous %d %q", got.Code, got.Body.String(), anonymous.Code, anonymous.Body.String())
+						}
+						assertCapabilityHeaders(t, got)
+					})
+				}
+			}
+			for _, identifier := range []string{"nobody", "new-person"} {
+				if _, err := f.w.UserService().GetUserByIdentifier(identifier); err == nil {
+					t.Errorf("a share request provisioned the account %q", identifier)
+				}
+			}
+		})
+	}
+}
+
+// assertCapabilityHeaders checks the hardening headers of a capability
+// response (ADR-0019).
+func assertCapabilityHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	for header, want := range map[string]string{
+		"Referrer-Policy": "no-referrer",
+		"X-Robots-Tag":    "noindex, nofollow",
+		"Cache-Control":   "no-store",
+	} {
+		if got := rec.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
 		}
 	}
 }
