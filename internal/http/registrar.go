@@ -106,6 +106,7 @@ func (ctx RouterContext) CapabilityGroup(path string) *gin.RouterGroup {
 func capabilityGuard(c *gin.Context) {
 	c.Set(capabilityRequestKey, true)
 	setCapabilityHeaders(c.Writer.Header())
+	c.Writer = &hardeningWriter{ResponseWriter: c.Writer}
 	switch c.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 	default:
@@ -113,6 +114,11 @@ func capabilityGuard(c *gin.Context) {
 		return
 	}
 	c.Next()
+	// A handler that wrote nothing gets its status from gin's own writer,
+	// past hardeningWriter, so harden what it left behind.
+	if !c.Writer.Written() {
+		setCapabilityHeaders(c.Writer.Header())
+	}
 }
 
 // setCapabilityHeaders keeps a URL that carries a secret out of Referer
