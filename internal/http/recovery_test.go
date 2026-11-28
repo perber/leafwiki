@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"syscall"
@@ -24,6 +25,17 @@ func (panicProbe) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g.GET("/value", func(*gin.Context) { panic("boom") })
 	g.GET("/abort", func(*gin.Context) { panic(http.ErrAbortHandler) })
 	g.GET("/broken-pipe", func(*gin.Context) { panic(fmt.Errorf("write: %w", syscall.EPIPE)) })
+	for i, drop := range connectionDrops {
+		opErr := &net.OpError{Op: "write", Net: "tcp", Err: drop.err}
+		g.GET(fmt.Sprintf("/drop/%d", i), func(*gin.Context) { panic(opErr) })
+	}
+}
+
+// connectionDrop is a write error a client leaves behind by going away; the
+// platform's list is in recovery_drops_*_test.go.
+type connectionDrop struct {
+	name string
+	err  error
 }
 
 // logRecord is one line of slog's JSON output.
@@ -118,6 +130,12 @@ func TestRouter_Panic_BrokenConnectionIsAWarning(t *testing.T) {
 	}{
 		{name: "aborted handler", url: "/api/panic/abort"},
 		{name: "broken pipe", url: "/api/panic/broken-pipe"},
+	}
+	for i, drop := range connectionDrops {
+		tests = append(tests, struct {
+			name string
+			url  string
+		}{name: drop.name, url: fmt.Sprintf("/api/panic/drop/%d", i)})
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
