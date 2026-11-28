@@ -187,13 +187,27 @@ func TestService_SetAlwaysShow_WriteFailure_ReturnsTranslatableError(t *testing.
 	}
 }
 
+// A file that does not decode (garbage, or a hand edit that gave a flag the
+// wrong JSON type) is reported rather than silently replaced by defaults.
 func TestService_Load_CorruptFileIsAnError(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "toc-display.json"), []byte("not json"), 0o600); err != nil {
-		t.Fatalf("write corrupt file: %v", err)
+	tests := []struct {
+		name string
+		file string
+	}{
+		{name: "not json", file: "not json"},
+		{name: "panel highlights flag as string", file: `{"showPanelHighlights":"no"}`},
+		{name: "panel attachments flag as number", file: `{"showPanelAttachments":0}`},
 	}
-	if _, err := New(dir); err == nil {
-		t.Fatal("expected New to fail on an unparseable toc-display.json")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "toc-display.json"), []byte(tc.file), 0o600); err != nil {
+				t.Fatalf("write corrupt file: %v", err)
+			}
+			if _, err := New(dir); err == nil {
+				t.Fatalf("expected New to fail on toc-display.json %q", tc.file)
+			}
+		})
 	}
 }
 
@@ -492,9 +506,14 @@ func TestService_ConcurrentSetters_DoNotClobberEachOther(t *testing.T) {
 			wg.Add(2)
 			go func() { defer wg.Done(); _ = svc.SetAlwaysShow(true) }()
 			go func() { defer wg.Done(); _ = svc.SetContentWidth(ContentWidthWide) }()
+			// The two panel checkboxes save on their own and can be in
+			// flight together; neither may drop the other's flag.
+			wg.Add(2)
+			go func() { defer wg.Done(); _, _ = svc.Update(Patch{ShowPanelHighlights: ptr(false)}) }()
+			go func() { defer wg.Done(); _, _ = svc.Update(Patch{ShowPanelAttachments: ptr(false)}) }()
 		}
 		wg.Wait()
-		want := panelsShown(Settings{AlwaysShowToc: true, ContentWidth: ContentWidthWide})
+		want := Settings{AlwaysShowToc: true, ContentWidth: ContentWidthWide}
 		if got := svc.Settings(); got != want {
 			t.Fatalf("round %d: in-memory settings = %+v, want %+v", round, got, want)
 		}
