@@ -579,6 +579,8 @@ func TestShares_GetSharedAsset_ConditionalRequests(t *testing.T) {
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d: %q", rec.Code, tc.want, rec.Body.String())
 			}
+			// Every answer carries the secret's URL, the 416 of ServeContent too.
+			assertCapabilityHeaders(t, rec)
 			if tc.want == http.StatusOK && rec.Body.String() != tc.body {
 				t.Errorf("body = %q, want %q", rec.Body.String(), tc.body)
 			}
