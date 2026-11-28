@@ -317,49 +317,6 @@ func TestService_Setters_KeepTheOtherSetting(t *testing.T) {
 	}
 }
 
-// The per-setting setters behind the old toc-display and content-width
-// routes go through the same patch path; they must not reset the subpage
-// count an admin turned on via the combined display route.
-func TestService_Setters_KeepShowSubpageCount(t *testing.T) {
-	dir := t.TempDir()
-	svc := newTestService(t, dir)
-	if _, err := svc.Update(Patch{ShowSubpageCount: ptr(true)}); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	if err := svc.SetAlwaysShow(true); err != nil {
-		t.Fatalf("SetAlwaysShow: %v", err)
-	}
-	if err := svc.SetContentWidth(ContentWidthWide); err != nil {
-		t.Fatalf("SetContentWidth: %v", err)
-	}
-	want := panelsShown(Settings{AlwaysShowToc: true, ContentWidth: ContentWidthWide, ShowSubpageCount: true})
-	if got := svc.Settings(); got != want {
-		t.Fatalf("Settings() = %+v, want %+v", got, want)
-	}
-	if got := newTestService(t, dir).Settings(); got != want {
-		t.Fatalf("Settings after reconstruction = %+v, want %+v", got, want)
-	}
-}
-
-// The on-disk key is the one older files and backups will carry from now on.
-func TestService_Update_WritesShowSubpageCountToFile(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := newTestService(t, dir).Update(Patch{ShowSubpageCount: ptr(true)}); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, FileName))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	var cfg map[string]any
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if cfg["showSubpageCount"] != true {
-		t.Fatalf("file = %s, want showSubpageCount true", data)
-	}
-}
-
 // panelsShown returns s with both hideable page panel sections shown, their
 // default, so a want literal only spells out the fields a case is about.
 func panelsShown(s Settings) Settings {
@@ -411,15 +368,22 @@ func TestService_PanelSections_ReadFileValueOrDefaultShown(t *testing.T) {
 	}
 }
 
-// Hiding a section is written under its own key and survives a restart;
-// showing it again is written too (false must not be dropped as "empty").
-func TestService_Update_PanelSections_PersistAcrossReconstruction(t *testing.T) {
+// Each flag is written under the on-disk key older files and backups carry
+// and survives a restart. Showing a hidden panel section again is written
+// too (the stored false must not linger).
+func TestService_Update_BoolSettings_PersistUnderTheirFileKey(t *testing.T) {
 	tests := []struct {
 		name     string
 		patches  []Patch
 		wantFile map[string]any
 		want     Settings
 	}{
+		{
+			name:     "subpage count on",
+			patches:  []Patch{{ShowSubpageCount: ptr(true)}},
+			wantFile: map[string]any{"showSubpageCount": true},
+			want:     panelsShown(Settings{ContentWidth: ContentWidthDefault, ShowSubpageCount: true}),
+		},
 		{
 			name:     "hide highlights",
 			patches:  []Patch{{ShowPanelHighlights: ptr(false)}},
@@ -475,25 +439,37 @@ func TestService_Update_PanelSections_PersistAcrossReconstruction(t *testing.T) 
 }
 
 // The per-setting setters behind the old toc-display and content-width
-// routes must not show a section again that an admin hid.
-func TestService_Setters_KeepHiddenPanelSections(t *testing.T) {
-	dir := t.TempDir()
-	svc := newTestService(t, dir)
-	if _, err := svc.Update(Patch{ShowPanelHighlights: ptr(false), ShowPanelAttachments: ptr(false)}); err != nil {
-		t.Fatalf("Update: %v", err)
+// routes go through the same patch path; they must not reset what an admin
+// set via the combined display route.
+func TestService_Setters_KeepFieldsSetThroughUpdate(t *testing.T) {
+	tests := []struct {
+		name  string
+		patch Patch
+		want  Settings
+	}{
+		{name: "subpage count on", patch: Patch{ShowSubpageCount: ptr(true)}, want: panelsShown(Settings{AlwaysShowToc: true, ContentWidth: ContentWidthWide, ShowSubpageCount: true})},
+		{name: "panel sections hidden", patch: Patch{ShowPanelHighlights: ptr(false), ShowPanelAttachments: ptr(false)}, want: Settings{AlwaysShowToc: true, ContentWidth: ContentWidthWide}},
 	}
-	if err := svc.SetAlwaysShow(true); err != nil {
-		t.Fatalf("SetAlwaysShow: %v", err)
-	}
-	if err := svc.SetContentWidth(ContentWidthWide); err != nil {
-		t.Fatalf("SetContentWidth: %v", err)
-	}
-	want := Settings{AlwaysShowToc: true, ContentWidth: ContentWidthWide}
-	if got := svc.Settings(); got != want {
-		t.Fatalf("Settings() = %+v, want %+v", got, want)
-	}
-	if got := newTestService(t, dir).Settings(); got != want {
-		t.Fatalf("Settings after reconstruction = %+v, want %+v", got, want)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			svc := newTestService(t, dir)
+			if _, err := svc.Update(tc.patch); err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if err := svc.SetAlwaysShow(true); err != nil {
+				t.Fatalf("SetAlwaysShow: %v", err)
+			}
+			if err := svc.SetContentWidth(ContentWidthWide); err != nil {
+				t.Fatalf("SetContentWidth: %v", err)
+			}
+			if got := svc.Settings(); got != tc.want {
+				t.Fatalf("Settings() = %+v, want %+v", got, tc.want)
+			}
+			if got := newTestService(t, dir).Settings(); got != tc.want {
+				t.Fatalf("Settings after reconstruction = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 
