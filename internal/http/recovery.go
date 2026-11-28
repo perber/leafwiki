@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
-	"syscall"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,8 +37,17 @@ func recoverPanics(capabilities *capabilityPrefixes) gin.HandlerFunc {
 	}
 }
 
-// isBrokenConnection reports the errors gin's recovery treats as a dead
-// connection rather than a bug.
+// isBrokenConnection reports the errors that mean a dead connection rather
+// than a bug: an aborted handler, or one of the platform's write errors for a
+// client that went away (brokenConnectionErrnos, per OS).
 func isBrokenConnection(err error) bool {
-	return errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, http.ErrAbortHandler)
+	if errors.Is(err, http.ErrAbortHandler) {
+		return true
+	}
+	for _, errno := range brokenConnectionErrnos {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
 }
