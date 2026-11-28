@@ -138,14 +138,32 @@ func (uc *SearchUseCase) Execute(ctx context.Context, in SearchInput) (*SearchOu
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 
+	// The page of results and the full set for the tag facets don't depend on
+	// each other and the index takes concurrent readers, so both reads run at
+	// once: a search waits for the slower one instead of for both in turn
+	// (the idea of #1857). The facet read has its own child ctx, so a failed
+	// Search can stop it without making ctx look canceled to
+	// searchQueryError.
+	facetCtx, cancelFacets := context.WithCancel(ctx)
+	defer cancelFacets()
+	var fullMatchPageIDs []string
+	var facetErr error
+	facetsDone := make(chan struct{})
+	go func() {
+		defer close(facetsDone)
+		fullMatchPageIDs, facetErr = uc.index.SearchPageIDs(facetCtx, in.Query, pageIDs)
+	}()
+
 	result, err := uc.index.Search(ctx, in.Query, pageIDs, in.Offset, in.Limit)
+	if err != nil {
+		cancelFacets()
+	}
+	<-facetsDone
 	if err != nil {
 		return nil, uc.searchQueryError(ctx, err, query)
 	}
-
-	fullMatchPageIDs, err := uc.index.SearchPageIDs(ctx, in.Query, pageIDs)
-	if err != nil {
-		return nil, uc.searchQueryError(ctx, err, query)
+	if facetErr != nil {
+		return nil, uc.searchQueryError(ctx, facetErr, query)
 	}
 
 	uc.attachTags(result.Items)
