@@ -87,3 +87,6 @@ The bundled `modernc.org/sqlite` (SQLite 3.54.1) ships FTS5's `trigram` tokenize
   matches before how. A page whose title holds every word, those of four or more runes as
   substrings, now ranks in the title tiers instead of after every token match; other
   substring-only matches still rank last.
+- **2026-11-28:** `SearchPageIDs` returns the same set as `Search` counts, unordered and without
+  bm25, since its caller (the tag facets) uses it as a set; the search use case runs it at the
+  same time as `Search`.
