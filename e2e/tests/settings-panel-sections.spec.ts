@@ -135,3 +135,34 @@ test('hiding every group a page has removes the panel and the dropdown', async (
     page.getByRole('button', { name: /^(On this page|Highlights|Attached Media)$/ }),
   ).toHaveCount(0);
 });
+
+test('with both groups hidden the panel and dropdown keep only the headings', async ({ page }) => {
+  const api = await loggedIn();
+  const slug = `panel-settings-headings-${Date.now()}`;
+  const id = await createPageViaApi(api, {
+    title: 'Panel Headings Page',
+    slug,
+    content: '# Panel Headings Page\n\n## Kept Section\n\nSome ==marked text== here.\n',
+  });
+  await uploadAttachmentViaApi(api, id, fileName);
+  await api.dispose();
+  await setAlwaysShowToc(true);
+  await setPanelSections({ showPanelHighlights: false, showPanelAttachments: false });
+  await login(page);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(toAppPath(`/${slug}`));
+  const panel = page.getByTestId('toc-side-panel');
+  await expect(panel.getByTestId('toc-entry-kept-section')).toBeVisible();
+  await expect(panel.getByText('On this page')).toBeVisible();
+  await expect(panelHighlights(page)).toHaveCount(0);
+  await expect(panelDownloads(page)).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.getByRole('button', { name: 'On this page' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByTestId('toc-dropdown-entry-kept-section')).toBeVisible();
+  await expect(menu.locator('[data-testid^="toc-dropdown-highlight-"]')).toHaveCount(0);
+  await expect(menu.locator('[data-testid^="toc-dropdown-download-"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});

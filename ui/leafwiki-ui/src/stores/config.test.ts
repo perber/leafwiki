@@ -187,6 +187,28 @@ describe('pageDisplay', () => {
     },
   )
 
+  // Both panel flags default to shown: an older server without them, or a
+  // value of the wrong type, must not hide anything.
+  it.each(
+    (['showPanelHighlights', 'showPanelAttachments'] as const).flatMap(
+      (key) => [
+        { key, name: 'false', value: false, want: false },
+        { key, name: 'true', value: true, want: true },
+        { key, name: 'a missing flag', value: undefined, want: true },
+        { key, name: 'a string flag', value: 'false', want: true },
+      ],
+    ),
+  )('loadConfig reads $key $name as $want', async ({ key, value, want }) => {
+    ;(configApi.getConfig as Mock).mockResolvedValueOnce({
+      ...baseConfig,
+      [key]: value,
+    })
+
+    await useConfigStore.getState().loadConfig()
+
+    expect(useConfigStore.getState().pageDisplay[key]).toBe(want)
+  })
+
   it('updatePageDisplay sends the patch and takes only the patched fields from the reply', async () => {
     useConfigStore.setState({
       pageDisplay: display({}),
@@ -286,6 +308,40 @@ describe('pageDisplay', () => {
 
     expect(useConfigStore.getState().pageDisplay).toEqual(
       display({ alwaysShowToc: true, contentWidth: 'wide' }),
+    )
+  })
+
+  // The two panel checkboxes have their own saving flags too; hiding both in
+  // quick succession must leave both hidden whatever order the replies take.
+  it('two in-flight panel section updates keep both hidden when the replies arrive out of order', async () => {
+    useConfigStore.setState({ pageDisplay: display({}) })
+    let resolveHighlights: (v: unknown) => void = () => {}
+    let resolveAttachments: (v: unknown) => void = () => {}
+    ;(instanceSettingsApi.updatePageDisplay as Mock)
+      .mockImplementationOnce(() => new Promise((r) => (resolveHighlights = r)))
+      .mockImplementationOnce(
+        () => new Promise((r) => (resolveAttachments = r)),
+      )
+
+    const highlights = useConfigStore
+      .getState()
+      .updatePageDisplay({ showPanelHighlights: false })
+    const attachments = useConfigStore
+      .getState()
+      .updatePageDisplay({ showPanelAttachments: false })
+    resolveAttachments({
+      showPanelHighlights: false,
+      showPanelAttachments: false,
+    })
+    await attachments
+    resolveHighlights({
+      showPanelHighlights: false,
+      showPanelAttachments: true,
+    })
+    await highlights
+
+    expect(useConfigStore.getState().pageDisplay).toEqual(
+      display({ showPanelHighlights: false, showPanelAttachments: false }),
     )
   })
 })
