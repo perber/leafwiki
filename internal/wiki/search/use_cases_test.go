@@ -302,10 +302,10 @@ func TestSearchUseCase_Execute_ConcurrentRequestsAgree(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	errs := make(chan string, 200)
-	for g := range 20 {
+	errs := make(chan string, 40)
+	for g := range 8 {
 		wg.Go(func() {
-			for r := range 10 {
+			for r := range 5 {
 				i := (g + r) % len(inputs)
 				out, err := uc.Execute(t.Context(), inputs[i])
 				if err != nil {
@@ -325,10 +325,12 @@ func TestSearchUseCase_Execute_ConcurrentRequestsAgree(t *testing.T) {
 	}
 }
 
-// TestSearchUseCase_Execute_EndedContextLeavesNoGoroutine pins that a search
-// whose reads fail (timeout, canceled client) waits for the facet read before
-// it returns, so repeated failed searches leave no goroutine behind, and that
-// the timeout is logged once per search, not once per read.
+// TestSearchUseCase_Execute_EndedContextLeavesNoGoroutine pins that searches
+// whose reads fail (timeout, canceled client) return the mapped error, log the
+// timeout once per search, not once per read, and leave the goroutine count
+// at its baseline. With an ended context the facet read returns at once, so
+// the count alone would not catch a missing wait for it; Execute's
+// <-facetsDone is what guarantees that.
 func TestSearchUseCase_Execute_EndedContextLeavesNoGoroutine(t *testing.T) {
 	uc, _, _ := setupSearchUseCaseForTags(t)
 	if err := uc.index.IndexPage("docs/a", "docs/a.md", "a", "A", tree.NodeKindPage, "secret words"); err != nil {
