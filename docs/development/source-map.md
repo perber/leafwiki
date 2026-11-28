@@ -172,9 +172,13 @@ resync-derived state.
   decided by the scoped read layer (`internal/scopedread`, ADR-0015).
 - **`internal/pagedisplay`** — the instance-wide page display settings behind the admin
   "Display" settings page (the "always show table of contents" flag, the page content
-  width, an enum validated in `content_width.go`, and the "show subpage count" flag), stored in
+  width, an enum validated in `content_width.go`, the "show subpage count" flag and which page
+  side panel sections are shown, `showPanelHighlights`/`showPanelAttachments`, both on unless an
+  admin hid them), stored in
   `toc-display.json` (`FileName`; old name kept for existing data dirs and backups); same
-  provider pattern (`Provider` returns all of them as one `Settings` value, `Fixed` for tests).
+  provider pattern (`Provider` returns all of them as one `Settings` value, `Fixed` for tests,
+  `Defaults()` for a fresh instance and the router's built-in default). The default-on panel
+  flags are pointers on disk, so a file written before they existed reads as shown.
   `GET /api/config` merges `Settings.ConfigFields()` in flat, so a new display setting needs no
   change in the HTTP layer. Writes go through `Service.Update(Patch)` (pointer fields, all
   validated before one write); `IsInvalidInput` tells the HTTP layer which codes are 400s.
@@ -432,7 +436,9 @@ light/dark mode application).
   `features/viewer/PageViewer.tsx` composes from `useHeadingsSection.ts`,
   `features/viewer/useHighlightsSection.ts` and `features/viewer/attachmentsSection.ts`
   ([ADR-0021](./adr/0021-page-side-panel-sections.md)); `collectHighlights.ts` reads the
-  `==text==` marks out of the rendered preview.
+  `==text==` marks out of the rendered preview. Sections an admin hid on Settings → Display
+  (`lib/panelSections.ts` lists the hideable ones with their setting) are dropped by
+  `withoutHiddenSections` before the list reaches either panel.
   Shared Markdown typography lives in `src/index.css`: screen prose is limited to 680px,
   with 16px text on phones and 17px from the `sm` breakpoint. Media, code and table
   blocks retain the available surface width in editor/history previews. The viewer centers
@@ -579,8 +585,9 @@ building new ones.
   `scrollToHeadline.ts`, `pageContentRoot.ts` (selector of the viewer's rendered page),
   `useScrollRestoration.ts`, `useAutoCloseSidebarOnMobile.ts`,
   `redirectToExternal.ts`, `navigationVisit.ts`, `contentWidth.ts`/`pageDisplay.ts` (page
-  display settings, mirroring `internal/pagedisplay`), `dateLocale.ts`/`useDateTimeFormat.ts` (date
-  formatting per user setting), `roles.ts`, `assetSrc.ts`, `dynamicImportError.ts` (recovery
+  display settings, mirroring `internal/pagedisplay`), `panelSections.ts` (ids of the page
+  panel sections and the list of hideable ones, shared by the viewer and the settings),
+  `dateLocale.ts`/`useDateTimeFormat.ts` (date formatting per user setting), `roles.ts`, `assetSrc.ts`, `dynamicImportError.ts` (recovery
   from stale lazy chunks after a deploy), `config.ts` (frontend-side constant defaults, e.g.
   `DEFAULT_MAX_ASSET_UPLOAD_SIZE_BYTES`). `*.bench.ts` files are Vitest benchmarks.
 

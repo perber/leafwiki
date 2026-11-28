@@ -12,6 +12,7 @@ import {
 import { buildHistoryUrl } from '@/lib/routePath'
 import { FavoriteToggleButton } from '@/features/favorites/FavoriteToggleButton'
 import { getPageAttachments, type PageAttachment } from '@/lib/api/assets'
+import { hiddenPanelSectionIds } from '@/lib/panelSections'
 import { pinPage } from '@/lib/api/pages'
 import { createHotkeyDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { useScrollRestoration } from '@/lib/useScrollRestoration'
@@ -37,6 +38,10 @@ import { BacklinkInfo } from '../links/LinkInfo'
 import { extractTocEntries } from '../preview/extractTocEntries'
 import MarkdownPreview from '../preview/MarkdownPreview'
 import { buildAttachmentsSection } from './attachmentsSection'
+import {
+  visiblePanelSections,
+  withoutHiddenSections,
+} from '../preview/pagePanelSection'
 import { TocDropdownButton } from '../preview/TocDropdownButton'
 import { TocSidePanel } from '../preview/TocSidePanel'
 import { shouldShowToc } from '../preview/tocVisibility'
@@ -190,17 +195,20 @@ export default function PageViewer() {
     content: page?.content,
     isLoading: loading,
   })
+  const pageDisplay = useConfigStore((s) => s.pageDisplay)
   const panelSections = useMemo(
-    () => [
-      headingsSection,
-      highlightsSection,
-      buildAttachmentsSection(attachments),
-    ],
-    [headingsSection, highlightsSection, attachments],
+    () =>
+      withoutHiddenSections(
+        [
+          headingsSection,
+          highlightsSection,
+          buildAttachmentsSection(attachments),
+        ],
+        hiddenPanelSectionIds(pageDisplay),
+      ),
+    [headingsSection, highlightsSection, attachments, pageDisplay],
   )
-  const showRightPane = panelSections.some(
-    (section) => section.items.length > 0,
-  )
+  const showRightPane = visiblePanelSections(panelSections).length > 0
 
   const toggleTocCollapsed = useTocPanelStore((state) => state.toggleCollapsed)
   const tocCollapsed = useTocPanelStore((state) => state.collapsed)

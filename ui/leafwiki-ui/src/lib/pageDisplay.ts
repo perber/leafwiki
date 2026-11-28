@@ -15,6 +15,10 @@ export type PageDisplay = {
   contentWidth: ContentWidth
   // Show how many direct subpages a section has (tree, section overview).
   showSubpageCount: boolean
+  // Show the Highlights / Attachments groups of the page side panel and its
+  // dropdown (lib/panelSections.ts). Shown unless an admin hid them.
+  showPanelHighlights: boolean
+  showPanelAttachments: boolean
 }
 
 // The fields of a PUT /api/admin/settings/display request; a missing field
@@ -25,6 +29,8 @@ export const DEFAULT_PAGE_DISPLAY: PageDisplay = {
   alwaysShowToc: false,
   contentWidth: DEFAULT_CONTENT_WIDTH,
   showSubpageCount: false,
+  showPanelHighlights: true,
+  showPanelAttachments: true,
 }
 
 // Reads the display settings from a server response (/api/config or the
@@ -45,5 +51,13 @@ export function parsePageDisplay(raw: unknown): PageDisplay {
       typeof fields.showSubpageCount === 'boolean'
         ? fields.showSubpageCount
         : DEFAULT_PAGE_DISPLAY.showSubpageCount,
+    showPanelHighlights:
+      typeof fields.showPanelHighlights === 'boolean'
+        ? fields.showPanelHighlights
+        : DEFAULT_PAGE_DISPLAY.showPanelHighlights,
+    showPanelAttachments:
+      typeof fields.showPanelAttachments === 'boolean'
+        ? fields.showPanelAttachments
+        : DEFAULT_PAGE_DISPLAY.showPanelAttachments,
   }
 }

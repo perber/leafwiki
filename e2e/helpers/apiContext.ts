@@ -45,6 +45,21 @@ export async function createPageViaApi(
   return id as string;
 }
 
+// uploadAttachmentViaApi attaches a small text file to a page.
+export async function uploadAttachmentViaApi(
+  ctx: APIRequestContext,
+  pageId: string,
+  fileName: string,
+) {
+  const resp = await ctx.post(`/api/pages/${pageId}/assets`, {
+    headers: await csrfHeader(ctx),
+    multipart: {
+      file: { name: fileName, mimeType: 'text/plain', buffer: Buffer.from('hello') },
+    },
+  });
+  expect(resp.status(), `upload attachment ${fileName}`).toBe(201);
+}
+
 // setAlwaysShowToc sets the instance-wide "always show TOC" setting as admin.
 export async function setAlwaysShowToc(alwaysShow: boolean) {
   const api = await loggedIn();
@@ -76,6 +91,21 @@ export async function setShowSubpageCount(showSubpageCount: boolean) {
     data: { showSubpageCount },
   });
   expect(resp.status(), `set showSubpageCount=${showSubpageCount}`).toBe(200);
+  await api.dispose();
+}
+
+// setPanelSections shows or hides page side panel sections instance-wide as
+// admin; a field left out keeps its value.
+export async function setPanelSections(sections: {
+  showPanelHighlights?: boolean;
+  showPanelAttachments?: boolean;
+}) {
+  const api = await loggedIn();
+  const resp = await api.put('/api/admin/settings/display', {
+    headers: await csrfHeader(api),
+    data: sections,
+  });
+  expect(resp.status(), `set panel sections ${JSON.stringify(sections)}`).toBe(200);
   await api.dispose();
 }
 

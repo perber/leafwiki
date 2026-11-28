@@ -142,6 +142,65 @@ describe('DisplaySettings', () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  it.each([
+    {
+      name: 'highlights',
+      label: 'Highlights',
+      testId: 'display-panel-section-highlights-checkbox',
+      settingKey: 'showPanelHighlights' as const,
+    },
+    {
+      name: 'attachments',
+      label: 'Attached Media',
+      testId: 'display-panel-section-attachments-checkbox',
+      settingKey: 'showPanelAttachments' as const,
+    },
+  ])(
+    'the $name panel section: ticked while shown, toggling saves only its field',
+    async ({ label, testId, settingKey }) => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 })
+      setConfig({})
+      const { unmount } = render(<DisplaySettings />)
+
+      const shown = screen.getByRole('checkbox', { name: label })
+      expect(shown).toHaveAttribute('data-testid', testId)
+      expect(shown).toHaveAttribute('aria-checked', 'true')
+      await user.click(shown)
+      expect(updatePageDisplay).toHaveBeenCalledWith({ [settingKey]: false })
+      expect(toast.success).toHaveBeenCalledWith('Page panel setting saved')
+      unmount()
+
+      updatePageDisplay.mockClear()
+      setConfig({ [settingKey]: false })
+      render(<DisplaySettings />)
+      const hidden = screen.getByRole('checkbox', { name: label })
+      expect(hidden).toHaveAttribute('aria-checked', 'false')
+      await user.click(hidden)
+      expect(updatePageDisplay).toHaveBeenCalledWith({ [settingKey]: true })
+    },
+  )
+
+  it('lists the panel sections under their own heading', () => {
+    render(<DisplaySettings />)
+
+    expect(
+      screen.getByRole('heading', { name: 'Page panel' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows an error toast when saving a panel section fails', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    updatePageDisplay.mockRejectedValueOnce(new Error('boom'))
+    setConfig({})
+    render(<DisplaySettings />)
+
+    await user.click(
+      screen.getByTestId('display-panel-section-attachments-checkbox'),
+    )
+    expect(toast.error).toHaveBeenCalledWith('boom')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it('labels the page width picker and shows the current width', () => {
     setConfig({ contentWidth: 'wide' })
     render(<DisplaySettings />)

@@ -22,5 +22,11 @@
   "subpageCountCheckboxLabel": "显示子页面数量",
   "subpageCountCheckboxDescription": "每个章节显示其直接包含的页面和章节数量。访客无法查看的页面不计入。",
   "subpageCountSavedToast": "子页面数量设置已保存",
-  "subpageCountUpdateError": "无法更新子页面数量设置"
+  "subpageCountUpdateError": "无法更新子页面数量设置",
+  "pagePanelSectionTitle": "页面侧栏",
+  "pagePanelSectionDescription": "选择页面旁侧栏显示哪些分组，窄屏上的下拉菜单同样适用。目录在上方设置。对所有人生效，包括未登录的访客。",
+  "pagePanelHighlightsCheckboxLabel": "高亮标记",
+  "pagePanelAttachmentsCheckboxLabel": "附件",
+  "pagePanelSavedToast": "页面侧栏设置已保存",
+  "pagePanelUpdateError": "无法更新页面侧栏设置"
 }

@@ -228,7 +228,7 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 	}
 
 	if opts.PageDisplay == nil {
-		opts.PageDisplay = pagedisplay.Fixed(pagedisplay.Settings{})
+		opts.PageDisplay = pagedisplay.Fixed(pagedisplay.Defaults())
 	}
 
 	if Environment == "production" {

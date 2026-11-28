@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   panelTitleKey,
   visiblePanelSections,
+  withoutHiddenSections,
   type PagePanelSection,
 } from './pagePanelSection'
 
@@ -75,5 +76,61 @@ describe('visiblePanelSections', () => {
       section('c', 'c', 2),
     ]
     expect(visiblePanelSections(sections).map((s) => s.id)).toEqual(['a', 'c'])
+  })
+})
+
+describe('withoutHiddenSections', () => {
+  it.each([
+    {
+      name: 'nothing hidden',
+      hidden: [],
+      want: ['headings', 'highlights', 'attachments'],
+    },
+    {
+      name: 'highlights hidden',
+      hidden: ['highlights'],
+      want: ['headings', 'attachments'],
+    },
+    {
+      name: 'attachments hidden',
+      hidden: ['attachments'],
+      want: ['headings', 'highlights'],
+    },
+    {
+      name: 'both hidden',
+      hidden: ['highlights', 'attachments'],
+      want: ['headings'],
+    },
+    {
+      name: 'an unknown id',
+      hidden: ['backlinks'],
+      want: ['headings', 'highlights', 'attachments'],
+    },
+  ])(
+    'drops the hidden sections and keeps the order: $name',
+    ({ hidden, want }) => {
+      expect(
+        withoutHiddenSections(pageSections(1, 1, 1), hidden).map((s) => s.id),
+      ).toEqual(want)
+    },
+  )
+
+  // PageViewer shows the side panel and the dropdown only while a section
+  // has items; hiding every non-empty one collapses the pane.
+  it('leaves nothing to show when every non-empty section is hidden', () => {
+    const sections = withoutHiddenSections(pageSections(0, 2, 3), [
+      'highlights',
+      'attachments',
+    ])
+    expect(visiblePanelSections(sections)).toEqual([])
+    expect(panelTitleKey(sections)).toBe('toc.onThisPage')
+  })
+
+  it('titles the panel after the first section that is still shown', () => {
+    expect(
+      panelTitleKey(
+        withoutHiddenSections(pageSections(0, 2, 3), ['highlights']),
+      ),
+    ).toBe('toc.downloads')
   })
 })

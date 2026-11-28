@@ -10,9 +10,11 @@ import (
 // PUT /api/admin/settings/display decodes its body straight into a Patch and
 // a new setting needs a new field here, not in the HTTP layer.
 type Patch struct {
-	AlwaysShowToc    *bool   `json:"alwaysShowToc,omitempty"`
-	ContentWidth     *string `json:"contentWidth,omitempty"`
-	ShowSubpageCount *bool   `json:"showSubpageCount,omitempty"`
+	AlwaysShowToc        *bool   `json:"alwaysShowToc,omitempty"`
+	ContentWidth         *string `json:"contentWidth,omitempty"`
+	ShowSubpageCount     *bool   `json:"showSubpageCount,omitempty"`
+	ShowPanelHighlights  *bool   `json:"showPanelHighlights,omitempty"`
+	ShowPanelAttachments *bool   `json:"showPanelAttachments,omitempty"`
 }
 
 // IsEmpty reports whether the patch changes nothing.
