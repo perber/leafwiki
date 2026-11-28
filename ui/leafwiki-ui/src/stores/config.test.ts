@@ -10,6 +10,7 @@ import {
   vi,
   type Mock,
 } from 'vitest'
+import { DEFAULT_PAGE_DISPLAY, type PageDisplay } from '@/lib/pageDisplay'
 import { useConfigStore } from './config'
 
 vi.mock('@/lib/api/config', () => ({
@@ -133,6 +134,12 @@ describe('loadConfig defaultLanguage', () => {
 })
 
 describe('pageDisplay', () => {
+  // The display settings with only the fields a case is about spelled out.
+  const display = (overrides: Partial<PageDisplay>): PageDisplay => ({
+    ...DEFAULT_PAGE_DISPLAY,
+    ...overrides,
+  })
+
   it.each([
     { name: 'a known width', contentWidth: 'wide', want: 'wide' },
     {
@@ -182,13 +189,7 @@ describe('pageDisplay', () => {
 
   it('updatePageDisplay sends the patch and takes only the patched fields from the reply', async () => {
     useConfigStore.setState({
-      pageDisplay: {
-        alwaysShowToc: false,
-        contentWidth: 'default',
-        showSubpageCount: false,
-        showPanelHighlights: true,
-        showPanelAttachments: true,
-      },
+      pageDisplay: display({}),
     })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockResolvedValueOnce({
       alwaysShowToc: true,
@@ -201,24 +202,14 @@ describe('pageDisplay', () => {
       contentWidth: 'wide',
     })
     // alwaysShowToc was not in the patch: the reply's copy of it is ignored.
-    expect(useConfigStore.getState().pageDisplay).toEqual({
-      alwaysShowToc: false,
-      contentWidth: 'wide',
-      showSubpageCount: false,
-      showPanelHighlights: true,
-      showPanelAttachments: true,
-    })
+    expect(useConfigStore.getState().pageDisplay).toEqual(
+      display({ contentWidth: 'wide' }),
+    )
   })
 
   it('updatePageDisplay falls back to the default for an unknown confirmed width', async () => {
     useConfigStore.setState({
-      pageDisplay: {
-        alwaysShowToc: false,
-        contentWidth: 'wide',
-        showSubpageCount: false,
-        showPanelHighlights: true,
-        showPanelAttachments: true,
-      },
+      pageDisplay: display({ contentWidth: 'wide' }),
     })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockResolvedValueOnce({
       alwaysShowToc: false,
@@ -231,13 +222,7 @@ describe('pageDisplay', () => {
   })
 
   it('updatePageDisplay keeps the old settings when the request fails', async () => {
-    const before = {
-      alwaysShowToc: true,
-      contentWidth: 'default' as const,
-      showSubpageCount: true,
-      showPanelHighlights: true,
-      showPanelAttachments: true,
-    }
+    const before = display({ alwaysShowToc: true, showSubpageCount: true })
     useConfigStore.setState({ pageDisplay: before })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockRejectedValueOnce(
       new Error('boom'),
@@ -256,13 +241,7 @@ describe('pageDisplay', () => {
       publicAccess: true,
       editorLimit: 7,
       defaultLanguage: 'de',
-      pageDisplay: {
-        alwaysShowToc: false,
-        contentWidth: 'default',
-        showSubpageCount: false,
-        showPanelHighlights: true,
-        showPanelAttachments: true,
-      },
+      pageDisplay: display({}),
     })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockResolvedValueOnce({
       alwaysShowToc: true,
@@ -285,13 +264,7 @@ describe('pageDisplay', () => {
   // server holds after both writes, whatever order the replies arrive in.
   it('two in-flight updates keep both changes when the replies arrive out of order', async () => {
     useConfigStore.setState({
-      pageDisplay: {
-        alwaysShowToc: false,
-        contentWidth: 'default',
-        showSubpageCount: false,
-        showPanelHighlights: true,
-        showPanelAttachments: true,
-      },
+      pageDisplay: display({}),
     })
     let resolveToc: (v: unknown) => void = () => {}
     let resolveWidth: (v: unknown) => void = () => {}
@@ -311,12 +284,8 @@ describe('pageDisplay', () => {
     resolveToc({ alwaysShowToc: true, contentWidth: 'default' })
     await toc
 
-    expect(useConfigStore.getState().pageDisplay).toEqual({
-      alwaysShowToc: true,
-      contentWidth: 'wide',
-      showSubpageCount: false,
-      showPanelHighlights: true,
-      showPanelAttachments: true,
-    })
+    expect(useConfigStore.getState().pageDisplay).toEqual(
+      display({ alwaysShowToc: true, contentWidth: 'wide' }),
+    )
   })
 })

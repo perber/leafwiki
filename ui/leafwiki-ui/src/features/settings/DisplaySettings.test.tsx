@@ -36,6 +36,41 @@ const errorsByLang = Object.entries(errorLocales).map(([path, mod]) => ({
   translation: mod.default[PERSIST_FAILED_TEMPLATE],
 }))
 
+// Every checkbox on the page saves one boolean field on its own.
+const checkboxSettings = [
+  {
+    name: 'table of contents',
+    label: 'Always show the table of contents',
+    testId: 'display-toc-checkbox',
+    settingKey: 'alwaysShowToc' as const,
+    savedToast: 'Table of contents setting saved',
+  },
+  {
+    name: 'subpage count',
+    label: 'Show the number of subpages',
+    testId: 'display-subpage-count-checkbox',
+    settingKey: 'showSubpageCount' as const,
+    savedToast: 'Subpage count setting saved',
+  },
+  {
+    name: 'highlights panel section',
+    label: 'Highlights',
+    testId: 'display-panel-section-highlights-checkbox',
+    settingKey: 'showPanelHighlights' as const,
+    savedToast: 'Page panel setting saved',
+  },
+  {
+    name: 'attachments panel section',
+    label: 'Attached Media',
+    testId: 'display-panel-section-attachments-checkbox',
+    settingKey: 'showPanelAttachments' as const,
+    savedToast: 'Page panel setting saved',
+  },
+]
+const checkboxSettingStates = checkboxSettings.flatMap((setting) =>
+  [false, true].map((value) => ({ ...setting, value })),
+)
+
 beforeEach(() => {
   vi.clearAllMocks()
   updatePageDisplay.mockResolvedValue(undefined)
@@ -49,134 +84,42 @@ beforeEach(() => {
 })
 
 describe('DisplaySettings', () => {
-  it.each([
-    { state: 'off', alwaysShowToc: false },
-    { state: 'on', alwaysShowToc: true },
-  ])('reflects the current $state state', ({ alwaysShowToc }) => {
-    setConfig({ alwaysShowToc })
-    render(<DisplaySettings />)
-
-    expect(
-      screen.getByRole('checkbox', {
-        name: 'Always show the table of contents',
-        checked: alwaysShowToc,
-      }),
-    ).toHaveAttribute('data-testid', 'display-toc-checkbox')
-  })
-
-  it.each([
-    { direction: 'on', from: false },
-    { direction: 'off', from: true },
-  ])(
-    'toggling $direction applies immediately and shows a success toast',
-    async ({ from }) => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 })
-      setConfig({ alwaysShowToc: from })
+  it.each(checkboxSettingStates)(
+    'the $name checkbox reflects the stored value $value',
+    ({ label, testId, settingKey, value }) => {
+      setConfig({ [settingKey]: value })
       render(<DisplaySettings />)
 
-      await user.click(screen.getByTestId('display-toc-checkbox'))
-      expect(updatePageDisplay).toHaveBeenCalledWith({
-        alwaysShowToc: !from,
-      })
-      expect(toast.success).toHaveBeenCalled()
+      const checkbox = screen.getByRole('checkbox', { name: label })
+      expect(checkbox).toHaveAttribute('data-testid', testId)
+      expect(checkbox).toHaveAttribute('aria-checked', String(value))
     },
   )
 
-  it('shows an error toast when the update fails', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 })
-    updatePageDisplay.mockRejectedValueOnce(new Error('boom'))
-    setConfig({ alwaysShowToc: false })
-    render(<DisplaySettings />)
-
-    await user.click(screen.getByTestId('display-toc-checkbox'))
-    expect(toast.error).toHaveBeenCalled()
-    expect(toast.success).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    { state: 'off', showSubpageCount: false },
-    { state: 'on', showSubpageCount: true },
-  ])(
-    'reflects the current $state state of the subpage count',
-    ({ showSubpageCount }) => {
-      setConfig({ showSubpageCount })
+  it.each(checkboxSettingStates)(
+    'toggling the $name checkbox from $value saves only its field',
+    async ({ testId, settingKey, value, savedToast }) => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 })
+      setConfig({ [settingKey]: value })
       render(<DisplaySettings />)
 
-      const checkbox = screen.getByRole('checkbox', {
-        name: 'Show the number of subpages',
-      })
-      expect(checkbox).toHaveAttribute(
-        'data-testid',
-        'display-subpage-count-checkbox',
-      )
-      expect(checkbox).toHaveAttribute('aria-checked', String(showSubpageCount))
+      await user.click(screen.getByTestId(testId))
+      expect(updatePageDisplay).toHaveBeenCalledWith({ [settingKey]: !value })
+      expect(toast.success).toHaveBeenCalledWith(savedToast)
     },
   )
 
-  it.each([
-    { direction: 'on', from: false },
-    { direction: 'off', from: true },
-  ])(
-    'toggling the subpage count $direction saves only that field',
-    async ({ from }) => {
+  it.each(checkboxSettings)(
+    'shows the error toast when saving the $name checkbox fails',
+    async ({ testId }) => {
       const user = userEvent.setup({ pointerEventsCheck: 0 })
-      setConfig({ showSubpageCount: from })
-      render(<DisplaySettings />)
-
-      await user.click(screen.getByTestId('display-subpage-count-checkbox'))
-      expect(updatePageDisplay).toHaveBeenCalledWith({
-        showSubpageCount: !from,
-      })
-      expect(toast.success).toHaveBeenCalledWith('Subpage count setting saved')
-    },
-  )
-
-  it('shows an error toast when saving the subpage count fails', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 })
-    updatePageDisplay.mockRejectedValueOnce(new Error('boom'))
-    setConfig({ showSubpageCount: false })
-    render(<DisplaySettings />)
-
-    await user.click(screen.getByTestId('display-subpage-count-checkbox'))
-    expect(toast.error).toHaveBeenCalledWith('boom')
-    expect(toast.success).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    {
-      name: 'highlights',
-      label: 'Highlights',
-      testId: 'display-panel-section-highlights-checkbox',
-      settingKey: 'showPanelHighlights' as const,
-    },
-    {
-      name: 'attachments',
-      label: 'Attached Media',
-      testId: 'display-panel-section-attachments-checkbox',
-      settingKey: 'showPanelAttachments' as const,
-    },
-  ])(
-    'the $name panel section: ticked while shown, toggling saves only its field',
-    async ({ label, testId, settingKey }) => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 })
+      updatePageDisplay.mockRejectedValueOnce(new Error('boom'))
       setConfig({})
-      const { unmount } = render(<DisplaySettings />)
-
-      const shown = screen.getByRole('checkbox', { name: label })
-      expect(shown).toHaveAttribute('data-testid', testId)
-      expect(shown).toHaveAttribute('aria-checked', 'true')
-      await user.click(shown)
-      expect(updatePageDisplay).toHaveBeenCalledWith({ [settingKey]: false })
-      expect(toast.success).toHaveBeenCalledWith('Page panel setting saved')
-      unmount()
-
-      updatePageDisplay.mockClear()
-      setConfig({ [settingKey]: false })
       render(<DisplaySettings />)
-      const hidden = screen.getByRole('checkbox', { name: label })
-      expect(hidden).toHaveAttribute('aria-checked', 'false')
-      await user.click(hidden)
-      expect(updatePageDisplay).toHaveBeenCalledWith({ [settingKey]: true })
+
+      await user.click(screen.getByTestId(testId))
+      expect(toast.error).toHaveBeenCalledWith('boom')
+      expect(toast.success).not.toHaveBeenCalled()
     },
   )
 
@@ -186,19 +129,6 @@ describe('DisplaySettings', () => {
     expect(
       screen.getByRole('heading', { name: 'Page panel' }),
     ).toBeInTheDocument()
-  })
-
-  it('shows an error toast when saving a panel section fails', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 })
-    updatePageDisplay.mockRejectedValueOnce(new Error('boom'))
-    setConfig({})
-    render(<DisplaySettings />)
-
-    await user.click(
-      screen.getByTestId('display-panel-section-attachments-checkbox'),
-    )
-    expect(toast.error).toHaveBeenCalledWith('boom')
-    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('labels the page width picker and shows the current width', () => {
