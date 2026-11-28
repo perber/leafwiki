@@ -76,6 +76,10 @@ func (uc *CreatePageUseCase) Execute(_ context.Context, in CreatePageInput) (out
 		}
 	}
 
+	if err := checkSlugChange(uc.slug, "slug", parentNode(uc.tree, in.ParentID), nil, in.Slug); err != nil {
+		return nil, err
+	}
+
 	id, err := uc.tree.CreateNode(in.UserID, in.ParentID, in.Title, in.Slug, in.Kind)
 	if err != nil {
 		return nil, err

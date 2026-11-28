@@ -242,7 +242,7 @@ func (t *contentTransformer) rewriteWikiLinks(
 		if strings.Contains(targetPart, "/") {
 			if href != "" {
 				target = strings.TrimPrefix(href, "/")
-			} else if slugged, ok := t.normalizeWikiHrefToRoutePath(targetPart); ok {
+			} else if slugged, ok := t.normalizeWikiHrefToRoutePath(targetPart, true); ok {
 				target = slugged
 			}
 		}
@@ -350,7 +350,7 @@ func (t *contentTransformer) resolveUniqueTargetPathSuffix(href string) (string,
 		return "", false
 	}
 
-	suffix, ok := t.normalizeWikiHrefToRoutePath(href)
+	suffix, ok := t.normalizeWikiHrefToRoutePath(href, false)
 	if !ok || suffix == "" || !strings.Contains(suffix, "/") {
 		return "", false
 	}
@@ -500,7 +500,7 @@ func (t *contentTransformer) fallbackWikiPageHref(sourcePath string, href string
 		return "/" + routePath + suffix, true
 	}
 
-	routePath, ok := t.normalizeWikiHrefToRoutePath(rawTarget)
+	routePath, ok := t.normalizeWikiHrefToRoutePath(rawTarget, true)
 	if !ok {
 		return "", false
 	}
@@ -513,7 +513,10 @@ func isNonMarkdownAssetTarget(href string) bool {
 	return ext != "" && ext != ".md"
 }
 
-func (t *contentTransformer) normalizeWikiHrefToRoutePath(href string) (string, bool) {
+// normalizeWikiHrefToRoutePath slugs every segment of href like the planner slugs source
+// paths. fromRoot says href is a route from the root, whose first segment then also avoids
+// the names reserved there; a path suffix matched against planned target paths is not.
+func (t *contentTransformer) normalizeWikiHrefToRoutePath(href string, fromRoot bool) (string, bool) {
 	decoded := strings.TrimSpace(decodeImportTarget(href))
 	if decoded == "" {
 		return "", false
@@ -536,7 +539,7 @@ func (t *contentTransformer) normalizeWikiHrefToRoutePath(href string) (string, 
 			segment = strings.TrimSuffix(segment, path.Ext(segment))
 		}
 
-		safe := t.slugger.GenerateValidSlug(segment)
+		safe := t.slugger.GenerateValidSlugAt(segment, fromRoot && i == 0)
 		if safe == "" {
 			return "", false
 		}
@@ -547,7 +550,7 @@ func (t *contentTransformer) normalizeWikiHrefToRoutePath(href string) (string, 
 }
 
 func (t *contentTransformer) normalizeSourceCandidateToRoutePath(candidate string) (string, bool) {
-	normalized, ok := t.normalizeWikiHrefToRoutePath(candidate)
+	normalized, ok := t.normalizeWikiHrefToRoutePath(candidate, true)
 	if !ok {
 		return "", false
 	}

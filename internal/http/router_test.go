@@ -1896,7 +1896,7 @@ func TestImportExecuteEndpoint_WithZipUpload_ImportsPagesLinksAndAssets(t *testi
 	if len(assets) != 2 {
 		t.Fatalf("expected 2 uploaded assets, got %#v", assets)
 	}
-	_ = getPageByPathViaAPI(t, router, "reference/api-1")
+	_ = getPageByPathViaAPI(t, router, "reference/api")
 }
 
 func TestImportExecuteEndpoint_UsesConfiguredAssetUploadLimit(t *testing.T) {

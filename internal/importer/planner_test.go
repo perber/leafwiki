@@ -424,12 +424,12 @@ func TestPlanner_analyzeEntry_NormalizesSourceDirSegments(t *testing.T) {
 
 func TestPlanner_analyzeEntry_ReservedSlugSegmentsUseCentralizedSafeNormalization(t *testing.T) {
 	tmp := t.TempDir()
-	test_utils.WriteFile(t, tmp, "Reference/API.md", "# API")
+	test_utils.WriteFile(t, tmp, "Reference/Assets.md", "# Assets")
 
 	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
 	p := newPlannerWithFake(wiki)
 
-	res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "Reference/API.md"}}, PlanOptions{
+	res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "Reference/Assets.md"}}, PlanOptions{
 		SourceBasePath: tmp,
 		TargetBasePath: "docs",
 	})
@@ -439,11 +439,59 @@ func TestPlanner_analyzeEntry_ReservedSlugSegmentsUseCentralizedSafeNormalizatio
 	if len(res.Errors) != 0 {
 		t.Fatalf("Errors = %#v", res.Errors)
 	}
-	if got := res.Items[0].TargetPath; got != "docs/reference/api-1" {
-		t.Fatalf("TargetPath = %q (want docs/reference/api-1)", got)
+	if got := res.Items[0].TargetPath; got != "docs/reference/assets-1" {
+		t.Fatalf("TargetPath = %q (want docs/reference/assets-1)", got)
 	}
-	if got := res.Items[0].DesiredSlug; got != "api-1" {
-		t.Fatalf("DesiredSlug = %q (want api-1)", got)
+	if got := res.Items[0].DesiredSlug; got != "assets-1" {
+		t.Fatalf("DesiredSlug = %q (want assets-1)", got)
+	}
+}
+
+// Route names (settings, api, …) are reserved only directly under the root, so
+// the planner suffixes them only where the page lands at the top level.
+func TestPlanner_analyzeEntry_RootReservedSlugsGetSuffixOnlyAtTopLevel(t *testing.T) {
+	tests := []struct {
+		name       string
+		sourcePath string
+		targetBase string
+		wantPath   string
+		wantSlug   string
+	}{
+		{name: "top-level folder", sourcePath: "Settings/X.md", wantPath: "settings-1/x", wantSlug: "x"},
+		{name: "top-level page", sourcePath: "Settings.md", wantPath: "settings-1", wantSlug: "settings-1"},
+		{name: "top-level section", sourcePath: "Settings/index.md", wantPath: "settings-1", wantSlug: "settings-1"},
+		{name: "nested page", sourcePath: "Docs/Settings.md", wantPath: "docs/settings", wantSlug: "settings"},
+		{name: "nested api page", sourcePath: "Reference/API.md", wantPath: "reference/api", wantSlug: "api"},
+		{name: "folder below a target base", sourcePath: "Settings/X.md", targetBase: "docs", wantPath: "docs/settings/x", wantSlug: "x"},
+		{name: "page below a target base", sourcePath: "Settings.md", targetBase: "docs", wantPath: "docs/settings", wantSlug: "settings"},
+		// A target base that cleans to the root puts the page at the top level.
+		{name: "target base dot", sourcePath: "Settings.md", targetBase: ".", wantPath: "settings-1", wantSlug: "settings-1"},
+		{name: "target base that climbs back to the root", sourcePath: "Settings/X.md", targetBase: "a/..", wantPath: "settings-1/x", wantSlug: "x"},
+		{name: "target base slash", sourcePath: "Settings.md", targetBase: "/", wantPath: "settings-1", wantSlug: "settings-1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			test_utils.WriteFile(t, tmp, tc.sourcePath, "# Page")
+			p := newPlannerWithFake(&fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}})
+
+			res, err := p.CreatePlan([]ImportMDFile{{SourcePath: tc.sourcePath}}, PlanOptions{
+				SourceBasePath: tmp,
+				TargetBasePath: tc.targetBase,
+			})
+			if err != nil {
+				t.Fatalf("CreatePlan err: %v", err)
+			}
+			if len(res.Errors) != 0 || len(res.Items) != 1 {
+				t.Fatalf("Items = %#v, Errors = %#v; want one item", res.Items, res.Errors)
+			}
+			if got := res.Items[0].TargetPath; got != tc.wantPath {
+				t.Fatalf("TargetPath = %q, want %q", got, tc.wantPath)
+			}
+			if got := res.Items[0].DesiredSlug; got != tc.wantSlug {
+				t.Fatalf("DesiredSlug = %q, want %q", got, tc.wantSlug)
+			}
+		})
 	}
 }
 

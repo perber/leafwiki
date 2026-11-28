@@ -207,11 +207,13 @@ fixing that is a separate change.
     would also hit the SPA's own screens, which are served by the same shell.
   - There is no list of SPA routes: `/login`, `/settings/...`, `/users`, `/e/...`,
     `/history/...` get noindex because no page exists there. That is intended, they are app
-    screens, not content. `login`, `settings`, `users`, `e` and `history` are reserved slugs in
-    `core/tree`, so no page can be created there. `forgot-password`, `reset-password`,
-    `accept-invite` and `p` are not: a page with such a top-level slug keeps its own meta
-    there, although the SPA shows the app screen (or the permalink) instead. A valid permalink
-    gets the target page's meta and no noindex.
+    screens, not content. The first segment of every SPA route (`login`, `settings`, `users`,
+    `e`, `history`, `forgot-password`, `reset-password`, `accept-invite`, `p`, …) is reserved
+    at the top level in `core/tree`, so no page can be created there; below the top level
+    these are ordinary slugs. A top-level page that predates the reservation still loads (the
+    reconstruct logs a warning) and keeps its own meta there, although the SPA shows the app
+    screen (or the permalink) instead. A valid permalink gets the target page's meta and no
+    noindex.
   - Nothing is added when the readers can't tell: a tree that is not loaded, the root (the
     root redirect, or the plain shell of an empty wiki) and the root's permalink. Read errors
     are logged and give the plain shell, as before. While public access is off nothing is read

@@ -90,7 +90,58 @@ export function formatLocalizedErrorTemplate(
   return `${formatted} (${args.slice(argIndex).join(', ')})`
 }
 
+export type ApiFieldError = {
+  field: string
+  message: string
+}
+
+export type ApiValidationErrorResponse = {
+  error: 'validation_error'
+  fields: ApiFieldError[]
+}
+
+export function isApiValidationErrorResponse(
+  value: unknown,
+): value is ApiValidationErrorResponse {
+  if (!value || typeof value !== 'object') return false
+  const body = value as { error?: unknown; fields?: unknown }
+  return body.error === 'validation_error' && Array.isArray(body.fields)
+}
+
+// Lookup options for a backend message used as an errors key: messages carry
+// ':' and '.', so neither separates namespaces or nested keys.
+const errorsKeyOptions = {
+  ns: 'errors',
+  nsSeparator: false,
+  keySeparator: false,
+} as const
+
+// translatedApiMessage returns a backend message translated when it is an
+// errors-namespace key (a backend template such as "slug is reserved at the
+// top level"), undefined otherwise. Only existing keys are looked up, so a
+// message that echoes user input is never interpolated or nested.
+function translatedApiMessage(message: string): string | undefined {
+  if (!message || !i18next.exists(message, errorsKeyOptions)) return undefined
+  return i18next.t(message, errorsKeyOptions)
+}
+
+// translateApiMessage shows a backend message translated when it is an errors
+// key, any other message verbatim.
+export function translateApiMessage(message: string): string {
+  return translatedApiMessage(message) ?? message
+}
+
 export function mapApiError(err: unknown, fallback: string): ApiUiError {
+  if (isApiValidationErrorResponse(err)) {
+    // Most field messages are untranslated English; show only the translated
+    // ones and keep the caller's translated fallback otherwise.
+    const message = err.fields
+      .map((f) => translatedApiMessage(f.message))
+      .filter(Boolean)
+      .join(' ')
+    return { message: message || fallback }
+  }
+
   const localized = asApiLocalizedError(err)
   if (localized) {
     const translated = i18next.t(localized.template, {

@@ -63,6 +63,10 @@ func (uc *CopyPageUseCase) Execute(_ context.Context, in CopyPageInput) (*CopyPa
 		return nil, err
 	}
 
+	if err := checkSlugChange(uc.slug, "slug", parentNode(uc.tree, in.TargetParentID), nil, in.Slug); err != nil {
+		return nil, err
+	}
+
 	kind := tree.NodeKindPage
 	copyID, err := uc.tree.CreateNode(in.UserID, in.TargetParentID, in.Title, in.Slug, &kind)
 	if err != nil {

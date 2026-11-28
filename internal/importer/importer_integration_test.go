@@ -349,8 +349,8 @@ func TestImporterService_ExecuteCurrentPlan_ImportsFixturePackage(t *testing.T) 
 	if _, err := probe.FindByPath("reference/endpoints"); err != nil {
 		t.Fatalf("FindByPath reference/endpoints err: %v", err)
 	}
-	if _, err := probe.FindByPath("reference/api-1"); err != nil {
-		t.Fatalf("FindByPath reference/api-1 err: %v", err)
+	if _, err := probe.FindByPath("reference/api"); err != nil {
+		t.Fatalf("FindByPath reference/api err: %v", err)
 	}
 	if _, err := probe.FindByPath("guides"); err != nil {
 		t.Fatalf("FindByPath guides err: %v", err)

@@ -83,6 +83,11 @@ func (uc *EnsurePathUseCase) Execute(_ context.Context, in EnsurePathInput) (*En
 	if ve.HasErrors() {
 		return nil, ve
 	}
+	if len(lookup.Segments) > 0 && !lookup.Segments[0].Exists {
+		if err := checkSlugChange(uc.slug, "path", uc.tree.GetTree(), nil, lookup.Segments[0].Slug); err != nil {
+			return nil, err
+		}
+	}
 
 	result, err := uc.tree.EnsurePagePath(in.UserID, cleanPath, cleanTitle, in.Kind)
 	if err != nil {

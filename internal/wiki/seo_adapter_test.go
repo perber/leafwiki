@@ -68,6 +68,25 @@ func newSEOTestWiki(t *testing.T, publicURL string) (*Wiki, *publicaccess.Servic
 	return w, public
 }
 
+// writeLegacyPagesForTest writes Markdown files below root/ and reloads the
+// tree, like a wiki whose top-level pages predate a slug reservation (p is
+// reserved at the top level now, so CreatePage refuses it).
+func writeLegacyPagesForTest(t *testing.T, w *Wiki, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		path := filepath.Join(w.storageDir, "root", filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir for %s: %v", rel, err)
+		}
+		if err := os.WriteFile(path, []byte(content+"\n"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	if err := w.tree.ReconstructTreeFromFS(); err != nil {
+		t.Fatalf("ReconstructTreeFromFS: %v", err)
+	}
+}
+
 func setPublicAccess(t *testing.T, public *publicaccess.Service, enabled bool) {
 	t.Helper()
 	if err := public.SetEnabled(enabled); err != nil {
@@ -379,7 +398,7 @@ func TestWiki_PageMeta_NotAPageRoute_AddsNoMeta(t *testing.T) {
 }
 
 // Every other route without a page gets only noindex, app screens included:
-// their first segment is a reserved slug (core/tree), so no page can take it.
+// their first segment is reserved at the top level (core/tree), so no new page can take it.
 func TestWiki_PageMeta_NoPage_AddsOnlyNoindex(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -736,15 +755,14 @@ func TestWiki_PageMeta_Permalink_TargetNode(t *testing.T) {
 			// The SPA shows a not-found permalink at /p/legacy, not the page.
 			name: "real page at p/<slug> is no permalink target",
 			prepare: func(t *testing.T, w *Wiki) string {
-				p := createPageForTest(t, w, SYSTEM_USER_ID, nil, "P", "p", pageNodeKind())
-				createPageForTest(t, w, SYSTEM_USER_ID, &p.ID, "Legacy", "legacy", pageNodeKind())
+				writeLegacyPagesForTest(t, w, map[string]string{"p/index.md": "# P", "p/legacy.md": "# Legacy"})
 				return "/p/legacy"
 			},
 		},
 		{
 			name: "real page p itself keeps its own meta",
 			prepare: func(t *testing.T, w *Wiki) string {
-				createPageForTest(t, w, SYSTEM_USER_ID, nil, "P", "p", pageNodeKind())
+				writeLegacyPagesForTest(t, w, map[string]string{"p.md": "# P"})
 				return "/p"
 			},
 			wantTitle: "P - LeafWiki", wantCanonical: "https://wiki.example.com/p",
@@ -753,19 +771,16 @@ func TestWiki_PageMeta_Permalink_TargetNode(t *testing.T) {
 			// /p/a/b is the permalink "a" with slug "b" in the SPA too.
 			name: "real page at p/<slug>/<slug> is no permalink target",
 			prepare: func(t *testing.T, w *Wiki) string {
-				p := createPageForTest(t, w, SYSTEM_USER_ID, nil, "P", "p", pageNodeKind())
-				a := createPageForTest(t, w, SYSTEM_USER_ID, &p.ID, "A", "a", pageNodeKind())
-				createPageForTest(t, w, SYSTEM_USER_ID, &a.ID, "B", "b", pageNodeKind())
+				writeLegacyPagesForTest(t, w, map[string]string{"p/index.md": "# P", "p/a/index.md": "# A", "p/a/b.md": "# B"})
 				return "/p/a/b"
 			},
 		},
 		{
 			name: "real page three levels under p keeps its own meta",
 			prepare: func(t *testing.T, w *Wiki) string {
-				p := createPageForTest(t, w, SYSTEM_USER_ID, nil, "P", "p", pageNodeKind())
-				a := createPageForTest(t, w, SYSTEM_USER_ID, &p.ID, "A", "a", pageNodeKind())
-				b := createPageForTest(t, w, SYSTEM_USER_ID, &a.ID, "B", "b", pageNodeKind())
-				createPageForTest(t, w, SYSTEM_USER_ID, &b.ID, "C", "c", pageNodeKind())
+				writeLegacyPagesForTest(t, w, map[string]string{
+					"p/index.md": "# P", "p/a/index.md": "# A", "p/a/b/index.md": "# B", "p/a/b/c.md": "# C",
+				})
 				return "/p/a/b/c"
 			},
 			wantTitle: "C - LeafWiki", wantCanonical: "https://wiki.example.com/p/a/b/c",
