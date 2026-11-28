@@ -72,3 +72,17 @@ changes the seam and both panels.
   item kind to `PagePanelItem` and render it in both panels.
 - Revisit if sections need to be contributed by features the viewer shouldn't know about;
   then a registry of section producers becomes worth its indirection.
+
+## Amendment: hideable sections (2026-11, #1877)
+
+Admins can hide the Highlights and Attachments sections on Settings → Display. The display
+settings store one flag per hideable section (`showPanelHighlights`, `showPanelAttachments` in
+`toc-display.json`); those setting keys are the persisted contract and must not change once
+shipped. The section `id` only links a producer's `PagePanelSection.id` to its list entry at
+runtime, so it has to match the producer. The ids and the list of hideable sections live in
+`lib/panelSections.ts` (`{ id, settingKey, labelKey }` per entry), not in a feature, because
+both the viewer and the settings page read them. `PageViewer.tsx` drops the hidden ids once
+with `withoutHiddenSections` before passing the list to both panels, so the panel title and
+whether the panel shows at all follow from what is left. Making another section hideable is
+one entry in that list plus its setting; the panels and the viewer don't change. Headings are
+not hideable here: "always show TOC" and the heading threshold already decide them.

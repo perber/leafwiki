@@ -1,4 +1,5 @@
 import { PAGE_CONTENT_SELECTOR } from '@/lib/pageContentRoot'
+import { PANEL_SECTION_HIGHLIGHTS } from '@/lib/panelSections'
 import { useEffect, useMemo, useState } from 'react'
 import { collectHighlights } from '../preview/collectHighlights'
 import type { PagePanelSection } from '../preview/pagePanelSection'
@@ -53,7 +54,7 @@ export function useHighlightsSection({
 
   return useMemo(
     () => ({
-      id: 'highlights',
+      id: PANEL_SECTION_HIGHLIGHTS,
       titleKey: 'toc.highlights',
       items: labels.map((label, index) => ({
         kind: 'anchor' as const,

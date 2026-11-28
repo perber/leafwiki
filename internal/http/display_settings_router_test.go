@@ -77,11 +77,13 @@ func TestDisplaySettings_Put_AppliesGivenFieldsAndReturnsAllSettings(t *testing.
 		body string
 		want string
 	}{
-		{name: "all fields", body: `{"alwaysShowToc":true,"contentWidth":"wide","showSubpageCount":true}`, want: `{"alwaysShowToc":true,"contentWidth":"wide","showSubpageCount":true}`},
-		{name: "only alwaysShowToc keeps the others", body: `{"alwaysShowToc":false}`, want: `{"alwaysShowToc":false,"contentWidth":"wide","showSubpageCount":true}`},
-		{name: "only contentWidth keeps the others", body: `{"contentWidth":"default"}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":true}`},
-		{name: "only showSubpageCount keeps the others", body: `{"showSubpageCount":false}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":false}`},
-		{name: "null field is left untouched", body: `{"alwaysShowToc":true,"contentWidth":null}`, want: `{"alwaysShowToc":true,"contentWidth":"default","showSubpageCount":false}`},
+		{name: "all fields", body: `{"alwaysShowToc":true,"contentWidth":"wide","showSubpageCount":true,"showPanelHighlights":false,"showPanelAttachments":false}`, want: `{"alwaysShowToc":true,"contentWidth":"wide","showSubpageCount":true,"showPanelHighlights":false,"showPanelAttachments":false}`},
+		{name: "only alwaysShowToc keeps the others", body: `{"alwaysShowToc":false}`, want: `{"alwaysShowToc":false,"contentWidth":"wide","showSubpageCount":true,"showPanelHighlights":false,"showPanelAttachments":false}`},
+		{name: "only contentWidth keeps the others", body: `{"contentWidth":"default"}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":true,"showPanelHighlights":false,"showPanelAttachments":false}`},
+		{name: "only showSubpageCount keeps the others", body: `{"showSubpageCount":false}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":false,"showPanelHighlights":false,"showPanelAttachments":false}`},
+		{name: "only showPanelHighlights keeps the others", body: `{"showPanelHighlights":true}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":false,"showPanelHighlights":true,"showPanelAttachments":false}`},
+		{name: "only showPanelAttachments keeps the others", body: `{"showPanelAttachments":true}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":false,"showPanelHighlights":true,"showPanelAttachments":true}`},
+		{name: "null field is left untouched", body: `{"alwaysShowToc":true,"contentWidth":null}`, want: `{"alwaysShowToc":true,"contentWidth":"default","showSubpageCount":false,"showPanelHighlights":true,"showPanelAttachments":true}`},
 	}
 	for _, step := range steps {
 		rec := authenticatedRequest(t, router, http.MethodPut, displaySettingsURL, strings.NewReader(step.body))
@@ -110,7 +112,7 @@ func TestDisplaySettings_Put_RequiresAdmin(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("editor PUT: want 403, got %d %s", rec.Code, rec.Body.String())
 	}
-	if got, want := svc.Settings(), (pagedisplay.Settings{ContentWidth: pagedisplay.ContentWidthDefault}); got != want {
+	if got, want := svc.Settings(), pagedisplay.Defaults(); got != want {
 		t.Fatalf("settings changed by a rejected request: %+v", got)
 	}
 }
@@ -125,7 +127,7 @@ func TestDisplaySettings_Put_BadPayload_Returns400AndChangesNothing(t *testing.T
 		wantCode string
 	}{
 		{name: "empty object", body: `{}`, wantCode: invalidPayload},
-		{name: "all fields null", body: `{"alwaysShowToc":null,"contentWidth":null,"showSubpageCount":null}`, wantCode: invalidPayload},
+		{name: "all fields null", body: `{"alwaysShowToc":null,"contentWidth":null,"showSubpageCount":null,"showPanelHighlights":null,"showPanelAttachments":null}`, wantCode: invalidPayload},
 		{name: "empty body", body: ``, wantCode: invalidPayload},
 		{name: "json null", body: `null`, wantCode: invalidPayload},
 		{name: "not json", body: `not json`, wantCode: invalidPayload},
@@ -137,6 +139,8 @@ func TestDisplaySettings_Put_BadPayload_Returns400AndChangesNothing(t *testing.T
 		{name: "width as number", body: `{"contentWidth":1}`, wantCode: invalidPayload},
 		{name: "subpage count as string", body: `{"showSubpageCount":"true"}`, wantCode: invalidPayload},
 		{name: "subpage count as number", body: `{"showSubpageCount":1}`, wantCode: invalidPayload},
+		{name: "panel highlights as string", body: `{"showPanelHighlights":"false"}`, wantCode: invalidPayload},
+		{name: "panel attachments as number", body: `{"showPanelAttachments":0}`, wantCode: invalidPayload},
 		{name: "width as array", body: `{"contentWidth":["wide"]}`, wantCode: invalidPayload},
 		{name: "old toc-display field name", body: `{"alwaysShow":true}`, wantCode: invalidPayload},
 		{name: "unknown field next to a valid one", body: `{"alwaysShowToc":true,"futureSetting":1}`, wantCode: invalidPayload},
@@ -161,7 +165,7 @@ func TestDisplaySettings_Put_BadPayload_Returns400AndChangesNothing(t *testing.T
 			}
 		})
 	}
-	if got, want := svc.Settings(), (pagedisplay.Settings{ContentWidth: pagedisplay.ContentWidthDefault}); got != want {
+	if got, want := svc.Settings(), pagedisplay.Defaults(); got != want {
 		t.Fatalf("settings changed by rejected requests: %+v", got)
 	}
 }
@@ -191,6 +195,45 @@ func TestDisplaySettings_ShowSubpageCount_ReachesAnonymousConfig(t *testing.T) {
 			t.Cleanup(func() { _, _ = svc.Update(pagedisplay.Patch{ShowSubpageCount: &off}) })
 			if cfg := readConfigJSON(t, router); cfg["showSubpageCount"] != true || cfg["publicAccess"] != public {
 				t.Fatalf("anonymous config: want showSubpageCount=true publicAccess=%v, got %v / %v", public, cfg["showSubpageCount"], cfg["publicAccess"])
+			}
+		})
+	}
+}
+
+// The panel sections are shown by default and anonymous visitors get the
+// admin's choice too: /api/config carries both flags, also from the router's
+// built-in default when no Service is configured.
+func TestDisplaySettings_PanelSections_ReachConfig(t *testing.T) {
+	w := createWikiTestInstance(t)
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
+	svc, err := pagedisplay.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("pagedisplay.New: %v", err)
+	}
+	off := false
+	if _, err := svc.Update(pagedisplay.Patch{ShowPanelHighlights: &off, ShowPanelAttachments: &off}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	tests := []struct {
+		name    string
+		display pagedisplay.Provider // nil = the router's default
+		want    bool
+	}{
+		{name: "router default shows both", display: nil, want: true},
+		{name: "fresh service shows both", display: pagedisplay.Fixed(pagedisplay.Defaults()), want: true},
+		{name: "hidden by an admin", display: svc, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			router := newTestRouter(w, func(o *httpinternal.RouterOptions) {
+				o.PublicAccess = publicaccess.Fixed(true)
+				o.PageDisplay = tc.display
+			})
+			cfg := readConfigJSON(t, router)
+			for _, key := range []string{"showPanelHighlights", "showPanelAttachments"} {
+				if cfg[key] != tc.want {
+					t.Fatalf("/api/config[%s] = %v, want %v", key, cfg[key], tc.want)
+				}
 			}
 		})
 	}
@@ -271,7 +314,8 @@ func TestDisplaySettings_Put_ConcurrentWithPerSettingRoutes_KeepsBothChanges(t *
 	for e := range errs {
 		t.Error(e)
 	}
-	want := pagedisplay.Settings{AlwaysShowToc: true, ContentWidth: pagedisplay.ContentWidthWide}
+	want := pagedisplay.Defaults()
+	want.AlwaysShowToc, want.ContentWidth = true, pagedisplay.ContentWidthWide
 	if got := svc.Settings(); got != want {
 		t.Fatalf("settings after concurrent saves = %+v, want %+v", got, want)
 	}
@@ -287,9 +331,9 @@ func TestDisplaySettings_Put_SeesChangesFromPerSettingRoutes(t *testing.T) {
 		name, url, body, want string
 	}{
 		{name: "old toc route on", url: "/api/admin/settings/toc-display", body: `{"alwaysShow":true}`, want: `{"alwaysShow":true}`},
-		{name: "new route changes width only", url: displaySettingsURL, body: `{"contentWidth":"wide"}`, want: `{"alwaysShowToc":true,"contentWidth":"wide","showSubpageCount":false}`},
+		{name: "new route changes width only", url: displaySettingsURL, body: `{"contentWidth":"wide"}`, want: `{"alwaysShowToc":true,"contentWidth":"wide","showSubpageCount":false,"showPanelHighlights":true,"showPanelAttachments":true}`},
 		{name: "old width route back to default", url: "/api/admin/settings/content-width", body: `{"contentWidth":"default"}`, want: `{"contentWidth":"default"}`},
-		{name: "new route turns toc off", url: displaySettingsURL, body: `{"alwaysShowToc":false}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":false}`},
+		{name: "new route turns toc off", url: displaySettingsURL, body: `{"alwaysShowToc":false}`, want: `{"alwaysShowToc":false,"contentWidth":"default","showSubpageCount":false,"showPanelHighlights":true,"showPanelAttachments":true}`},
 	}
 	for _, step := range steps {
 		rec := sess.do(router, http.MethodPut, step.url, step.body)

@@ -15,6 +15,20 @@ type Settings struct {
 	// show how many direct subpages a section has. The frontend counts the
 	// children of its own (already visibility-filtered) tree.
 	ShowSubpageCount bool `json:"showSubpageCount"`
+	// ShowPanelHighlights and ShowPanelAttachments report whether the page
+	// side panel (and its dropdown) list the page's highlights and its
+	// attachments. Both are shown unless an admin hid them.
+	ShowPanelHighlights  bool `json:"showPanelHighlights"`
+	ShowPanelAttachments bool `json:"showPanelAttachments"`
+}
+
+// Defaults returns the settings of an instance nobody has changed yet.
+func Defaults() Settings {
+	return Settings{
+		ContentWidth:         ContentWidthDefault,
+		ShowPanelHighlights:  true,
+		ShowPanelAttachments: true,
+	}
 }
 
 // ConfigFields returns the settings as the flat key/value pairs that

@@ -2,8 +2,8 @@
 // sets on the "Display" settings page: the "always show table of contents"
 // flag (whether the page viewer's TOC panel/dropdown is shown for every
 // page, regardless of PageViewer.tsx's default >3-heading threshold) and the
-// page content width (see content_width.go) and whether sections show their
-// subpage count.
+// page content width (see content_width.go), whether sections show their
+// subpage count and which page side panel sections are shown.
 //
 // Unlike internal/publicaccess, this has no env/CLI-flag-pinned variant —
 // these are cosmetic display preferences, not security decisions, so they
@@ -25,11 +25,15 @@ import (
 // internal/snapshot). Renaming it would orphan the stored setting.
 const FileName = "toc-display.json"
 
-// fileConfig is the on-disk shape of toc-display.json.
+// fileConfig is the on-disk shape of toc-display.json. The panel section
+// flags default to shown, so they are pointers: a file without them (written
+// before they existed) reads as nil, which means shown.
 type fileConfig struct {
-	AlwaysShow       bool   `json:"alwaysShow"`
-	ContentWidth     string `json:"contentWidth,omitempty"`
-	ShowSubpageCount bool   `json:"showSubpageCount,omitempty"`
+	AlwaysShow           bool   `json:"alwaysShow"`
+	ContentWidth         string `json:"contentWidth,omitempty"`
+	ShowSubpageCount     bool   `json:"showSubpageCount,omitempty"`
+	ShowPanelHighlights  *bool  `json:"showPanelHighlights,omitempty"`
+	ShowPanelAttachments *bool  `json:"showPanelAttachments,omitempty"`
 }
 
 // Service is the process-wide holder of the current page display settings.
@@ -56,11 +60,17 @@ func New(storageDir string) (*Service, error) {
 func (s *Service) Settings() Settings {
 	cfg := s.store.Get()
 	return Settings{
-		AlwaysShowToc:    cfg.AlwaysShow,
-		ContentWidth:     normalizeContentWidth(cfg.ContentWidth),
-		ShowSubpageCount: cfg.ShowSubpageCount,
+		AlwaysShowToc:        cfg.AlwaysShow,
+		ContentWidth:         normalizeContentWidth(cfg.ContentWidth),
+		ShowSubpageCount:     cfg.ShowSubpageCount,
+		ShowPanelHighlights:  shownUnlessHidden(cfg.ShowPanelHighlights),
+		ShowPanelAttachments: shownUnlessHidden(cfg.ShowPanelAttachments),
 	}
 }
+
+// shownUnlessHidden reads a default-on flag from the file: nil (not stored)
+// means on.
+func shownUnlessHidden(stored *bool) bool { return stored == nil || *stored }
 
 // Update validates every field of patch, then applies them all in one write.
 // An invalid field fails the whole patch (ErrCodeInvalidContentWidth) and
@@ -138,6 +148,12 @@ func (s *Service) update(patch Patch, onPersistErr persistError) error {
 	}
 	if patch.ShowSubpageCount != nil {
 		cfg.ShowSubpageCount = *patch.ShowSubpageCount
+	}
+	if patch.ShowPanelHighlights != nil {
+		cfg.ShowPanelHighlights = new(*patch.ShowPanelHighlights)
+	}
+	if patch.ShowPanelAttachments != nil {
+		cfg.ShowPanelAttachments = new(*patch.ShowPanelAttachments)
 	}
 	if err := s.store.Put(cfg); err != nil {
 		return sharederrors.NewLocalizedError(onPersistErr.code, onPersistErr.message, onPersistErr.template, err)

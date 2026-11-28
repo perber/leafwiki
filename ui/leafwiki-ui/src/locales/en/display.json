@@ -22,5 +22,11 @@
   "subpageCountCheckboxLabel": "Show the number of subpages",
   "subpageCountCheckboxDescription": "Each section shows the number of pages and sections directly inside it. Pages a visitor cannot see are not counted.",
   "subpageCountSavedToast": "Subpage count setting saved",
-  "subpageCountUpdateError": "Could not update the subpage count setting"
+  "subpageCountUpdateError": "Could not update the subpage count setting",
+  "pagePanelSectionTitle": "Page panel",
+  "pagePanelSectionDescription": "Choose which groups the panel next to a page lists, also in its dropdown on narrow screens. The table of contents is controlled above. Applies to everyone, including visitors who are not signed in.",
+  "pagePanelHighlightsCheckboxLabel": "Highlights",
+  "pagePanelAttachmentsCheckboxLabel": "Attached Media",
+  "pagePanelSavedToast": "Page panel setting saved",
+  "pagePanelUpdateError": "Could not update the page panel setting"
 }

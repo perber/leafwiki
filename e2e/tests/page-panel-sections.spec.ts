@@ -1,5 +1,10 @@
-import { APIRequestContext, Page, expect, test } from '@playwright/test';
-import { createPageViaApi, csrfHeader, loggedIn, setAlwaysShowToc } from '../helpers/apiContext';
+import { Page, expect, test } from '@playwright/test';
+import {
+  createPageViaApi,
+  loggedIn,
+  setAlwaysShowToc,
+  uploadAttachmentViaApi,
+} from '../helpers/apiContext';
 import LoginPage from '../pages/LoginPage';
 import EditPage from '../pages/EditPage';
 import ViewPage from '../pages/ViewPage';
@@ -13,16 +18,6 @@ const user = process.env.E2E_ADMIN_USER || 'admin';
 const password = process.env.E2E_ADMIN_PASSWORD || 'admin';
 const fileName = 'notes.txt';
 
-async function uploadAttachment(api: APIRequestContext, pageId: string) {
-  const resp = await api.post(`/api/pages/${pageId}/assets`, {
-    headers: await csrfHeader(api),
-    multipart: {
-      file: { name: fileName, mimeType: 'text/plain', buffer: Buffer.from('hello') },
-    },
-  });
-  expect(resp.status(), 'upload attachment').toBe(201);
-}
-
 // A page with one heading below the title: too few for the TOC by default.
 async function createShortPageWithAttachment(prefix: string) {
   const api = await loggedIn();
@@ -32,7 +27,7 @@ async function createShortPageWithAttachment(prefix: string) {
     slug,
     content: '# Panel Page\n\n## Only Section\n\nText.\n',
   });
-  await uploadAttachment(api, id);
+  await uploadAttachmentViaApi(api, id, fileName);
   await api.dispose();
   return slug;
 }
@@ -129,7 +124,7 @@ async function createHighlightsPage(
       'Near the end, a =r=second mark== in red.',
     ].join('\n\n'),
   });
-  if (withAttachment) await uploadAttachment(api, id);
+  if (withAttachment) await uploadAttachmentViaApi(api, id, fileName);
   await api.dispose();
   return slug;
 }

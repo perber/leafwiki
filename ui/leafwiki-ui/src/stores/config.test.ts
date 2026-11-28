@@ -186,6 +186,8 @@ describe('pageDisplay', () => {
         alwaysShowToc: false,
         contentWidth: 'default',
         showSubpageCount: false,
+        showPanelHighlights: true,
+        showPanelAttachments: true,
       },
     })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockResolvedValueOnce({
@@ -203,6 +205,8 @@ describe('pageDisplay', () => {
       alwaysShowToc: false,
       contentWidth: 'wide',
       showSubpageCount: false,
+      showPanelHighlights: true,
+      showPanelAttachments: true,
     })
   })
 
@@ -212,6 +216,8 @@ describe('pageDisplay', () => {
         alwaysShowToc: false,
         contentWidth: 'wide',
         showSubpageCount: false,
+        showPanelHighlights: true,
+        showPanelAttachments: true,
       },
     })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockResolvedValueOnce({
@@ -229,6 +235,8 @@ describe('pageDisplay', () => {
       alwaysShowToc: true,
       contentWidth: 'default' as const,
       showSubpageCount: true,
+      showPanelHighlights: true,
+      showPanelAttachments: true,
     }
     useConfigStore.setState({ pageDisplay: before })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockRejectedValueOnce(
@@ -252,6 +260,8 @@ describe('pageDisplay', () => {
         alwaysShowToc: false,
         contentWidth: 'default',
         showSubpageCount: false,
+        showPanelHighlights: true,
+        showPanelAttachments: true,
       },
     })
     ;(instanceSettingsApi.updatePageDisplay as Mock).mockResolvedValueOnce({
@@ -279,6 +289,8 @@ describe('pageDisplay', () => {
         alwaysShowToc: false,
         contentWidth: 'default',
         showSubpageCount: false,
+        showPanelHighlights: true,
+        showPanelAttachments: true,
       },
     })
     let resolveToc: (v: unknown) => void = () => {}
@@ -303,6 +315,8 @@ describe('pageDisplay', () => {
       alwaysShowToc: true,
       contentWidth: 'wide',
       showSubpageCount: false,
+      showPanelHighlights: true,
+      showPanelAttachments: true,
     })
   })
 })

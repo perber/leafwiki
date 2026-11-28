@@ -22,5 +22,11 @@
   "subpageCountCheckboxLabel": "Anzahl der Unterseiten anzeigen",
   "subpageCountCheckboxDescription": "Jeder Bereich zeigt die Zahl der Seiten und Bereiche, die direkt darin liegen. Seiten, die ein Besucher nicht sehen kann, werden nicht mitgezählt.",
   "subpageCountSavedToast": "Einstellung für die Anzahl der Unterseiten gespeichert",
-  "subpageCountUpdateError": "Einstellung für die Anzahl der Unterseiten konnte nicht geändert werden"
+  "subpageCountUpdateError": "Einstellung für die Anzahl der Unterseiten konnte nicht geändert werden",
+  "pagePanelSectionTitle": "Seitenleiste",
+  "pagePanelSectionDescription": "Legt fest, welche Gruppen die Leiste neben einer Seite anzeigt, auch in ihrem Aufklappmenü auf schmalen Bildschirmen. Das Inhaltsverzeichnis wird weiter oben eingestellt. Gilt für alle, auch für nicht angemeldete Besucher.",
+  "pagePanelHighlightsCheckboxLabel": "Hervorhebungen",
+  "pagePanelAttachmentsCheckboxLabel": "Angehängte Medien",
+  "pagePanelSavedToast": "Einstellung der Seitenleiste gespeichert",
+  "pagePanelUpdateError": "Einstellung der Seitenleiste konnte nicht gespeichert werden"
 }

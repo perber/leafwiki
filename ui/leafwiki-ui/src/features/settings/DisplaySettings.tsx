@@ -7,6 +7,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { CONTENT_WIDTHS, isContentWidth } from '@/lib/contentWidth'
+import {
+  HIDEABLE_PANEL_SECTIONS,
+  type HideablePanelSection,
+} from '@/lib/panelSections'
 import { useConfigStore } from '@/stores/config'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -139,6 +143,48 @@ export default function DisplaySettings() {
           </p>
         </div>
       </div>
+
+      <div className="settings__section">
+        <h2 className="settings__section-title">
+          {t('pagePanelSectionTitle')}
+        </h2>
+        <p className="settings__section-description">
+          {t('pagePanelSectionDescription')}
+        </p>
+
+        {HIDEABLE_PANEL_SECTIONS.map((section) => (
+          <PanelSectionToggle key={section.id} section={section} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// One checkbox per hideable panel section, ticked while the section is shown.
+// Each saves on its own, like the other settings on this page.
+function PanelSectionToggle({ section }: { section: HideablePanelSection }) {
+  const { t } = useTranslation('display')
+  const shown = useConfigStore((s) => s.pageDisplay[section.settingKey])
+  const panel = useDisplaySettingSave({
+    saved: t('pagePanelSavedToast'),
+    failed: t('pagePanelUpdateError'),
+  })
+
+  return (
+    <div className="settings__field">
+      <label className="settings__checkbox-label">
+        <Checkbox
+          data-testid={`display-panel-section-${section.id}-checkbox`}
+          checked={shown}
+          disabled={panel.saving}
+          onCheckedChange={(checked) => {
+            if (!!checked !== shown)
+              void panel.save({ [section.settingKey]: !!checked })
+          }}
+        />
+        {panel.saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        {t(section.labelKey)}
+      </label>
     </div>
   )
 }

@@ -22,5 +22,11 @@
   "subpageCountCheckboxLabel": "Mostrar el número de subpáginas",
   "subpageCountCheckboxDescription": "Cada sección muestra el número de páginas y secciones que contiene directamente. Las páginas que un visitante no puede ver no se cuentan.",
   "subpageCountSavedToast": "Configuración del número de subpáginas guardada",
-  "subpageCountUpdateError": "No se pudo actualizar la configuración del número de subpáginas"
+  "subpageCountUpdateError": "No se pudo actualizar la configuración del número de subpáginas",
+  "pagePanelSectionTitle": "Panel de la página",
+  "pagePanelSectionDescription": "Elige qué grupos muestra el panel junto a una página, también en su menú desplegable en pantallas estrechas. El índice se configura más arriba. Se aplica a todos, incluidos los visitantes que no han iniciado sesión.",
+  "pagePanelHighlightsCheckboxLabel": "Resaltados",
+  "pagePanelAttachmentsCheckboxLabel": "Multimedia Adjunta",
+  "pagePanelSavedToast": "Ajuste del panel de la página guardado",
+  "pagePanelUpdateError": "No se pudo actualizar el ajuste del panel de la página"
 }

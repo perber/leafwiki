@@ -42,6 +42,17 @@ export function visiblePanelSections(
   return sections.filter((section) => section.items.length > 0)
 }
 
+// Drops the sections an admin hid (Settings > Display, lib/panelSections.ts)
+// by id. The viewer applies it once to the list it feeds both panels, so the
+// panel title and whether the panel shows at all follow from what is left.
+export function withoutHiddenSections(
+  sections: PagePanelSection[],
+  hiddenIds: readonly string[],
+): PagePanelSection[] {
+  if (hiddenIds.length === 0) return sections
+  return sections.filter((section) => !hiddenIds.includes(section.id))
+}
+
 // The panel is labelled after what it lists first: "On this page" only makes
 // sense once there's something to jump to, a page with attachments but no
 // headings is labelled after its attachments.

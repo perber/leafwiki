@@ -22,5 +22,11 @@
   "subpageCountCheckboxLabel": "Afficher le nombre de sous-pages",
   "subpageCountCheckboxDescription": "Chaque section affiche le nombre de pages et de sections qu'elle contient directement. Les pages qu'un visiteur ne peut pas voir ne sont pas comptées.",
   "subpageCountSavedToast": "Paramètre du nombre de sous-pages enregistré",
-  "subpageCountUpdateError": "Impossible de mettre à jour le paramètre du nombre de sous-pages"
+  "subpageCountUpdateError": "Impossible de mettre à jour le paramètre du nombre de sous-pages",
+  "pagePanelSectionTitle": "Panneau de la page",
+  "pagePanelSectionDescription": "Choisissez les groupes affichés dans le panneau à côté d'une page, y compris dans son menu déroulant sur les écrans étroits. La table des matières se règle plus haut. S'applique à tout le monde, y compris aux visiteurs non connectés.",
+  "pagePanelHighlightsCheckboxLabel": "Surlignages",
+  "pagePanelAttachmentsCheckboxLabel": "Médias joints",
+  "pagePanelSavedToast": "Réglage du panneau de la page enregistré",
+  "pagePanelUpdateError": "Impossible de mettre à jour le réglage du panneau de la page"
 }
