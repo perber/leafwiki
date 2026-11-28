@@ -185,13 +185,21 @@ func TestSQLiteIndex_Search_PagingOverTierAndSubstringBoundariesWithFilters(t *t
 // SearchPageIDs feeds the tag facets, so it must return the same set of pages
 // as Search; it promises no order.
 func TestSQLiteIndex_SearchPageIDs_SameSetAsSearch(t *testing.T) {
-	index, _ := newMixedTierCorpus(t)
+	index, ids := newMixedTierCorpus(t)
 	filters := map[string][]string{
 		"nil":    nil,
 		"subset": {"title1", "titleSub2", "heading0", "text3", "sub0", "none2", "missing"},
 		"empty":  {},
+		"all":    ids,
+		"dupes":  {"text0", "text0", "sub1", "sub1", "titleSub3", "titleSub3"},
 	}
-	for _, q := range []string{"syntax", "synt", "ntax", "the syntax", "syn", "title:syntax", "syntax OR nothing", ",", "nomatch"} {
+	queries := []string{
+		"syntax", "synt", "ntax", "the syntax", "syn", "title:syntax", "syntax OR nothing", ",", "nomatch",
+		"syntax here", "syntax AND here", "syntax NOT wikisyntax", "synt*", `"the syntax"`, "headings:syntax",
+		"content:syntax", "(syntax OR nothing)", "Markdwon-Syntax", "wiki-syntax", "../syntax", `syntax\here`,
+		"SYNTAX", "sÿntax", "日本", "'syntax'", `"`, "*", "-", "syntax_", "ikisyn", "   syntax   ",
+	}
+	for _, q := range queries {
 		for fname, filter := range filters {
 			name := q + "/" + fname
 			result, err := index.Search(t.Context(), q, filter, 0, -1)
@@ -209,6 +217,9 @@ func TestSQLiteIndex_SearchPageIDs_SameSetAsSearch(t *testing.T) {
 			}
 			if len(pageIDs) != result.Count {
 				t.Errorf("%s: SearchPageIDs has %d IDs, Search counts %d", name, len(pageIDs), result.Count)
+			}
+			if len(slices.Compact(got)) != len(pageIDs) {
+				t.Errorf("%s: SearchPageIDs has duplicates: %q", name, pageIDs)
 			}
 		}
 	}

@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -209,5 +213,163 @@ func TestSearchUseCase_Execute_ContextEnds(t *testing.T) {
 				t.Errorf("logs = %q, want %q", got, tc.wantLog)
 			}
 		})
+	}
+}
+
+// facetString renders tag facets as "tag:count" pairs in their order.
+func facetString(facets []coresearch.SearchTagFacet) string {
+	parts := make([]string, 0, len(facets))
+	for _, f := range facets {
+		parts = append(parts, f.Tag+":"+strconv.Itoa(f.Count))
+	}
+	return strings.Join(parts, " ")
+}
+
+// TestSearchUseCase_Execute_TagFacetsFollowTheTagFilter pins that the facets
+// of a text query with a tag filter count only the matches inside the filter,
+// now that the facet read runs beside the result page.
+func TestSearchUseCase_Execute_TagFacetsFollowTheTagFilter(t *testing.T) {
+	uc, tagsSvc, treeSvc := setupSearchUseCaseForTags(t)
+	for _, p := range searchPages {
+		addSearchPage(t, treeSvc, tagsSvc, uc.index, p)
+	}
+	addSearchPage(t, treeSvc, tagsSvc, uc.index, searchPage{"Other", "other", "Nothing relevant.", []string{"frontend", "misc"}})
+
+	tests := []struct {
+		name       string
+		query      string
+		tags       []string
+		limit      int
+		wantCount  int
+		wantFacets string
+	}{
+		{name: "no filter", query: "components", wantCount: 3, wantFacets: "frontend:2 react:1 vue:1"},
+		{name: "shared tag", query: "components", tags: []string{"frontend"}, wantCount: 2, wantFacets: "frontend:2 react:1 vue:1"},
+		{name: "single tag", query: "components", tags: []string{"react"}, wantCount: 1, wantFacets: "frontend:1 react:1"},
+		{name: "tag whose pages don't match", query: "components", tags: []string{"misc"}, wantCount: 0, wantFacets: ""},
+		{name: "facets cover matches beyond the page", query: "components", limit: 1, wantCount: 3, wantFacets: "frontend:2 react:1 vue:1"},
+		{name: "substring-only match", query: "ponent", tags: []string{"frontend"}, wantCount: 2, wantFacets: "frontend:2 react:1 vue:1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			limit := tc.limit
+			if limit == 0 {
+				limit = 10
+			}
+			out, err := uc.Execute(t.Context(), SearchInput{Query: tc.query, Tags: tc.tags, Limit: limit})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if out.Result.Count != tc.wantCount {
+				t.Errorf("count = %d, want %d", out.Result.Count, tc.wantCount)
+			}
+			if got := facetString(out.Result.TagFacets); got != tc.wantFacets {
+				t.Errorf("facets = %q, want %q", got, tc.wantFacets)
+			}
+		})
+	}
+}
+
+// TestSearchUseCase_Execute_ConcurrentRequestsAgree runs many searches at once
+// (meant for -race): each must get the same items and facets a lone search
+// gets, so the two reads of one request never mix with another's.
+func TestSearchUseCase_Execute_ConcurrentRequestsAgree(t *testing.T) {
+	uc, tagsSvc, treeSvc := setupSearchUseCaseForTags(t)
+	for _, p := range searchPages {
+		addSearchPage(t, treeSvc, tagsSvc, uc.index, p)
+	}
+	inputs := []SearchInput{
+		{Query: "components", Limit: 10},
+		{Query: "components", Tags: []string{"react"}, Limit: 10},
+		{Query: "hooks", Limit: 10},
+		{Query: "ponent", Limit: 1},
+		{Query: "nomatch", Limit: 10},
+	}
+	render := func(out *SearchOutput) string {
+		ids := make([]string, 0, len(out.Result.Items))
+		for _, item := range out.Result.Items {
+			ids = append(ids, item.PageID)
+		}
+		return strconv.Itoa(out.Result.Count) + "|" + strings.Join(ids, ",") + "|" + facetString(out.Result.TagFacets)
+	}
+	want := make([]string, len(inputs))
+	for i, in := range inputs {
+		out, err := uc.Execute(t.Context(), in)
+		if err != nil {
+			t.Fatalf("Execute(%+v): %v", in, err)
+		}
+		want[i] = render(out)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan string, 200)
+	for g := range 20 {
+		wg.Go(func() {
+			for r := range 10 {
+				i := (g + r) % len(inputs)
+				out, err := uc.Execute(t.Context(), inputs[i])
+				if err != nil {
+					errs <- fmt.Sprintf("Execute(%+v): %v", inputs[i], err)
+					continue
+				}
+				if got := render(out); got != want[i] {
+					errs <- fmt.Sprintf("Execute(%+v) = %q, want %q", inputs[i], got, want[i])
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+}
+
+// TestSearchUseCase_Execute_EndedContextLeavesNoGoroutine pins that a search
+// whose reads fail (timeout, canceled client) waits for the facet read before
+// it returns, so repeated failed searches leave no goroutine behind, and that
+// the timeout is logged once per search, not once per read.
+func TestSearchUseCase_Execute_EndedContextLeavesNoGoroutine(t *testing.T) {
+	uc, _, _ := setupSearchUseCaseForTags(t)
+	if err := uc.index.IndexPage("docs/a", "docs/a.md", "a", "A", tree.NodeKindPage, "secret words"); err != nil {
+		t.Fatalf("IndexPage: %v", err)
+	}
+	logs := captureLogs(t)
+	uc = NewSearchUseCase(uc.index, uc.tags, uc.tree, slog.Default())
+
+	// Warm the pool so its goroutines are counted in the baseline.
+	if _, err := uc.Execute(t.Context(), SearchInput{Query: "secret", Limit: 10}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	baseline := runtime.NumGoroutine()
+
+	const rounds = 50
+	withSearchTimeout(t, 0)
+	for range rounds {
+		_, err := uc.Execute(t.Context(), SearchInput{Query: "secret", Limit: 10})
+		if loc, ok := sharederrors.AsLocalizedError(err); !ok || loc.Code != ErrCodeSearchUnavailable {
+			t.Fatalf("Execute with timeout 0 = %v, want %s", err, ErrCodeSearchUnavailable)
+		}
+	}
+	withSearchTimeout(t, time.Minute)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range rounds {
+		if _, err := uc.Execute(canceled, SearchInput{Query: "secret", Limit: 10}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Execute with canceled ctx = %v, want context.Canceled", err)
+		}
+	}
+
+	if got := strings.Count(logs.String(), `msg="search timed out"`); got != rounds {
+		t.Errorf("timeout warnings = %d, want one per timed-out search (%d)", got, rounds)
+	}
+	// Execute waits for the facet goroutine, so the count must be back at the
+	// baseline right away; a short grace covers unrelated runtime goroutines.
+	deadline := time.Now().Add(2 * time.Second)
+	for runtime.NumGoroutine() > baseline && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := runtime.NumGoroutine(); got > baseline {
+		t.Errorf("goroutines = %d after %d failed searches, want at most the baseline %d", got, 2*rounds, baseline)
 	}
 }
