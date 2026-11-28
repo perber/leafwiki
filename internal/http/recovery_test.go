@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,6 +26,8 @@ func (panicProbe) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g.GET("/value", func(*gin.Context) { panic("boom") })
 	g.GET("/abort", func(*gin.Context) { panic(http.ErrAbortHandler) })
 	g.GET("/broken-pipe", func(*gin.Context) { panic(fmt.Errorf("write: %w", syscall.EPIPE)) })
+	refused := &net.OpError{Op: "write", Net: "tcp", Err: os.NewSyscallError("write", syscall.ECONNREFUSED)}
+	g.GET("/other-errno", func(*gin.Context) { panic(refused) })
 	for i, drop := range connectionDrops {
 		opErr := &net.OpError{Op: "write", Net: "tcp", Err: drop.err}
 		g.GET(fmt.Sprintf("/drop/%d", i), func(*gin.Context) { panic(opErr) })
@@ -77,15 +80,18 @@ func recordsNamed(t *testing.T, logs *bytes.Buffer, msg string) []logRecord {
 
 // A panic is answered 500 and logged as one structured line with the path as
 // the access log shows it. The request itself (URL, cookies, headers) is
-// never dumped, so a capability URL's secret stays out of the log.
+// never dumped, so a capability URL's secret stays out of the log. A socket
+// error that is not a dropped client is still a bug, not a broken connection.
 func TestRouter_Panic_IsLoggedWithoutTheRequest(t *testing.T) {
 	tests := []struct {
-		name     string
-		url      string
-		wantPath string
+		name      string
+		url       string
+		wantPath  string
+		wantPanic string
 	}{
-		{name: "capability route", url: "/api/panic-probe/s3cret?also=s3cret", wantPath: "/api/panic-probe/:secret"},
-		{name: "normal route with a token query", url: "/api/panic/value?token=s3cret", wantPath: "/api/panic/value?token=REDACTED"},
+		{name: "capability route", url: "/api/panic-probe/s3cret?also=s3cret", wantPath: "/api/panic-probe/:secret", wantPanic: "boom"},
+		{name: "normal route with a token query", url: "/api/panic/value?token=s3cret", wantPath: "/api/panic/value?token=REDACTED", wantPanic: "boom"},
+		{name: "socket error other than a dropped client", url: "/api/panic/other-errno", wantPath: "/api/panic/other-errno", wantPanic: "write tcp: write: " + syscall.ECONNREFUSED.Error()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,8 +116,8 @@ func TestRouter_Panic_IsLoggedWithoutTheRequest(t *testing.T) {
 				t.Fatalf("got %d panic records, want 1:\n%s", len(got), logs.String())
 			}
 			r := got[0]
-			if r.Level != "ERROR" || r.Method != http.MethodGet || r.Path != tc.wantPath || r.Panic != "boom" {
-				t.Errorf("record = %+v, want ERROR GET %s panic=boom", r, tc.wantPath)
+			if r.Level != "ERROR" || r.Method != http.MethodGet || r.Path != tc.wantPath || r.Panic != tc.wantPanic {
+				t.Errorf("record = %+v, want ERROR GET %s panic=%q", r, tc.wantPath, tc.wantPanic)
 			}
 			if !strings.Contains(r.Stack, "recovery") {
 				t.Errorf("stack = %q, want the goroutine's stack", r.Stack)
