@@ -133,6 +133,9 @@ func (uc *PreviewPageRefactorUseCase) computeTargetPath(page *tree.Page, in Refa
 		if ve.HasErrors() {
 			return "", ve
 		}
+		if err := checkSlugChange(uc.slug, "slug", page.Parent, page.PageNode, in.Slug); err != nil {
+			return "", err
+		}
 		parentPath := ""
 		if page.Parent != nil {
 			parentPath = page.Parent.CalculatePath()
@@ -146,6 +149,9 @@ func (uc *PreviewPageRefactorUseCase) computeTargetPath(page *tree.Page, in Refa
 		parentID := ""
 		if in.NewParentID != nil {
 			parentID = *in.NewParentID
+		}
+		if err := checkSlugChange(uc.slug, "", parentNode(uc.tree, in.NewParentID), page.PageNode, page.Slug); err != nil {
+			return "", err
 		}
 		parentPath, err := uc.resolveParentPath(parentID)
 		if err != nil {

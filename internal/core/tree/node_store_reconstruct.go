@@ -32,6 +32,16 @@ func ensureUniqueReconstructedID(seenIDs map[string]string, id string, path stri
 	return "", nil
 }
 
+// warnRootReservedSlug logs a top-level page whose slug is reserved at the
+// root. It still loads (the files on disk are the source of truth), but a
+// server or SPA route answers its URL, so the page should be renamed.
+func (f *NodeStore) warnRootReservedSlug(parent *PageNode, slug string, path string) {
+	if err := validateSlugChange(parent, nil, slug); err != nil {
+		f.log.Warn("page slug is reserved at the top level; the page is not reachable by its URL, rename it",
+			"path", path, "slug", slug)
+	}
+}
+
 func ensureUniqueReconstructedSlug(seenSlugs map[string]string, slug string, path string) error {
 	key := strings.ToLower(strings.TrimSpace(slug))
 	if key == "" {
@@ -207,6 +217,7 @@ func (f *NodeStore) reconstructTreeRecursive(ctx context.Context, currentPath st
 				f.log.Error("skipping directory with invalid slug", "directory", name, "error", err)
 				continue
 			}
+			f.warnRootReservedSlug(parent, name, filepath.Join(currentPath, name))
 
 			indexPath := filepath.Join(currentPath, name, indexFilename)
 			var sectionMdFile *markdown.MarkdownFile
@@ -297,6 +308,7 @@ func (f *NodeStore) reconstructTreeRecursive(ctx context.Context, currentPath st
 		}
 
 		filePath := filepath.Join(currentPath, name)
+		f.warnRootReservedSlug(parent, baseFilename, filePath)
 
 		mdFile, err := markdown.LoadMarkdownFile(filePath)
 		if err != nil {

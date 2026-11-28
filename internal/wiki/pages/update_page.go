@@ -74,6 +74,9 @@ func (uc *UpdatePageUseCase) Execute(_ context.Context, in UpdatePageInput) (out
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSlugChange(uc.slug, "slug", before.Parent, before.PageNode, in.Slug); err != nil {
+		return nil, err
+	}
 
 	slugChanged := in.Slug != before.Slug
 	oldPath := before.CalculatePath()

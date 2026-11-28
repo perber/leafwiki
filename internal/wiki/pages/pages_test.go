@@ -191,7 +191,7 @@ func TestCreatePageUseCase_InvalidInput_ReturnsError(t *testing.T) {
 		},
 		{
 			name:                 "ReservedSlug",
-			input:                pages.CreatePageInput{UserID: "user1", Title: "Reserved", Slug: "e", Kind: pageKind()}, // too short / reserved
+			input:                pages.CreatePageInput{UserID: "user1", Title: "Reserved", Slug: "index", Kind: pageKind()}, // reserved at every level
 			wantValidationErrors: true,
 		},
 		{

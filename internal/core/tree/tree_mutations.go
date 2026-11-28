@@ -95,7 +95,7 @@ func (t *TreeService) createNodeLocked(userID string, parentID *string, title st
 		return nil, ErrPageAlreadyExists
 	}
 
-	if err := checkRootReservedSlug(parent, slug); err != nil {
+	if err := validateSlugChange(parent, nil, slug); err != nil {
 		return nil, err
 	}
 
@@ -334,11 +334,8 @@ func (t *TreeService) UpdateNode(in UpdateNodeInput) error {
 			if existing != nil && existing.ID != node.ID {
 				return ErrPageAlreadyExists
 			}
-			// A case-only rename keeps an existing top-level page usable.
-			if !strings.EqualFold(in.Slug, node.Slug) {
-				if err := checkRootReservedSlug(node.Parent, in.Slug); err != nil {
-					return err
-				}
+			if err := validateSlugChange(node.Parent, node, in.Slug); err != nil {
+				return err
 			}
 		}
 
@@ -640,10 +637,8 @@ func (t *TreeService) MoveNodeToPosition(userID string, id string, parentID stri
 		return fmt.Errorf("child with the same slug already exists: %w", ErrPageAlreadyExists)
 	}
 
-	if newParent.ID != oldParent.ID {
-		if err := checkRootReservedSlug(newParent, node.Slug); err != nil {
-			return err
-		}
+	if err := validateSlugChange(newParent, node, node.Slug); err != nil {
+		return err
 	}
 
 	// Can't move into itself

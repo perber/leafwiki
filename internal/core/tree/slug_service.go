@@ -10,39 +10,65 @@ import (
 	"github.com/gosimple/slug"
 )
 
+// reservedSlugs are invalid at every level of the tree. index is the file
+// name of a section's own content (<dir>/index.md), and a relative assets/...
+// link is read as an asset link at any depth. Route names only collide at the
+// top level and belong in rootReservedSlugs.
 var reservedSlugs = map[string]bool{
-	"e":        true,
-	"edit":     true,
-	"api":      true,
-	"assets":   true,
-	"branding": true,
-	"index":    true,
-	"users":    true,
-	"user":     true,
-	"login":    true,
-	"history":  true,
-	"settings": true,
+	"assets": true,
+	"index":  true,
 }
 
-// rootReservedSlugs are only reserved directly under the root, where they
-// collide with a server route (/static/* serves the frontend bundle). Below the
-// root they are ordinary slugs. Unlike reservedSlugs they are enforced only when
-// a page gets the slug at the root (create, rename, move), so an existing
-// top-level page with such a slug keeps loading and stays editable.
+// rootReservedSlugs are only reserved directly under the root, where they are
+// the first segment of a server route (/static, /api, /branding) or an SPA
+// route (/e/..., /p/:id, /settings/..., /login, ...). Below the root they are
+// ordinary slugs. Unlike reservedSlugs they are enforced only when a page gets
+// the slug at the root (create, rename, move), so an existing top-level page
+// with such a slug keeps loading and stays editable. edit and user have no
+// route yet; they stay reserved because adding a reservation later would hit
+// existing pages.
 var rootReservedSlugs = map[string]bool{
-	"static": true,
+	"static":          true,
+	"e":               true,
+	"edit":            true,
+	"api":             true,
+	"branding":        true,
+	"users":           true,
+	"user":            true,
+	"login":           true,
+	"history":         true,
+	"settings":        true,
+	"p":               true,
+	"forgot-password": true,
+	"reset-password":  true,
+	"accept-invite":   true,
 }
 
-// checkRootReservedSlug returns ErrSlugReserved when slug may not be used
-// directly under parent.
-func checkRootReservedSlug(parent *PageNode, slug string) error {
-	if parent == nil || parent.ID != "root" {
+// isRootReservedSlug reports whether slug may not be used directly under the root.
+func isRootReservedSlug(slug string) bool {
+	return rootReservedSlugs[strings.ToLower(slug)]
+}
+
+// ValidateSlugChange returns ErrSlugReserved when page gets slug directly under
+// parent and slug is reserved there: a new page (page nil), a rename (parent is
+// page.Parent) or a move (parent is the new parent, slug is page.Slug). A page
+// that keeps its parent and its slug, in any case, gets nothing new, so a
+// top-level page that predates a reservation stays editable and sortable.
+// This is the only place of that rule: the tree enforces it on every write,
+// and use cases ask it first to report a field error. It does not check
+// IsValidSlug.
+func (s *SlugService) ValidateSlugChange(parent, page *PageNode, slug string) error {
+	return validateSlugChange(parent, page, slug)
+}
+
+func validateSlugChange(parent, page *PageNode, slug string) error {
+	if parent == nil || parent.ID != "root" || !isRootReservedSlug(slug) {
 		return nil
 	}
-	if rootReservedSlugs[strings.ToLower(slug)] {
-		return fmt.Errorf("slug '%s' is reserved at the top level: %w", slug, ErrSlugReserved)
+	if page != nil && page.Parent != nil && page.Parent.ID == parent.ID && strings.EqualFold(page.Slug, slug) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("slug '%s' is reserved at the top level: %w", slug, ErrSlugReserved)
 }
 
 // defaultSlug is used when a title yields no usable characters.
@@ -112,13 +138,20 @@ func (s *SlugService) ValidateChildSlug(parent *PageNode, slug string) error {
 	if err := s.IsValidSlug(slug); err != nil {
 		return err
 	}
-	return checkRootReservedSlug(parent, slug)
+	return validateSlugChange(parent, nil, slug)
 }
 
 // GenerateValidSlug returns the first valid slug for the desired value.
 // Unlike GenerateUniqueChildSlug, this only enforces slug rules and reserved words.
 // It does not check for collisions in the tree because no parent context is involved.
 func (s *SlugService) GenerateValidSlug(desired string) string {
+	return s.GenerateValidSlugAt(desired, false)
+}
+
+// GenerateValidSlugAt is GenerateValidSlug for a slug whose level is known
+// without a parent node, as in imports: atRoot also avoids the names reserved
+// directly under the root.
+func (s *SlugService) GenerateValidSlugAt(desired string, atRoot bool) string {
 	slug := normalizeSlug(desired)
 	if slug == "" {
 		return ""
@@ -126,7 +159,7 @@ func (s *SlugService) GenerateValidSlug(desired string) string {
 
 	original := slug
 	i := 1
-	for s.IsValidSlug(slug) != nil {
+	for s.IsValidSlug(slug) != nil || (atRoot && isRootReservedSlug(slug)) {
 		slug = fmt.Sprintf("%s-%d", original, i)
 		i++
 	}
@@ -182,7 +215,9 @@ func (s *SlugService) NormalizeFilename(filename string) string {
 
 // NormalizePathToValidSlugs converts a slash-separated source path into valid route segments.
 // This is used by imports before pages exist in the tree, so it must not depend on sibling lookups.
-func (s *SlugService) NormalizePathToValidSlugs(value string) (string, error) {
+// atRoot says the path starts directly under the root, so its first segment also avoids the
+// names reserved there.
+func (s *SlugService) NormalizePathToValidSlugs(value string, atRoot bool) (string, error) {
 	segments := make([]string, 0)
 
 	for _, segment := range strings.Split(value, "/") {
@@ -190,7 +225,7 @@ func (s *SlugService) NormalizePathToValidSlugs(value string) (string, error) {
 			continue
 		}
 
-		safe := s.GenerateValidSlug(segment)
+		safe := s.GenerateValidSlugAt(segment, atRoot && len(segments) == 0)
 		if safe == "" {
 			return "", fmt.Errorf("segment '%s' is not a valid slug: slug must not be empty", segment)
 		}
@@ -201,11 +236,12 @@ func (s *SlugService) NormalizePathToValidSlugs(value string) (string, error) {
 }
 
 // NormalizeFilenameToValidSlug normalizes the basename of a file into a valid page slug
-// while keeping the original extension intact.
-func (s *SlugService) NormalizeFilenameToValidSlug(filename string) (string, error) {
+// while keeping the original extension intact. atRoot says the page lands directly under
+// the root.
+func (s *SlugService) NormalizeFilenameToValidSlug(filename string, atRoot bool) (string, error) {
 	ext := filepath.Ext(filename)
 	base := filename[:len(filename)-len(ext)]
-	safe := s.GenerateValidSlug(base)
+	safe := s.GenerateValidSlugAt(base, atRoot)
 	if safe == "" {
 		return "", fmt.Errorf("filename '%s' is not a valid slug: slug must not be empty", filename)
 	}

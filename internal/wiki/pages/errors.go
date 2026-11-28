@@ -104,7 +104,7 @@ func respondWithPageError(c *gin.Context, err error) {
 	case errors.Is(err, tree.ErrPageAlreadyExists):
 		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageSlugConflict, "Page already exists", "page already exists")
 	case errors.Is(err, tree.ErrSlugReserved):
-		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageSlugReserved, "This slug is reserved at the top level", "slug is reserved at the top level")
+		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageSlugReserved, "This slug can't be used for a top-level page", slugReservedTemplate)
 	case errors.Is(err, tree.ErrMovePageCircularReference):
 		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageCircularMove, "Move would create a circular reference", "circular reference detected")
 	case errors.Is(err, tree.ErrPageCannotBeMovedToItself):

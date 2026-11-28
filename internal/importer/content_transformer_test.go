@@ -191,3 +191,52 @@ func TestContentTransformer_TransformContent_TableDriven(t *testing.T) {
 		})
 	}
 }
+
+// Links to imported pages must point where the planner puts them: a route name
+// (settings) gets a suffix only as the first segment, so "settings/x.md" and
+// "docs/settings.md" resolve to "/settings-1/x" and "/docs/settings".
+func TestContentTransformer_RootReservedSlugs_LinksMatchPlannedPaths(t *testing.T) {
+	tmp := t.TempDir()
+	sources := []string{"Settings/X.md", "Docs/Settings.md", "Guide/Settings/Y.md", "current.md"}
+	files := make([]ImportMDFile, 0, len(sources))
+	for _, source := range sources {
+		writeTmp(t, tmp, source, "# Page")
+		files = append(files, ImportMDFile{SourcePath: source})
+	}
+	plan, err := newPlannerWithFake(&fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}).
+		CreatePlan(files, PlanOptions{SourceBasePath: tmp})
+	if err != nil {
+		t.Fatalf("CreatePlan err: %v", err)
+	}
+	if len(plan.Errors) != 0 {
+		t.Fatalf("plan errors = %#v", plan.Errors)
+	}
+
+	transformer := newContentTransformer(plan, tmp, 1234)
+	page := &tree.Page{PageNode: &tree.PageNode{ID: "p1", Kind: tree.NodeKindPage}}
+
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{name: "link into a top-level route-name folder", content: "[x](Settings/X.md)", want: "[x](/settings-1/x)"},
+		{name: "link to a nested route-name page", content: "[s](Docs/Settings.md)", want: "[s](/docs/settings)"},
+		{name: "link resolved by a unique path suffix", content: "[y](Settings/Y.md)", want: "[y](/guide/settings/y)"},
+		{name: "wiki link path hint to a planned page", content: "[[Settings/X]]", want: "[[settings-1/x]]"},
+		{name: "unresolved wiki link path hint at the top level", content: "[[Settings/Missing]]", want: "[[settings-1/missing]]"},
+		{name: "unresolved nested wiki link path hint", content: "[[Docs/Settings/Missing]]", want: "[[docs/settings/missing]]"},
+		{name: "unresolved wiki link anchor at the top level", content: "[[Settings/Missing#H|M]]", want: "[M](/settings-1/missing#H)"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := transformer.TransformContent("editor", "current.md", page, tc.content, &fakeExecWiki{})
+			if err != nil {
+				t.Fatalf("TransformContent err: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("TransformContent(%q) = %q, want %q", tc.content, got, tc.want)
+			}
+		})
+	}
+}

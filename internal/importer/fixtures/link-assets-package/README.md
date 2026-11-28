@@ -10,4 +10,4 @@ This fixture package covers:
 - root-based assets
 - inline code that must stay unchanged
 - fenced code blocks that must stay unchanged
-- reserved slug handling via `Reference/API.md`
+- a route name below the top level via `Reference/API.md` (keeps the slug `api`)

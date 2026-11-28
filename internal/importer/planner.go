@@ -150,16 +150,20 @@ func (p *Planner) analyzeEntry(mdFile ImportMDFile, options PlanOptions) (*PlanI
 		sourceDir = ""
 	}
 
+	// compute wiki path (route)
+	targetBase := strings.Trim(strings.TrimSpace(options.TargetBasePath), "/")
+	// Without a target base the first source segment lands directly under the root,
+	// where route names (settings, api, ...) are reserved. The wiki path is joined
+	// with path.Join, so a base that cleans to the root ("." or "a/..") counts too.
+	atRoot := path.Clean("/"+targetBase) == "/"
+
 	// Normalize import path segments into valid route slugs before we look anything up in the wiki.
 	// At planning time we intentionally do not try to enforce sibling uniqueness in the tree.
-	normalizedSourceDir, err := p.slugger.NormalizePathToValidSlugs(sourceDir)
+	normalizedSourceDir, err := p.slugger.NormalizePathToValidSlugs(sourceDir, atRoot)
 	if err != nil {
 		return nil, err
 	}
 	normalizedSourceDir = strings.Trim(normalizedSourceDir, "/")
-
-	// compute wiki path (route)
-	targetBase := strings.Trim(strings.TrimSpace(options.TargetBasePath), "/")
 
 	kind := tree.NodeKindPage
 	var wikiPath string
@@ -169,7 +173,7 @@ func (p *Planner) analyzeEntry(mdFile ImportMDFile, options PlanOptions) (*PlanI
 		wikiPath = strings.Trim(path.Join(targetBase, normalizedSourceDir), "/")
 	} else {
 		// File names map to page slugs, so we normalize the basename but preserve the extension.
-		normalizedFilename, err := p.slugger.NormalizeFilenameToValidSlug(filenameLower) // e.g. "my-page.md"
+		normalizedFilename, err := p.slugger.NormalizeFilenameToValidSlug(filenameLower, atRoot && normalizedSourceDir == "") // e.g. "my-page.md"
 		if err != nil {
 			return nil, err
 		}
