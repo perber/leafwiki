@@ -183,9 +183,7 @@ func TestSQLiteIndex_Search_PagingOverTierAndSubstringBoundariesWithFilters(t *t
 }
 
 // SearchPageIDs feeds the tag facets, so it must return the same set of pages
-// as Search. Its order is not Search's: it orders the token matches by bm25
-// alone, without the tiers, and lists every substring-only match after them,
-// including the ones Search ranks in the title substring tier.
+// as Search; it promises no order.
 func TestSQLiteIndex_SearchPageIDs_SameSetAsSearch(t *testing.T) {
 	index, _ := newMixedTierCorpus(t)
 	filters := map[string][]string{
@@ -213,23 +211,6 @@ func TestSQLiteIndex_SearchPageIDs_SameSetAsSearch(t *testing.T) {
 				t.Errorf("%s: SearchPageIDs has %d IDs, Search counts %d", name, len(pageIDs), result.Count)
 			}
 		}
-	}
-
-	// The documented order difference, pinned so a change to it is a
-	// deliberate one: titleSub0 holds "syntax" only inside "Markdwon-Syntax"
-	// (title substring tier), text0 holds the token "syntax" in its text.
-	filter := []string{"titleSub0", "text0"}
-	search := searchIDs(t, index, "syntax", filter)
-	pageIDs, err := index.SearchPageIDs(t.Context(), "syntax", filter)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("Search(syntax) = %q, SearchPageIDs(syntax) = %q", search, pageIDs)
-	if !slices.Equal(search, []string{"titleSub0", "text0"}) {
-		t.Errorf("Search(syntax) = %q, want the title substring first", search)
-	}
-	if !slices.Equal(pageIDs, []string{"text0", "titleSub0"}) {
-		t.Errorf("SearchPageIDs(syntax) = %q, want token matches before substring-only ones", pageIDs)
 	}
 }
 

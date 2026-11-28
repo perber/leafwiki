@@ -1083,9 +1083,10 @@ func closeRows(rows *sql.Rows) {
 }
 
 // SearchPageIDs returns the IDs of all pages matching query, restricted to
-// pageIDs when that is non-nil: the token matches by bm25 (without Search's
-// tiers), then the substring-only matches by bm25 over pages_trigram. It
-// honours ctx like Search. Its caller (the tag facets) uses the IDs as a set.
+// pageIDs when that is non-nil, in no particular order: the same set Search
+// counts (token matches, then substring-only matches). It honours ctx like
+// Search. Its caller, the tag facets, needs only the set, so it computes no
+// bm25 and sorts nothing.
 func (s *SQLiteIndex) SearchPageIDs(ctx context.Context, query string, pageIDs []string) ([]string, error) {
 	query = strings.TrimSpace(query)
 	parsed := parseSearchQuery(query)
@@ -1103,29 +1104,19 @@ func (s *SQLiteIndex) SearchPageIDs(ctx context.Context, query string, pageIDs [
 
 	err := s.withDBRead(func(db *sql.DB) error {
 		whereClause, whereArgs := buildSearchWhereClause(ftsQuery, pageIDs)
-		searchQuery := fmt.Sprintf(`
-		SELECT pageID, %s AS bm25_score
-		FROM pages
-		WHERE %s
-		ORDER BY %s;
-	`, searchRankExpr(ftsQuery != ""), whereClause, searchOrderByExpr(ftsQuery != ""))
-		ids, err := queryPageIDs(ctx, db, searchQuery, whereArgs)
+		ids, err := queryPageIDs(ctx, db, `SELECT pageID FROM pages WHERE `+whereClause, whereArgs)
 		if err != nil {
 			return err
 		}
 		result = ids
 
 		if substringWhere, substringArgs, ok := substringOnlyWhere(parsed, pageIDs); ok {
-			substringQuery := fmt.Sprintf(`
-			SELECT p.pageID, s.score
-			FROM (
-				SELECT rowid, %s AS score
-				FROM pages_trigram
-				WHERE %s
-			) AS s
-			CROSS JOIN pages AS p ON p.rowid = s.rowid
-			ORDER BY s.score, s.rowid;
-		`, substringRankExpr, substringWhere)
+			// The subquery keeps the trigram MATCH the driver; pages is read
+			// by rowid only for the pageID.
+			substringQuery := `
+			SELECT p.pageID
+			FROM (SELECT rowid FROM pages_trigram WHERE ` + substringWhere + `) AS s
+			CROSS JOIN pages AS p ON p.rowid = s.rowid`
 			ids, err := queryPageIDs(ctx, db, substringQuery, substringArgs)
 			if err != nil {
 				return err
@@ -1140,8 +1131,7 @@ func (s *SQLiteIndex) SearchPageIDs(ctx context.Context, query string, pageIDs [
 	return result, nil
 }
 
-// queryPageIDs runs query, whose rows are a pageID and its sort score, and
-// returns the pageIDs in order.
+// queryPageIDs runs query, whose rows are a pageID each, and returns them.
 func queryPageIDs(ctx context.Context, db *sql.DB, query string, args []interface{}) ([]string, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -1152,8 +1142,7 @@ func queryPageIDs(ctx context.Context, db *sql.DB, query string, args []interfac
 	var ids []string
 	for rows.Next() {
 		var pageID string
-		var score float64
-		if err := rows.Scan(&pageID, &score); err != nil {
+		if err := rows.Scan(&pageID); err != nil {
 			return nil, err
 		}
 		ids = append(ids, pageID)

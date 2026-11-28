@@ -83,8 +83,8 @@ func TestSQLiteIndex_Search_FindsAWordInsideALongerToken(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SearchPageIDs(%q) failed: %v", tc.query, err)
 			}
-			if !slices.Equal(ids, tc.want) {
-				t.Errorf("SearchPageIDs(%q) = %q, want %q", tc.query, ids, tc.want)
+			if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(tc.want))) {
+				t.Errorf("SearchPageIDs(%q) = %q, want the set %q", tc.query, ids, tc.want)
 			}
 		})
 	}
@@ -108,8 +108,8 @@ func TestSQLiteIndex_Search_RanksSubstringOnlyMatchesAfterTokenMatches(t *testin
 	if err != nil {
 		t.Fatalf("SearchPageIDs failed: %v", err)
 	}
-	if len(ids) != 3 || ids[2] != "substringOnly" {
-		t.Errorf("SearchPageIDs(syntax) = %q, want the substring-only page last", ids)
+	if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("SearchPageIDs(syntax) = %q, want the set %q", ids, want)
 	}
 }
 
@@ -208,8 +208,8 @@ func TestSQLiteIndex_Search_PageFilterAppliesToSubstringMatches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchPageIDs failed: %v", err)
 	}
-	if !slices.Equal(ids, want) {
-		t.Errorf("SearchPageIDs with filter = %q, want %q", ids, want)
+	if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(want))) {
+		t.Errorf("SearchPageIDs with filter = %q, want the set %q", ids, want)
 	}
 }
 
