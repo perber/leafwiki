@@ -383,6 +383,20 @@ func TestTagsStore_GetPageIDsByTags_NoMatch(t *testing.T) {
 	}
 }
 
+func TestTagsStore_GetPageIDsByTags_OneUnknownTagMatchesNothing(t *testing.T) {
+	store := newTestStore(t)
+
+	_ = store.SetTagsForPage("page-1", []string{"react", "typescript"})
+
+	ids, err := store.GetPageIDsByTags([]string{"react", "nope"})
+	if err != nil {
+		t.Fatalf("GetPageIDsByTags: %v", err)
+	}
+	if ids == nil || len(ids) != 0 {
+		t.Errorf("expected a non-nil empty slice, got %#v", ids)
+	}
+}
+
 func TestTagsStore_GetPageIDsByTags_EmptyInputReturnsNil(t *testing.T) {
 	store := newTestStore(t)
 	_ = store.SetTagsForPage("page-1", []string{"react"})
