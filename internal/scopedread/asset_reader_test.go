@@ -137,11 +137,11 @@ func TestAssetReader_Asset_Errors(t *testing.T) {
 // out of the scope, and a deleted page's leftover files are not served.
 func TestAssetReader_Asset_RealTreeLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	svc := tree.NewTreeService(dir)
+	svc := tree.NewTreeService(dir, tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}
-	assets := coreassets.NewAssetService(dir, tree.NewSlugService())
+	assets := coreassets.NewAssetService(dir, tree.NewSlugService(nil))
 	section := tree.NodeKindSection
 	mk := func(title string, parent *string, kind *tree.NodeKind) string {
 		id, err := svc.CreateNode("u", parent, title, title, kind)

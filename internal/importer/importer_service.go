@@ -329,7 +329,7 @@ func (is *ImporterService) extractZipReaderToTemp(r io.Reader) (*ZipWorkspace, e
 }
 
 func (is *ImporterService) executeStoredPlan(sp *StoredPlan) (*ExecutionResult, error) {
-	exec := NewExecutor(sp.Plan, &sp.PlanOptions, is.assetMaxUploadSizeBytes, is.planner.wiki, is.planner.log).
+	exec := NewExecutor(sp.Plan, &sp.PlanOptions, is.assetMaxUploadSizeBytes, is.planner.wiki, is.planner.slugger, is.planner.log).
 		WithProgressCallback(func(progress ExecutionProgress, result *ExecutionResult) {
 			if err := is.planStore.UpdateExecutionProgress(sp.Plan.ID, progress, result); err != nil {
 				is.logger.Error("failed to persist import progress", "error", err)

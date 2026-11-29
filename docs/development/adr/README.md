@@ -71,3 +71,4 @@ Status values: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded by 
 | [0024](./0024-security-response-headers.md) | Security response headers come from one engine middleware, the page policy from the shell | Proposed |
 | [0025](./0025-substring-search-through-a-trigram-table.md) | Literal search words also match inside longer words, through a trigram table, ranked after token matches | Proposed |
 | [0026](./0026-search-ranks-where-before-how.md) | Search ranks where a query matches before how well it matches: title, headings, then text | Proposed |
+| [0027](./0027-reserved-top-level-segments.md) | The top-level URL namespace is declared in `internal/http` and injected into the tree | Proposed |

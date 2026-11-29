@@ -31,7 +31,7 @@ type contentTransformer struct {
 
 // newContentTransformer precomputes source->target lookups from the import plan.
 // We resolve links against planned imports so we only rewrite destinations we can actually create.
-func newContentTransformer(plan *PlanResult, sourceBasePath string, assetMaxBytes int64) *contentTransformer {
+func newContentTransformer(plan *PlanResult, sourceBasePath string, assetMaxBytes int64, slugger *tree.SlugService) *contentTransformer {
 	pagesBySource := make(map[string]importTarget, len(plan.Items))
 	pagesByBasename := make(map[string][]string, len(plan.Items))
 	pagesBySuffix := make(map[string][]string, len(plan.Items))
@@ -54,7 +54,7 @@ func newContentTransformer(plan *PlanResult, sourceBasePath string, assetMaxByte
 	return &contentTransformer{
 		sourceBasePath:  sourceBasePath,
 		assetMaxBytes:   assetMaxBytes,
-		slugger:         tree.NewSlugService(),
+		slugger:         slugger,
 		pagesBySource:   pagesBySource,
 		pagesByBasename: pagesByBasename,
 		pagesBySuffix:   pagesBySuffix,

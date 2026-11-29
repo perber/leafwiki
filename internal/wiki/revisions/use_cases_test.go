@@ -28,12 +28,12 @@ func newTestDeps(t *testing.T) *testDeps {
 	t.Helper()
 	storageDir := t.TempDir()
 
-	treeService := tree.NewTreeService(storageDir)
+	slugService := tree.NewSlugService(nil)
+	treeService := tree.NewTreeService(storageDir, slugService)
 	if err := treeService.LoadTree(); err != nil {
 		t.Fatalf("failed to load tree: %v", err)
 	}
 
-	slugService := tree.NewSlugService()
 	assetService := assets.NewAssetService(storageDir, slugService)
 
 	linksStore, err := links.NewLinksStore(storageDir)

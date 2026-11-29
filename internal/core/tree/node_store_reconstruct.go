@@ -33,10 +33,11 @@ func ensureUniqueReconstructedID(seenIDs map[string]string, id string, path stri
 }
 
 // warnRootReservedSlug logs a top-level page whose slug is reserved at the
-// root. It still loads (the files on disk are the source of truth), but a
-// server or SPA route answers its URL, so the page should be renamed.
+// root. It still loads (the files on disk are the source of truth), but the
+// name is reserved directly under the root by the caller (ADR-0027), so its
+// URL belongs to something else and the page should be renamed.
 func (f *NodeStore) warnRootReservedSlug(parent *PageNode, slug string, path string) {
-	if err := validateSlugChange(parent, nil, slug); err != nil {
+	if err := f.slugger.ValidateSlugChange(parent, nil, slug); err != nil {
 		f.log.Warn("page slug is reserved at the top level; the page is not reachable by its URL, rename it",
 			"path", path, "slug", slug)
 	}

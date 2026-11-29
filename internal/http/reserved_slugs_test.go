@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/restore"
 	"github.com/perber/wiki/internal/wiki"
@@ -159,19 +158,6 @@ func TestReservedSlugs_TopLevelNames_MatchRoutes(t *testing.T) {
 		for _, segment := range httpinternal.ServerTopLevelSegments {
 			if !slices.Contains(backend, segment) {
 				t.Errorf("serverTopLevelSegments has %q, but no backend route starts with it", segment)
-			}
-		}
-	})
-
-	t.Run("tree reserves the declared segments at the root", func(t *testing.T) {
-		for _, segment := range reserved {
-			if !tree.IsReservedAtRoot(segment) {
-				t.Errorf("%q is declared but not reserved by the tree", segment)
-			}
-		}
-		for _, slug := range tree.RootReservedSlugs() {
-			if !slices.Contains(reserved, slug) {
-				t.Errorf("the tree reserves %q, which internal/http/reserved_top_level.go does not declare", slug)
 			}
 		}
 	})

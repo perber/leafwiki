@@ -16,7 +16,7 @@ func setupSearchTest(t *testing.T) (*tree.TreeService, *search.SQLiteIndex, *Sea
 	t.Helper()
 	tmp := t.TempDir()
 
-	treeSvc := tree.NewTreeService(tmp)
+	treeSvc := tree.NewTreeService(tmp, tree.NewSlugService(nil))
 	if err := treeSvc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestSearchIndexSideEffect_Apply_Move_PageStillSearchableAtNewPath(t *testin
 // IndexAllPagesContext. Repeating that must not duplicate any page.
 func TestSearchIndexSideEffect_IndexAllPages_AfterReopenDoesNotDuplicateRows(t *testing.T) {
 	tmp := t.TempDir()
-	treeSvc := tree.NewTreeService(tmp)
+	treeSvc := tree.NewTreeService(tmp, tree.NewSlugService(nil))
 	if err := treeSvc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -390,7 +390,7 @@ func TestSearchIndexSideEffect_IndexAllPages_HealsDamagedShadowTablesAfterReopen
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
-			treeSvc := tree.NewTreeService(tmp)
+			treeSvc := tree.NewTreeService(tmp, tree.NewSlugService(nil))
 			if err := treeSvc.LoadTree(); err != nil {
 				t.Fatalf("LoadTree: %v", err)
 			}

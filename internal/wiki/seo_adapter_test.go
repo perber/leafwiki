@@ -616,7 +616,7 @@ func TestSEOPageReader_UnknownOrNotLoaded_MapsToErrOrNil(t *testing.T) {
 		wantErr error
 	}{
 		{name: "unknown page", trees: w.tree, wantErr: seo.ErrPageNotFound},
-		{name: "tree not loaded", trees: tree.NewTreeService(t.TempDir())},
+		{name: "tree not loaded", trees: tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -898,7 +898,7 @@ func TestSEOPermalinkResolver_UnknownOrNotLoaded_MapsToErrOrNil(t *testing.T) {
 		wantErr error
 	}{
 		{name: "unknown id", trees: w.tree, wantErr: seo.ErrPageNotFound},
-		{name: "tree not loaded", trees: tree.NewTreeService(t.TempDir())},
+		{name: "tree not loaded", trees: tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1130,7 +1130,7 @@ func TestWiki_Sitemap_WithoutPublicURL_NotFound(t *testing.T) {
 // GET /sitemap.xml into a 500 (see BuildSitemapUseCase.Execute, which
 // returns the error from ListPageRoutes verbatim).
 func TestSEOPageRouteLister_TreeNotLoaded_ReturnsEmptyWithoutError(t *testing.T) {
-	lister := seoPageRouteLister{uc: wikipages.NewListPageRoutesUseCase(tree.NewTreeService(t.TempDir()))}
+	lister := seoPageRouteLister{uc: wikipages.NewListPageRoutesUseCase(tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil)))}
 
 	routes, truncated, err := lister.ListPageRoutes(context.Background(), 0)
 	if err != nil || routes != nil || truncated {

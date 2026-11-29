@@ -95,7 +95,7 @@ func (t *TreeService) createNodeLocked(userID string, parentID *string, title st
 		return nil, ErrPageAlreadyExists
 	}
 
-	if err := validateSlugChange(parent, nil, slug); err != nil {
+	if err := t.slugs.ValidateSlugChange(parent, nil, slug); err != nil {
 		return nil, err
 	}
 
@@ -334,7 +334,7 @@ func (t *TreeService) UpdateNode(in UpdateNodeInput) error {
 			if existing != nil && existing.ID != node.ID {
 				return ErrPageAlreadyExists
 			}
-			if err := validateSlugChange(node.Parent, node, in.Slug); err != nil {
+			if err := t.slugs.ValidateSlugChange(node.Parent, node, in.Slug); err != nil {
 				return err
 			}
 		}
@@ -637,7 +637,7 @@ func (t *TreeService) MoveNodeToPosition(userID string, id string, parentID stri
 		return fmt.Errorf("child with the same slug already exists: %w", ErrPageAlreadyExists)
 	}
 
-	if err := validateSlugChange(newParent, node, node.Slug); err != nil {
+	if err := t.slugs.ValidateSlugChange(newParent, node, node.Slug); err != nil {
 		return err
 	}
 

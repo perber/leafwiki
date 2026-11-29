@@ -83,7 +83,7 @@ func TestExecutor_StalePlan(t *testing.T) {
 	w := &fakeExecWiki{hash: "new"}
 	plan := &PlanResult{TreeHash: "old"}
 	opts := &PlanOptions{SourceBasePath: t.TempDir()}
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 
 	got, err := ex.Execute("user1")
 	if err == nil {
@@ -107,7 +107,7 @@ func TestExecutor_Create_HappyPath_PreservesNonInternalFrontmatter(t *testing.T)
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 
 	res, err := ex.Execute("user1")
 	if err != nil {
@@ -172,7 +172,7 @@ func TestExecutor_Create_HappyPath_PreservesDistinctExtraFieldValues(t *testing.
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestExecutor_Skip_DoesNotCallWiki(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	res, err := ex.Execute("user1")
 	if err != nil {
 		t.Fatalf("Execute err: %v", err)
@@ -243,7 +243,7 @@ func TestExecutor_Create_EnsurePathError_SkipsItem(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	res, err := ex.Execute("user1")
 	if err != nil {
 		t.Fatalf("Execute err: %v", err)
@@ -270,7 +270,7 @@ func TestExecutor_UnknownAction_SkipsItem(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	res, err := ex.Execute("user1")
 	if err != nil {
 		t.Fatalf("Execute err: %v", err)
@@ -302,7 +302,7 @@ title: Ordner
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	res, err := ex.Execute("user1")
 	if err != nil {
 		t.Fatalf("Execute err: %v", err)
@@ -359,7 +359,7 @@ func TestExecutor_Create_RewritesMarkdownAndWikiLinksToImportedPages(t *testing.
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestExecutor_Create_UploadsRelativeAndRootAssets(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 1234, w, slog.Default())
+	ex := NewExecutor(plan, opts, 1234, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -447,7 +447,7 @@ func TestExecutor_Create_WikiLinkToNonImageAssetStaysNormalLink(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -497,7 +497,7 @@ func TestExecutor_Create_WikiLinkFallsBackToUniqueNestedBasenameOnly(t *testing.
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -540,7 +540,7 @@ func TestExecutor_Create_WikiLinkResolvesUniqueNestedPathSuffix(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -578,7 +578,7 @@ func TestExecutor_Create_UnresolvedWikiLinkStaysAsWikiLink(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -626,7 +626,7 @@ func TestExecutor_Create_DoesNotRewriteLinksInsideCode(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -676,7 +676,7 @@ func TestExecutor_Create_RewritesWindowsStyleMarkdownAndAssetPaths(t *testing.T)
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}
@@ -710,7 +710,7 @@ func TestExecutor_Create_LeavesWindowsDriveLetterPathsUntouched(t *testing.T) {
 	}
 	opts := &PlanOptions{SourceBasePath: tmp}
 
-	ex := NewExecutor(plan, opts, 0, w, slog.Default())
+	ex := NewExecutor(plan, opts, 0, w, newTestSlugService(), slog.Default())
 	if _, err := ex.Execute("user1"); err != nil {
 		t.Fatalf("Execute err: %v", err)
 	}

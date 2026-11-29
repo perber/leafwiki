@@ -80,6 +80,7 @@ Rules:
    | `RouterContext.CapabilityGroup` | `internal/http/registrar.go` | read-only routes whose URL secret is the authorization (share links); no identity, hardened, never logged ([ADR-0019](./adr/0019-capability-routes-without-identity.md)) |
    | `PageSideEffect` | `internal/wiki/pagesave` | reactions to page create/update/move/delete/restore |
    | `ShellResponder` / `ShellContributor` on `FrontendConfig` | `internal/http/shell.go` | the HTML document served for SPA routes: title, head and `#root` markup, or another response ([ADR-0017](./adr/0017-spa-shell-contributors.md)) |
+   | Top-level URL namespace (`serverTopLevelSegments`, `reserved_top_level_spa_routes.json`) | `internal/http/reserved_top_level.go` | a new top-level route reserves its first segment as a root slug; the composition root injects it into the tree ([ADR-0027](./adr/0027-reserved-top-level-segments.md)) |
    | `Provider` interfaces + `settings.Value` (`Managed`/`Fixed`) | `internal/publicaccess`, `internal/pagedisplay`, `internal/core/settings` | instance settings changeable at runtime or pinned by a flag |
    | Narrow consumer interfaces | e.g. `importer.ImporterWiki` | a package depends on what it needs, not on `*wiki.Wiki` |
    | State store registration (`stateDBs` + `restore.SwappableStore`) | `internal/restore/swap.go`, `Wiki.StateStores` | a new SQLite store with real state joins snapshots and live restore ([ADR-0016](./adr/0016-state-store-registration.md)) |
@@ -276,10 +277,12 @@ the slice you are in, don't invent a new one.
 - Every route states its role middleware explicitly; mutating routes go through CSRF.
 - A top-level page has the URL `/<slug>`, so the first segment of every top-level route
   (backend or SPA) is reserved as a slug directly under the root, and structural names
-  (`index`, `assets`) at every level (`internal/core/tree/slug_service.go`). A new SPA route
-  goes into `internal/http/reserved_top_level_spa_routes.json`;
-  `reservedTopLevelRoutes.test.ts`, `internal/http/reserved_slugs_test.go` and the reserved-slug
-  tests in `slug_service_test.go` fail and name the list to extend.
+  (`index`, `assets`) at every level (`internal/core/tree/slug_service.go`). The route names are
+  declared in `internal/http/reserved_top_level.go` and injected into the tree by the
+  composition root ([ADR-0027](./adr/0027-reserved-top-level-segments.md)): a new server route
+  adds its segment to `serverTopLevelSegments`, a new SPA route to
+  `internal/http/reserved_top_level_spa_routes.json`. `reservedTopLevelRoutes.test.ts` and
+  `internal/http/reserved_slugs_test.go` fail and name the list to extend.
 - The API is reachable from outside via API keys. Renaming a route or changing a response
   shape is a breaking change: keep the old route as an alias for at least one minor release and
   note it in the release notes.
@@ -557,7 +560,7 @@ func TestSlugService_GenerateValidSlug_NormalizesTitles(t *testing.T) {
 		{name: "umlauts are transliterated", input: "Größe", want: "grosse"},
 		{name: "punctuation is dropped", input: "C/C++ Guide", want: "c-c-guide"},
 	}
-	svc := NewSlugService()
+	svc := NewSlugService(nil)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := svc.GenerateValidSlug(tc.input); got != tc.want {

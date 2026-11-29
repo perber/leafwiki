@@ -474,7 +474,6 @@ func (t *TreeService) lookupPagePathLocked(p string) (*PathLookup, error) {
 		return nil, ErrTreeNotLoaded
 	}
 
-	slugService := NewSlugService()
 	path := strings.TrimSpace(p)
 	path = strings.Trim(path, "/")
 	if path == "" {
@@ -539,14 +538,14 @@ func (t *TreeService) lookupPagePathLocked(p string) (*PathLookup, error) {
 
 		// If the segment does not exist, set the pathExists flag to false
 		if !lookup.Segments[i].Exists {
-			if lookup.CanCreate && slugService.ValidateChildSlug(parent, part) != nil {
+			if lookup.CanCreate && t.slugs.ValidateChildSlug(parent, part) != nil {
 				lookup.CanCreate = false
 			}
 
 			// No need to check further segments
 			// Set all remaining segments to non-existing
 			for j := i + 1; j < len(pathParts); j++ {
-				if lookup.CanCreate && slugService.IsValidSlug(pathParts[j]) != nil {
+				if lookup.CanCreate && t.slugs.IsValidSlug(pathParts[j]) != nil {
 					lookup.CanCreate = false
 				}
 				lookup.Segments[j] = PathSegment{

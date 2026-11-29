@@ -39,7 +39,7 @@ func setupExcerptPages(tb testing.TB, count int) (*SearchUseCase, []string) {
 			tb.Fatal(err)
 		}
 	}
-	svc := tree.NewTreeService(dir)
+	svc := tree.NewTreeService(dir, tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		tb.Fatal(err)
 	}

@@ -57,7 +57,7 @@ func TestListPageRoutesUseCase_ListsPagesAndSectionsInNavigationOrder(t *testing
 }
 
 func TestListPageRoutesUseCase_TreeNotLoaded_ReturnsError(t *testing.T) {
-	out, err := pages.NewListPageRoutesUseCase(tree.NewTreeService(t.TempDir())).Execute(context.Background(), pages.ListPageRoutesInput{})
+	out, err := pages.NewListPageRoutesUseCase(tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))).Execute(context.Background(), pages.ListPageRoutesInput{})
 	if !errors.Is(err, tree.ErrTreeNotLoaded) {
 		t.Fatalf("err = %v, want tree.ErrTreeNotLoaded", err)
 	}
@@ -96,7 +96,7 @@ func TestListChildRoutesUseCase_Errors(t *testing.T) {
 		tree *tree.TreeService
 		want error
 	}{
-		{name: "tree not loaded", tree: tree.NewTreeService(t.TempDir()), want: tree.ErrTreeNotLoaded},
+		{name: "tree not loaded", tree: tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil)), want: tree.ErrTreeNotLoaded},
 		{name: "unknown page", tree: newTestDeps(t).tree, want: tree.ErrPageNotFound},
 	}
 	for _, tc := range tests {

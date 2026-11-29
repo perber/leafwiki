@@ -9,6 +9,7 @@ import (
 
 	"github.com/perber/wiki/internal/core/markdown"
 	"github.com/perber/wiki/internal/core/tree"
+	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/importer"
 	"github.com/perber/wiki/internal/properties"
 	"github.com/perber/wiki/internal/tags"
@@ -82,7 +83,7 @@ func newTestWiki(t *testing.T) *wiki.Wiki {
 
 func newTestImporterService(t *testing.T, w *wiki.Wiki) *importer.ImporterService {
 	t.Helper()
-	planner := importer.NewPlanner(wiki.NewWikiImportAdapter(w), tree.NewSlugService(), "")
+	planner := importer.NewPlanner(wiki.NewWikiImportAdapter(w), tree.NewSlugService(httpinternal.ReservedTopLevelSegments()), "")
 	importerDir := filepath.Join(w.GetStorageDir(), ".importer")
 	return importer.NewImporterService(
 		planner,

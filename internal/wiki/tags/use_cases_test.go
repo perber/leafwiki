@@ -15,7 +15,7 @@ func setupUseCases(t *testing.T) (*GetPagesByTagsUseCase, *coretags.TagsService,
 	t.Helper()
 
 	dir := t.TempDir()
-	ts := tree.NewTreeService(dir)
+	ts := tree.NewTreeService(dir, tree.NewSlugService(nil))
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
