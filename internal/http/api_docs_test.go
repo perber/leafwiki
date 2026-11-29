@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"github.com/perber/wiki/internal/scopedread"
 	"github.com/perber/wiki/internal/test_utils"
 	"github.com/perber/wiki/internal/wiki"
+	"github.com/perber/wiki/internal/wiki/assets"
 	wikibackup "github.com/perber/wiki/internal/wiki/backup"
 	"github.com/perber/wiki/internal/wiki/health"
 	wikiinstancesettings "github.com/perber/wiki/internal/wiki/instancesettings"
@@ -262,6 +264,18 @@ type opSpec struct {
 	// okFile requires the 200 schema to be a file (a download) instead of a
 	// model or an array.
 	okFile bool
+	// okStatus is the success status whose schema okRef, arrayOf or okFile
+	// describe; empty means "200".
+	okStatus string
+	// consumes, when set, is the exact list of request content types; nil
+	// leaves it unchecked.
+	consumes []string
+	// formData lists every form field of the operation (its type, "file" for
+	// an upload, and requiredness); a nil map means none.
+	formData map[string]queryParam
+	// bodyRef is the model suffix of the schema of the in:body parameter;
+	// empty means the operation has no body parameter.
+	bodyRef string
 	// produces, when set, is the exact list of content types the operation
 	// declares; nil leaves it unchecked.
 	produces []string
@@ -301,6 +315,27 @@ func apiAuthGroupGET(path, tag string) opSpec {
 	spec := apiReadGroupGET(path, tag)
 	spec.descriptionMentions = append(spec.descriptionMentions, "public access does not open it")
 	return spec
+}
+
+// apiAuthGroupWrite is the spec of a write behind RouterContext.APIAuthGroup
+// with RequireEditorOrAdmin: like apiAuthGroupGET, but the description names
+// the editor role and CSRF, and 403 is documented (role guard and CSRF, both
+// flat). The 500 and 503 are broad: the write gate answers 503 localized
+// during a live restore, the API-key store answers it flat. The caller sets
+// onlyOperation when the path has no other operation.
+func apiAuthGroupWrite(method, path, tag string) opSpec {
+	return opSpec{
+		method:              method,
+		path:                path,
+		tag:                 tag,
+		bearer:              true,
+		descriptionMentions: []string{"editor", "csrf", "public access does not open it"},
+		refs:                map[string]string{"401": "LegacyError", "403": "LegacyError", "429": "LegacyError"},
+		broad: map[string][]string{
+			"500": {"ErrorResponse", "LegacyError"},
+			"503": {"ErrorResponse", "LegacyError"},
+		},
+	}
 }
 
 // assertParams compares the documented parameters of one kind with the wanted
@@ -343,6 +378,8 @@ func assertOperation(t *testing.T, doc map[string]any, spec opSpec) {
 
 	gotQuery := map[string]queryParam{}
 	gotPath := map[string]queryParam{}
+	gotForm := map[string]queryParam{}
+	bodyParams := 0
 	params, _ := op["parameters"].([]any)
 	for _, raw := range params {
 		p := raw.(map[string]any)
@@ -353,12 +390,39 @@ func assertOperation(t *testing.T, doc map[string]any, spec opSpec) {
 			gotQuery[docString(p, "name")] = param
 		case "path":
 			gotPath[docString(p, "name")] = param
+		case "formData":
+			gotForm[docString(p, "name")] = param
+		case "body":
+			bodyParams++
+			if name, _ := resolveDefinition(t, doc, docObject(t, p, "schema")); spec.bodyRef == "" || !strings.HasSuffix(name, spec.bodyRef) {
+				t.Errorf("body parameter references %q, want %q", name, spec.bodyRef)
+			}
 		default:
-			t.Errorf("parameter %v is in %q, want query or path", p, in)
+			t.Errorf("parameter %v is in %q, want query, path, formData or body", p, in)
 		}
+	}
+	wantBodies := 0
+	if spec.bodyRef != "" {
+		wantBodies = 1
+	}
+	if bodyParams != wantBodies {
+		t.Errorf("body parameters = %d, want %d", bodyParams, wantBodies)
 	}
 	assertParams(t, "query", gotQuery, spec.query)
 	assertParams(t, "path", gotPath, spec.pathParams)
+	assertParams(t, "formData", gotForm, spec.formData)
+
+	if spec.consumes != nil {
+		raw, _ := op["consumes"].([]any)
+		got := make([]string, 0, len(raw))
+		for _, c := range raw {
+			s, _ := c.(string)
+			got = append(got, s)
+		}
+		if !slices.Equal(got, spec.consumes) {
+			t.Errorf("consumes = %v, want %v", op["consumes"], spec.consumes)
+		}
+	}
 
 	if spec.produces != nil {
 		raw, _ := op["produces"].([]any)
@@ -373,25 +437,26 @@ func assertOperation(t *testing.T, doc map[string]any, spec opSpec) {
 	}
 
 	responses := docObject(t, op, "responses")
-	ok := docObject(t, responses, "200", "schema")
+	okStatus := cmp.Or(spec.okStatus, "200")
+	ok := docObject(t, responses, okStatus, "schema")
 	switch {
 	case spec.okFile:
 		if docString(ok, "type") != "file" || ok["$ref"] != nil {
-			t.Errorf("200 schema = %v, want a file", ok)
+			t.Errorf("%s schema = %v, want a file", okStatus, ok)
 		}
 	case spec.okRef != "":
 		name, model := resolveDefinition(t, doc, ok)
 		if !strings.HasSuffix(name, spec.okRef) {
-			t.Errorf("200 references %q, want %s", name, spec.okRef)
+			t.Errorf("%s references %q, want %s", okStatus, name, spec.okRef)
 		}
 		assertProperties(t, model, spec.okProps)
 	default:
 		if docString(ok, "type") != "array" {
-			t.Fatalf("200 schema = %v, want an array", ok)
+			t.Fatalf("%s schema = %v, want an array", okStatus, ok)
 		}
 		name, model := resolveDefinition(t, doc, docObject(t, ok, "items"))
 		if !strings.HasSuffix(name, spec.arrayOf) {
-			t.Errorf("200 items reference %q, want %s", name, spec.arrayOf)
+			t.Errorf("%s items reference %q, want %s", okStatus, name, spec.arrayOf)
 		}
 		assertProperties(t, model, spec.arrayOfProps)
 	}
@@ -644,10 +709,81 @@ func TestAPIDocs_Revisions_DescribeNestedModels(t *testing.T) {
 	})
 }
 
+func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
+	pageID := map[string]queryParam{"id": {"string", true}}
+	// The list shares its path with the upload.
+	list := apiReadGroupGET("/pages/{id}/assets", "assets")
+	list.onlyOperation = false
+	list.pathParams = pageID
+	list.okRef = "assets.AssetListResponse"
+	list.okProps = map[string]string{"files": "array"}
+	delete(list.refs, "400")
+	list.refs["404"] = "ErrorResponse"
+	list.absent = append(list.absent, "400", "409", "413")
+
+	upload := apiAuthGroupWrite("post", "/pages/{id}/assets", "assets")
+	upload.pathParams = pageID
+	upload.consumes = []string{"multipart/form-data"}
+	upload.formData = map[string]queryParam{"file": {"file", true}}
+	upload.okStatus = "201"
+	upload.okRef = "assets.UploadAssetResponse"
+	upload.okProps = map[string]string{"file": "string"}
+	upload.refs["400"] = "ErrorResponse"
+	upload.refs["404"] = "ErrorResponse"
+	upload.refs["413"] = "ErrorResponse"
+	upload.absent = []string{"200", "409"}
+
+	rename := apiAuthGroupWrite("put", "/pages/{id}/assets/rename", "assets")
+	rename.onlyOperation = true
+	rename.pathParams = pageID
+	rename.bodyRef = "assets.RenameAssetRequest"
+	rename.okRef = "assets.RenameAssetResponse"
+	rename.okProps = map[string]string{"url": "string"}
+	rename.refs["400"] = "ErrorResponse"
+	rename.refs["404"] = "ErrorResponse"
+	rename.refs["409"] = "ErrorResponse"
+	rename.absent = []string{"413"}
+
+	// An empty or slash-containing name never reaches the handler (the router
+	// answers a plain-text 404), so no missing-name error is promised.
+	del := apiAuthGroupWrite("delete", "/pages/{id}/assets/{name}", "assets")
+	del.onlyOperation = true
+	del.pathParams = map[string]queryParam{"id": {"string", true}, "name": {"string", true}}
+	del.okRef = "assets.DeleteAssetResponse"
+	del.okProps = map[string]string{"message": "string"}
+	del.refs["400"] = "ErrorResponse"
+	del.refs["404"] = "ErrorResponse"
+	del.absent = []string{"409", "413"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{list, upload, rename, del} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	assertProperties(t, docObject(t, doc, "definitions", "assets.RenameAssetRequest"), map[string]string{
+		"old_filename": "string", "new_filename": "string",
+	})
+	for _, text := range []struct{ method, path, want string }{
+		{"post", "/pages/{id}/assets", "--max-asset-upload-size"},
+		{"post", "/pages/{id}/assets", "returned url"},
+		{"post", "/pages/{id}/assets", "not valid multipart"},
+	} {
+		desc := strings.ToLower(docString(docObject(t, doc, "paths", text.path, text.method), "description"))
+		if !strings.Contains(desc, text.want) {
+			t.Errorf("%s %s description should mention %q: %q", text.method, text.path, text.want, desc)
+		}
+	}
+}
+
 // documentedModels maps every definition in the spec to the Go type swag
 // generated it from. A new documented model must be added here, so its
 // required list is checked against the code.
 var documentedModels = map[string]reflect.Type{
+	"assets.AssetListResponse":             reflect.TypeFor[assets.AssetListResponse](),
+	"assets.DeleteAssetResponse":           reflect.TypeFor[assets.DeleteAssetResponse](),
+	"assets.RenameAssetRequest":            reflect.TypeFor[assets.RenameAssetRequest](),
+	"assets.RenameAssetResponse":           reflect.TypeFor[assets.RenameAssetResponse](),
+	"assets.UploadAssetResponse":           reflect.TypeFor[assets.UploadAssetResponse](),
 	"dto.Backlink":                         reflect.TypeFor[dto.Backlink](),
 	"dto.BrokenLink":                       reflect.TypeFor[dto.BrokenLink](),
 	"dto.BrokenLinks":                      reflect.TypeFor[dto.BrokenLinks](),
