@@ -247,6 +247,8 @@ func TestSearchUseCase_Execute_TagFacetsFollowTheTagFilter(t *testing.T) {
 		{name: "shared tag", query: "components", tags: []string{"frontend"}, wantCount: 2, wantFacets: "frontend:2 react:1 vue:1"},
 		{name: "single tag", query: "components", tags: []string{"react"}, wantCount: 1, wantFacets: "frontend:1 react:1"},
 		{name: "tag whose pages don't match", query: "components", tags: []string{"misc"}, wantCount: 0, wantFacets: ""},
+		{name: "tag no page has", query: "components", tags: []string{"nope"}, wantCount: 0, wantFacets: ""},
+		{name: "tag no page has, empty query", tags: []string{"nope"}, wantCount: 0, wantFacets: ""},
 		{name: "facets cover matches beyond the page", query: "components", limit: 1, wantCount: 3, wantFacets: "frontend:2 react:1 vue:1"},
 		{name: "substring-only match", query: "ponent", tags: []string{"frontend"}, wantCount: 2, wantFacets: "frontend:2 react:1 vue:1"},
 	}

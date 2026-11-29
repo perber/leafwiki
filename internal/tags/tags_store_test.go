@@ -376,8 +376,10 @@ func TestTagsStore_GetPageIDsByTags_NoMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPageIDsByTags: %v", err)
 	}
-	if len(ids) != 0 {
-		t.Errorf("expected no matches, got %v", ids)
+	// Non-nil: callers read nil as "no tag filter" and an empty slice as
+	// "the filter matches nothing".
+	if ids == nil || len(ids) != 0 {
+		t.Errorf("expected a non-nil empty slice, got %#v", ids)
 	}
 }
 

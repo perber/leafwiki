@@ -365,7 +365,8 @@ func (s *TagsStore) GetAllTagsForSelection(filter string, selected []string, lim
 	return result, rows.Err()
 }
 
-// GetPageIDsByTags returns page IDs that have ALL of the given tags (AND logic).
+// GetPageIDsByTags returns page IDs that have ALL of the given tags (AND logic):
+// nil for no tags, a non-nil (possibly empty) slice otherwise.
 func (s *TagsStore) GetPageIDsByTags(tags []string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -393,7 +394,9 @@ func (s *TagsStore) GetPageIDsByTags(tags []string) ([]string, error) {
 	}
 	defer shared.LogClose(rows.Close, logCloseRowsFailed)
 
-	var pageIDs []string
+	// Non-nil even when no page matches: callers read nil as "no tag filter"
+	// and an empty slice as "the filter matches nothing".
+	pageIDs := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {

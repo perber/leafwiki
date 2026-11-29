@@ -131,7 +131,9 @@ func (uc *SearchUseCase) Execute(ctx context.Context, in SearchInput) (*SearchOu
 		}
 	}
 
-	if query == "" && len(pageIDs) > 0 {
+	// A non-nil pageIDs is a tag filter, even one no page matches: it takes
+	// the tag-only path, which lowers the offset to the (zero) hit count.
+	if query == "" && pageIDs != nil {
 		return uc.searchByTags(pageIDs, in.Offset, in.Limit)
 	}
 
