@@ -23,6 +23,10 @@ type FrameSourceProvider interface {
 // block legitimate wiki content or admin CSS. The directives below do not fall
 // back to default-src, so they hold without it.
 //
+// frame-ancestors 'none': nothing frames the app, not even the wiki itself.
+// Assets keep X-Frame-Options SAMEORIGIN for the PDF embed; a framed shell
+// would only ever be an embed whose src led back into the app.
+//
 // script-src 'self' is left out while InjectCodeInHeader contains active
 // script: the built index.html has no inline script, so the admin's header
 // code is the only source the restriction would block. frame-src is left out
@@ -32,7 +36,7 @@ func shellCSP(opts RouterOptions) string {
 	if opts.DisableSecurityHeaders {
 		return ""
 	}
-	const policy = "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+	const policy = "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 	var directives []string
 	if !containsActiveScript(opts.InjectCodeInHeader) {
 		directives = append(directives, "script-src 'self'")

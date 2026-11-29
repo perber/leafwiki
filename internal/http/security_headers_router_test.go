@@ -41,7 +41,7 @@ func assertShellCSP(t *testing.T, label string, h http.Header) {
 	if len(got) != 1 {
 		t.Fatalf("%s: Content-Security-Policy = %q, want exactly one policy", label, got)
 	}
-	for _, directive := range []string{"frame-ancestors 'self'", "form-action 'self'", "object-src 'none'", "base-uri 'self'"} {
+	for _, directive := range []string{"frame-ancestors 'none'", "form-action 'self'", "object-src 'none'", "base-uri 'self'"} {
 		if !strings.Contains(got[0], directive) {
 			t.Errorf("%s: Content-Security-Policy = %q, want it to contain %q", label, got[0], directive)
 		}

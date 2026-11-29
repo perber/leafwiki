@@ -89,7 +89,9 @@ stays.
 `FrameSourceProvider` (`internal/http/shell_csp.go`, `RouterOptions.FrameSources`), and the
 shell's Content-Security-Policy gets `frame-src 'self' https://<host> …`; with an empty list it
 is `frame-src 'self'`. A frame the policy check missed is then refused by the browser. Other
-features add frame sources through the same interface, never by editing `shellCSP`. While
+features add frame sources through the same interface, never by editing `shellCSP`. The shell itself is
+`frame-ancestors 'none'`, so a frame whose src leads back into the wiki (directly or through a
+redirect on an allowed host) never runs the app with the reader's session. While
 `InjectCodeInHeader` is set, `frame-src` is left out ([ADR-0024](./0024-security-response-headers.md),
 later changes).
 

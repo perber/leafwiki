@@ -15,7 +15,7 @@ type frameSources []string
 func (f frameSources) FrameSources() []string { return f }
 
 func TestShellCSP_Options_BuildsDocumentPolicy(t *testing.T) {
-	const base = "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+	const base = "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 	const withScript = "script-src 'self'; frame-src 'self'; " + base
 	video := frameSources{"https://www.youtube-nocookie.com", "https://player.vimeo.com"}
 
