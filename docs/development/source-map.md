@@ -232,6 +232,9 @@ resync-derived state.
   the custom stylesheet and `InjectCodeInHeader` last), see
   [ADR-0017](./adr/0017-spa-shell-contributors.md). `shell_csp.go` builds the shell's
   Content-Security-Policy, see [ADR-0024](./adr/0024-security-response-headers.md).
+  `reserved_top_level.go` declares the top-level URL namespace (`ReservedTopLevelSegments`:
+  server segments, the SPA route segments embedded from `reserved_top_level_spa_routes.json`,
+  legacy reservations) that pages directly under the root may not take as their slug.
   `registrar.go` defines
   the `RouteRegistrar` interface and `RouterContext` (engine, auth cookie manager, CSRF cookie
   manager, options; `APIAuthGroup`, `APIReadGroup`, and `CapabilityGroup` for identity-free
@@ -456,9 +459,9 @@ light/dark mode application).
   `useIsFetching` instead — not yet implemented).
 - **`features/router`** — route table and route-level wrappers (`router.tsx`, `lazy-routes.tsx`
   for code-split route bundles, `RouterAuthWrapper.tsx`, `RouterReadOnlyWrapper.tsx` for
-  public-access mode). `reservedTopLevelRoutes.json` lists the top-level route segments; the
-  backend test `internal/http/reserved_slugs_test.go` reads it to check they are reserved as
-  root slugs.
+  public-access mode). `reservedTopLevelRoutes.test.ts` checks that
+  `internal/http/reserved_top_level_spa_routes.json` lists every top-level route segment; the
+  backend embeds that file and reserves each segment as a root slug.
 - **`features/search`** — global search UI (`Search.tsx`, `SearchResultCard.tsx`,
   `HighlightedSearchTitle.tsx`).
 - **`features/settings`** — the unified settings page: `SettingsLayout.tsx`, `SettingsNav.tsx`

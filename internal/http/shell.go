@@ -341,10 +341,19 @@ func (w headWriter) WriteString(s string) (int, error) {
 	return len(s), nil
 }
 
-// shellReservedPrefixes are the path segments the shell never answers. They
-// are matched as whole segments: page slugs may start with them (api-guide,
-// static-ip), and a reload on such a page must still get the shell.
-var shellReservedPrefixes = []string{"/api", "/assets", "/static", "/branding"}
+// shellReservedPrefixes are the path segments the shell never answers: the
+// server segments (reserved_top_level.go). They are matched as whole segments:
+// page slugs may start with them (api-guide, static-ip), and a reload on such
+// a page must still get the shell.
+var shellReservedPrefixes = slashPrefixed(serverTopLevelSegments)
+
+func slashPrefixed(segments []string) []string {
+	prefixes := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		prefixes = append(prefixes, "/"+segment)
+	}
+	return prefixes
+}
 
 func isShellRequest(method, routePath string) bool {
 	if method != http.MethodGet && method != http.MethodHead {

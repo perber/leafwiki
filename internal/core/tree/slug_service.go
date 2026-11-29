@@ -31,7 +31,7 @@ var reservedSlugs = map[string]bool{
 // with such a slug keeps loading and stays editable. edit and user have no
 // route yet; they stay reserved because adding a reservation later would hit
 // existing pages. internal/http/reserved_slugs_test.go checks this list
-// against the backend routes and the SPA's reservedTopLevelRoutes.json.
+// against the declaration in internal/http/reserved_top_level.go.
 var rootReservedSlugs = map[string]bool{
 	"static":          true,
 	"e":               true,

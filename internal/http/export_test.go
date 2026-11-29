@@ -44,3 +44,7 @@ var ConfigureClientAddress = configureClientAddress
 var WarnOnUntrustedForwarding = warnOnUntrustedForwarding
 var ShellCSP = shellCSP
 var ContainsActiveScript = containsActiveScript
+
+var LegacyReservedTopLevel = legacyReservedTopLevel
+var ServerTopLevelSegments = serverTopLevelSegments
+var SPATopLevelSegments = spaTopLevelSegments

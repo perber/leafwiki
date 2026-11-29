@@ -1,6 +1,17 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import reserved from './reservedTopLevelRoutes.json'
 import { createLeafWikiRouter } from './router'
+
+// The contract lives with the backend, which embeds it and reserves each
+// segment at the root (internal/http/reserved_top_level.go, ADR-0027). The app
+// must not import it: the Docker frontend stage copies only ui/leafwiki-ui.
+// Vitest runs with cwd set to the package root (ui/leafwiki-ui).
+const reservedPath = '../../internal/http/reserved_top_level_spa_routes.json'
+const reserved = JSON.parse(
+  readFileSync(resolve(process.cwd(), reservedPath), 'utf8'),
+) as { segments: string[] }
 
 // Every flag combination, so a route that only exists behind a flag still
 // counts. Today all top-level routes are unconditional and the flags only
@@ -56,10 +67,7 @@ function topLevelSegments(): Set<string> {
   return segments
 }
 
-// reservedTopLevelRoutes.json is read by internal/http/reserved_slugs_test.go,
-// which checks that every entry is a reserved slug at the root
-// (rootReservedSlugs in internal/core/tree/slug_service.go).
-describe('reservedTopLevelRoutes.json', () => {
+describe('reserved_top_level_spa_routes.json', () => {
   const routes = topLevelSegments()
 
   it.each([...routes].sort())(
@@ -67,7 +75,7 @@ describe('reservedTopLevelRoutes.json', () => {
     (segment) => {
       expect(
         reserved.segments,
-        `add "${segment}" to src/features/router/reservedTopLevelRoutes.json and to rootReservedSlugs in internal/core/tree/slug_service.go`,
+        `add "${segment}" to ${reservedPath}`,
       ).toContain(segment)
     },
   )
@@ -77,7 +85,7 @@ describe('reservedTopLevelRoutes.json', () => {
     (segment) => {
       expect(
         [...routes],
-        `"${segment}" has no top-level route in router.tsx; remove it from reservedTopLevelRoutes.json`,
+        `"${segment}" has no top-level route in router.tsx; remove it from ${reservedPath}`,
       ).toContain(segment)
     },
   )
