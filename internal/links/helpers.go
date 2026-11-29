@@ -70,7 +70,7 @@ func isAssetLinkDestination(dest string) bool {
 	dest = strings.TrimPrefix(dest, "<")
 	dest = strings.TrimSuffix(dest, ">")
 
-	return strings.HasPrefix(dest, "/assets/") || strings.HasPrefix(dest, "assets/")
+	return strings.HasPrefix(dest, "/"+markdown.AssetLinkPrefix) || strings.HasPrefix(dest, markdown.AssetLinkPrefix)
 }
 
 // ExtractMarkdownLinks returns the destinations of the page links in content,
