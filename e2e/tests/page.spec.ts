@@ -3178,12 +3178,24 @@ Paragraph outside the list.
 
   test('not-found-for-reserved-slug-hides-create-page-cta', async ({ page }) => {
     const notfoundPage = new NotFoundPage(page);
-    const reservedChildPath = '/welcome-to-leafwiki/settings';
+    // index is reserved at every level (a section's content is <dir>/index.md).
+    const reservedChildPath = '/welcome-to-leafwiki/index';
 
     await notfoundPage.goto(reservedChildPath);
 
     await notfoundPage.expectVisible();
     await notfoundPage.expectCreatePageButtonHidden();
+  });
+
+  test('not-found-for-route-name-below-the-root-shows-create-page-cta', async ({ page }) => {
+    const notfoundPage = new NotFoundPage(page);
+    // Route names such as settings are reserved only at the top level.
+    const routeNameChildPath = '/welcome-to-leafwiki/settings';
+
+    await notfoundPage.goto(routeNameChildPath);
+
+    await notfoundPage.expectVisible();
+    await notfoundPage.expectCreatePageButtonVisible();
   });
 
   // test move
