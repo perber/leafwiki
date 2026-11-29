@@ -114,8 +114,52 @@ func parseSearchQuery(q string) searchQuery {
 		}
 		sanitized[i] = quoteWordsAsPrefixTerms(words)
 	}
-	parsed.fts = strings.Join(sanitized, " ")
+	parsed.fts = joinSanitizedFields(sanitized)
 	return parsed
+}
+
+// joinSanitizedFields joins the sanitized fields with a space (FTS5's
+// implicit AND), except at a parenthesized group boundary: FTS5 has no
+// implicit AND next to a group, so `(foo) bar`, `foo (bar)` and a rewritten
+// column filter like `foo col:("bar"*)` are syntax errors. There it writes
+// an explicit AND, unless one side already is a keyword or the left side is
+// an open parenthesis ("( (a))"). Empty fields (literal text without index
+// words) keep their slot but are skipped when looking for the neighbour, so
+// the AND never dangles.
+func joinSanitizedFields(fields []string) string {
+	var b strings.Builder
+	prev := ""
+	for i, f := range fields {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		if f == "" {
+			continue
+		}
+		if needsExplicitAnd(prev, f) {
+			b.WriteString("AND ")
+		}
+		b.WriteString(f)
+		prev = f
+	}
+	return b.String()
+}
+
+// needsExplicitAnd reports whether two consecutive non-empty sanitized
+// fields meet at a group boundary that FTS5 cannot juxtapose (see
+// joinSanitizedFields). left is "" for the first field.
+func needsExplicitAnd(left, right string) bool {
+	if left == "" || isFTS5Keyword(left) || isFTS5Keyword(right) || strings.HasSuffix(left, "(") {
+		return false
+	}
+	return strings.HasSuffix(left, ")") || strings.HasPrefix(right, "(") || isRewrittenColumnFilter(right)
+}
+
+// isRewrittenColumnFilter reports whether f is the output of
+// rewriteColumnFilterField, which always starts with `col:(`.
+func isRewrittenColumnFilter(f string) bool {
+	idx := strings.Index(f, ":(")
+	return idx > 0 && searchColumns[strings.ToLower(f[:idx])]
 }
 
 // isNearFunctionCall reports whether q, trimmed, is shaped like a complete
