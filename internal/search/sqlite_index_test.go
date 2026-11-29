@@ -1398,6 +1398,10 @@ func TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd(t *testing.T) {
 		{name: "unbalanced open paren next to words is literal", query: "(here alpha", want: []string{"p1", "p2"}},
 		{name: "extra closing paren makes the group literal", query: "(here) alpha)", want: []string{"p1", "p2"}},
 		{name: "group then dangling keyword", query: "(syntax OR nothing) AND", want: []string{}},
+		{name: "NEAR call then group", query: "NEAR(here syntax) (alpha OR nothing)", want: []string{"p1"}},
+		{name: "NEAR call then unbalanced paren field", query: "NEAR(here syntax) foo)", want: []string{"p1"}},
+		{name: "NEAR call then NEAR call", query: "NEAR(syntax bravo) NEAR(here alpha)", want: []string{"p1"}},
+		{name: "NEAR call OR NEAR call", query: "NEAR(syntax bravo) OR NEAR(quoted phrase)", want: []string{"p1", "p2", "p3"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1424,8 +1428,9 @@ func TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd(t *testing.T) {
 // group boundary fails here. Up to two fields go through the full Search
 // (rank tiers and substring matches included); three fields only run their
 // MATCH argument, which keeps the test fast. Fields that sanitize to nothing
-// (",", "*", a lone paren) are left out: next to a keyword they leave it
-// dangling ("foo OR ," becomes `"foo"* OR `), a separate known gap.
+// (",", "*", a lone paren) are included: next to a keyword they must not
+// leave it dangling, and between other fields they must not leave a
+// whitespace-only MATCH. A NEAR call first in the query takes the NEAR path.
 func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T) {
 	index := newTestIndex(t)
 	if err := index.IndexPage("notes/a", "notes/a.md", "a1", "Foo Bar", tree.NodeKindPage, "foo bar baz alpha"); err != nil {
@@ -1433,7 +1438,7 @@ func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T
 	}
 
 	kinds := []string{"foo", "foo*", "(foo)", "(foo*)", "((a", "b))", "(foo", "bar)", "OR", "NOT",
-		`"x :("`, `"y)"*`, "title:foo", "content:a,b", "über"}
+		`"x :("`, `"y)"*`, "title:foo", "content:a,b", "über", ",", "*", "(", ")", "NEAR(foo bar)"}
 	var short, long []string
 	for _, a := range kinds {
 		short = append(short, a)
@@ -1451,9 +1456,14 @@ func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T
 	}
 	if err := index.withDBRead(func(db *sql.DB) error {
 		for _, q := range long {
+			fts := buildFuzzyQuery(q)
+			if fts == "" {
+				// Search sends no MATCH at all then (buildSearchWhereClause).
+				continue
+			}
 			var n int
-			if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM pages WHERE pages MATCH ?", buildFuzzyQuery(q)).Scan(&n); err != nil {
-				t.Errorf("MATCH %q (from %q) returned an error: %v", buildFuzzyQuery(q), q, err)
+			if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM pages WHERE pages MATCH ?", fts).Scan(&n); err != nil {
+				t.Errorf("MATCH %q (from %q) returned an error: %v", fts, q, err)
 			}
 		}
 		return nil
@@ -1500,6 +1510,7 @@ func TestSQLiteIndex_Search_BareColonQueriesDoNotCrash(t *testing.T) {
 		"see http://example.com for details",
 		`c:\Users\foo`,
 		"time: 10:30",
+		`NEAR(a b) c:\x\.. )`,
 	}
 
 	for _, q := range queries {
@@ -1546,7 +1557,9 @@ func TestSQLiteIndex_Search_DanglingBooleanKeywordDoesNotCrash(t *testing.T) {
 		t.Fatalf("failed to index alpha page: %v", err)
 	}
 
-	queries := []string{"AND", "OR", "NOT", "NOT foo", "foo AND", "AND foo"}
+	queries := []string{"AND", "OR", "NOT", "NOT foo", "foo AND", "AND foo",
+		// Keywords whose neighbour sanitizes to nothing.
+		"foo OR ,", ", AND foo", "foo NOT *", "(foo) AND )", "( AND foo)", "foo AND , OR bar"}
 
 	for _, q := range queries {
 		if _, err := index.Search(t.Context(), q, nil, 0, 10); err != nil {
@@ -1592,7 +1605,7 @@ func TestSQLiteIndex_Search_PunctuationOnlyQueryReturnsEmptyResultNotError(t *te
 		t.Fatalf("failed to index alpha page: %v", err)
 	}
 
-	queries := []string{",", "'", `"`, "::", "!!!", "😀"}
+	queries := []string{",", "'", `"`, "::", "!!!", "😀", "* ,", "( )"}
 
 	for _, q := range queries {
 		result, err := index.Search(t.Context(), q, nil, 0, 10)
