@@ -483,6 +483,7 @@ func TestSearchRoutes_Search_BoundsLimitAndOffset(t *testing.T) {
 		{"tags: limit 0 means the default", "tags=frontend&limit=0", 20, 0, false},
 		{"tags: offset beyond the hit count is clamped to the count", "tags=frontend&offset=50", 20, 2, true},
 		{"tags: largest 32-bit offset is clamped to the count", "tags=frontend&offset=2147483647", 20, 2, true},
+		{"tags: offset with a tag no page has is clamped to 0", "tags=nope&offset=5", 20, 0, true},
 		{"tags: largest 32-bit limit is capped", "tags=frontend&limit=2147483647", 100, 0, false},
 		{"text and tags: limit above the maximum is capped", "q=components&tags=frontend&limit=100000", 100, 0, false},
 	}
