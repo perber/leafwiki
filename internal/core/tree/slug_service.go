@@ -3,8 +3,10 @@ package tree
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/gosimple/slug"
@@ -14,6 +16,8 @@ import (
 // name of a section's own content (<dir>/index.md), and a relative assets/...
 // link is read as an asset link at any depth. Route names only collide at the
 // top level and belong in rootReservedSlugs.
+// TestSlugService_ReservedSlugs_AreStructuralNames (slug_service_test.go)
+// derives these from indexFilename and markdown.AssetLinkPrefix.
 var reservedSlugs = map[string]bool{
 	"assets": true,
 	"index":  true,
@@ -26,7 +30,8 @@ var reservedSlugs = map[string]bool{
 // the slug at the root (create, rename, move), so an existing top-level page
 // with such a slug keeps loading and stays editable. edit and user have no
 // route yet; they stay reserved because adding a reservation later would hit
-// existing pages.
+// existing pages. internal/http/reserved_slugs_test.go checks this list
+// against the backend routes and the SPA's reservedTopLevelRoutes.json.
 var rootReservedSlugs = map[string]bool{
 	"static":          true,
 	"e":               true,
@@ -47,6 +52,18 @@ var rootReservedSlugs = map[string]bool{
 // isRootReservedSlug reports whether slug may not be used directly under the root.
 func isRootReservedSlug(slug string) bool {
 	return rootReservedSlugs[strings.ToLower(slug)]
+}
+
+// IsReservedAtRoot reports whether a new page directly under the root may not
+// get slug: a name reserved at every level or one reserved only at the root.
+func IsReservedAtRoot(slug string) bool {
+	return reservedSlugs[strings.ToLower(slug)] || isRootReservedSlug(slug)
+}
+
+// RootReservedSlugs returns the names reserved only directly under the root,
+// sorted, in a new slice.
+func RootReservedSlugs() []string {
+	return slices.Sorted(maps.Keys(rootReservedSlugs))
 }
 
 // ValidateSlugChange returns ErrSlugReserved when page gets slug directly under
