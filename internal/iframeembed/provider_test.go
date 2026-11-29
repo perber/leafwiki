@@ -44,3 +44,22 @@ func TestFixed_ConfigFields_ExposeHostsAsJSONArray(t *testing.T) {
 		})
 	}
 }
+
+// The shell's frame-src lists every allowed host over https only.
+func TestFixed_FrameSources_AreHTTPSOrigins(t *testing.T) {
+	tests := []struct {
+		name  string
+		hosts []string
+		want  []string
+	}{
+		{name: "no hosts", hosts: nil, want: []string{}},
+		{name: "two hosts", hosts: []string{"player.vimeo.com", "www.youtube-nocookie.com"}, want: []string{"https://player.vimeo.com", "https://www.youtube-nocookie.com"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Fixed(tc.hosts).FrameSources(); !slices.Equal(got, tc.want) {
+				t.Fatalf("FrameSources() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

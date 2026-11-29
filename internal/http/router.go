@@ -153,7 +153,10 @@ type RouterOptions struct {
 	// ConfigFields contribute fields to GET /api/config, read per request
 	// (see ConfigFieldsProvider). nil is treated as the default page display
 	// settings only, so an embedder that wires nothing still sends them.
-	ConfigFields            []ConfigFieldsProvider
+	ConfigFields []ConfigFieldsProvider
+	// FrameSources add sources to the shell's frame-src next to 'self', read
+	// once when the router is built (see FrameSourceProvider).
+	FrameSources            []FrameSourceProvider
 	EditorLimit             int                      // Max admin+editor users allowed; 0 = unlimited
 	InjectCodeInHeader      string                   // Raw HTML/JS code to inject into the <head> tag
 	CustomStylesheet        string                   // Path to a custom CSS file (resolved by wiki before passing)

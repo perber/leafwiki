@@ -383,6 +383,7 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 	router := httpinternal.NewRouter(w.Registrars(), w.FrontendConfig(), httpinternal.RouterOptions{
 		PublicAccess:            publicAccessService,
 		ConfigFields:            []httpinternal.ConfigFieldsProvider{pageDisplayService, iframeEmbeds},
+		FrameSources:            []httpinternal.FrameSourceProvider{iframeEmbeds},
 		EditorLimit:             cfg.auth.editorLimit,
 		InjectCodeInHeader:      cfg.frontend.injectCodeInHeader,
 		CustomStylesheet:        cfg.frontend.customStylesheet,

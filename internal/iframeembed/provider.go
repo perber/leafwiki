@@ -23,6 +23,9 @@ type Provider interface {
 	AllowedHosts() []string
 	// ConfigFields returns the GET /api/config fields of the allowlist.
 	ConfigFields() map[string]any
+	// FrameSources returns the allowed hosts as https origins for the
+	// shell's Content-Security-Policy frame-src.
+	FrameSources() []string
 }
 
 // Fixed returns a Provider pinned to hosts, which must already be normalized
@@ -44,4 +47,12 @@ func (f fixedProvider) AllowedHosts() []string {
 
 func (f fixedProvider) ConfigFields() map[string]any {
 	return map[string]any{configFieldName: f.AllowedHosts()}
+}
+
+func (f fixedProvider) FrameSources() []string {
+	sources := make([]string, 0, len(f.hosts))
+	for _, host := range f.hosts {
+		sources = append(sources, "https://"+host)
+	}
+	return sources
 }

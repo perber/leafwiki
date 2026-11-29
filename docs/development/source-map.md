@@ -190,7 +190,7 @@ resync-derived state.
   `hosts.go` (`ParseHosts`: comma-separated plain DNS host names, lowercased, no scheme, port,
   path, wildcard, IP or non-ASCII, at most `MaxHosts`; `iframe_embed_invalid_host`),
   `provider.go` (`Provider`, `Fixed`; a `ConfigFieldsProvider` that sends `iframeAllowedHosts`
-  to `GET /api/config`). Only `Fixed` exists: the list is read once at startup.
+  to `GET /api/config` and a `FrameSourceProvider` for the shell's `frame-src`). Only `Fixed` exists: the list is read once at startup.
   [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md).
 - **`internal/favorites`** — per-user private favorited-pages list. `favorites_store.go`
   (`favorites.db`, own file). Explicitly documented in its own package doc comment as *not*
@@ -240,7 +240,10 @@ resync-derived state.
   from the `ShellContributor`s on `FrontendConfig` (title, head, `#root` markup, `Vary` fields; built-ins for
   the custom stylesheet and `InjectCodeInHeader` last), see
   [ADR-0017](./adr/0017-spa-shell-contributors.md). `shell_csp.go` builds the shell's
-  Content-Security-Policy, see [ADR-0024](./adr/0024-security-response-headers.md).
+  Content-Security-Policy, see [ADR-0024](./adr/0024-security-response-headers.md); its
+  `frame-src` lists `'self'` and the sources of the `FrameSourceProvider`s in
+  `RouterOptions.FrameSources` (the iframe host allowlist,
+  [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md)).
   `reserved_top_level.go` declares the top-level URL namespace (`ReservedTopLevelSegments`:
   server segments, the SPA route segments embedded from `reserved_top_level_spa_routes.json`,
   legacy reservations) that pages directly under the root may not take as their slug.

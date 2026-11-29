@@ -85,6 +85,14 @@ it links to the URL in a new tab (`noopener noreferrer`) only for http(s) URLs w
 credentials, otherwise it is text only. In print the frame is hidden and the link below it
 stays.
 
+**Shell policy.** The browser enforces the list a second time: `iframeembed.Provider` is a
+`FrameSourceProvider` (`internal/http/shell_csp.go`, `RouterOptions.FrameSources`), and the
+shell's Content-Security-Policy gets `frame-src 'self' https://<host> …`; with an empty list it
+is `frame-src 'self'`. A frame the policy check missed is then refused by the browser. Other
+features add frame sources through the same interface, never by editing `shellCSP`. While
+`InjectCodeInHeader` is set, `frame-src` is left out ([ADR-0024](./0024-security-response-headers.md),
+later changes).
+
 **Server renders.** Crawler HTML keeps dropping iframes (bluemonday policy unchanged) and
 excerpts strip them as HTML; both are pinned by tests. No credentialless iframes (Chromium only,
 and players rely on their cookies).
