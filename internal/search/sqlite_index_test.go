@@ -1548,7 +1548,10 @@ func TestSQLiteIndex_Search_RealColumnFilterStillWorks(t *testing.T) {
 // side effect of #1577: a bare AND/OR/NOT with no operand on one side (a
 // user literally searching for that word, or an as-you-type request
 // captured mid-typing) was trusted as a boolean operator regardless of
-// context and crashed with an FTS5 syntax error.
+// context and crashed with an FTS5 syntax error. A doubled "AND AND" (a
+// plausible typo) was trusted twice over the same way, because the
+// neighbour check only looked at slice position, not whether the neighbour
+// was itself a keyword.
 func TestSQLiteIndex_Search_DanglingBooleanKeywordDoesNotCrash(t *testing.T) {
 	index := newTestIndex(t)
 
@@ -1557,7 +1560,7 @@ func TestSQLiteIndex_Search_DanglingBooleanKeywordDoesNotCrash(t *testing.T) {
 		t.Fatalf("failed to index alpha page: %v", err)
 	}
 
-	queries := []string{"AND", "OR", "NOT", "NOT foo", "foo AND", "AND foo",
+	queries := []string{"AND", "OR", "NOT", "NOT foo", "foo AND", "AND foo", "foo AND AND bar",
 		// Keywords whose neighbour sanitizes to nothing.
 		"foo OR ,", ", AND foo", "foo NOT *", "(foo) AND )", "( AND foo)", "foo AND , OR bar"}
 
@@ -1665,25 +1668,6 @@ func TestSQLiteIndex_Search_BareOperatorCharacterDoesNotCrash(t *testing.T) {
 		if _, err := index.Search(t.Context(), q, nil, 0, 10); err != nil {
 			t.Errorf("Search(%q) returned an error instead of a result: %v", q, err)
 		}
-	}
-}
-
-// TestSQLiteIndex_Search_DoubledBooleanKeywordDoesNotCrash is the
-// regression test for a bug found (and fixed) as a side effect of #1577:
-// hasRealOperandNeighbors only checked slice position, not whether a
-// keyword's neighbor was itself another keyword, so a doubled "AND AND"
-// (a plausible typo or fast-typing artifact) was trusted twice over and
-// reached SQLite as two adjacent, unconnected operators.
-func TestSQLiteIndex_Search_DoubledBooleanKeywordDoesNotCrash(t *testing.T) {
-	index := newTestIndex(t)
-
-	err := index.IndexPage("notes/alpha", "notes/alpha.md", "alpha1", "Alpha", tree.NodeKindPage, "foo bar content")
-	if err != nil {
-		t.Fatalf("failed to index alpha page: %v", err)
-	}
-
-	if _, err := index.Search(t.Context(), "foo AND AND bar", nil, 0, 10); err != nil {
-		t.Errorf("Search(%q) returned an error instead of a result: %v", "foo AND AND bar", err)
 	}
 }
 
