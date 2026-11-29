@@ -224,10 +224,6 @@ func (r *Routes) handleRename(c *gin.Context) {
 func (r *Routes) handleDelete(c *gin.Context) {
 	pageID := c.Param("id")
 	filename := c.Param("name")
-	if filename == "" {
-		respondWithAssetStatusError(c, http.StatusBadRequest, ErrCodeAssetMissingName, "Missing filename", "missing filename")
-		return
-	}
 	user := authmw.MustGetUser(c)
 	if user == nil {
 		return
