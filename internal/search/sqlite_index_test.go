@@ -1385,6 +1385,19 @@ func TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd(t *testing.T) {
 		{name: "nested group after a word", query: "(here (syntax OR nothing))", want: []string{"p1"}},
 		{name: "group and literal around a punctuation-only field", query: "(syntax OR nothing) , here", want: []string{"p1"}},
 		{name: "explicit keyword next to a group stays as typed", query: "(syntax OR nothing) AND here", want: []string{"p1"}},
+		{name: "literal NOT group", query: "here NOT (zulu OR quoted)", want: []string{"p1"}},
+		{name: "group NOT literal", query: "(alpha OR zulu) NOT foo", want: []string{"p2"}},
+		{name: "group OR group", query: "(quoted OR nothing) OR (zulu)", want: []string{"p2", "p3"}},
+		{name: "deeply nested group then literal", query: "((alpha OR zulu) bravo) here", want: []string{"p1"}},
+		{name: "prefix group then prefix operator", query: "(synt*) zul*", want: []string{"p3"}},
+		{name: "multi-word column filter then group", query: "content:here,alpha (syntax OR nothing)", want: []string{"p1"}},
+		{name: "column filter then column filter", query: "content:here title:first", want: []string{"p1"}},
+		{name: "literal then upper-case column filter", query: "here CONTENT:syntax", want: []string{"p1"}},
+		{name: "quoted phrase with a colon-paren then group", query: `"alpha :( bravo" (foo OR nothing)`, want: []string{"p1"}},
+		{name: "quoted phrase ending in a paren then group", query: `"bravo zulu)" (syntax)`, want: []string{"p3"}},
+		{name: "unbalanced open paren next to words is literal", query: "(here alpha", want: []string{"p1", "p2"}},
+		{name: "extra closing paren makes the group literal", query: "(here) alpha)", want: []string{"p1", "p2"}},
+		{name: "group then dangling keyword", query: "(syntax OR nothing) AND", want: []string{}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1401,6 +1414,51 @@ func TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd(t *testing.T) {
 				t.Errorf("Search(%q) = %v, want %v", tc.query, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5 checks
+// every sequence of up to three field kinds (literal, prefix operator,
+// group, open and close halves of a group, column filter, quoted phrase,
+// keyword, unbalanced parens), so a join rule that misses one pairing at a
+// group boundary fails here. Up to two fields go through the full Search
+// (rank tiers and substring matches included); three fields only run their
+// MATCH argument, which keeps the test fast. Fields that sanitize to nothing
+// (",", "*", a lone paren) are left out: next to a keyword they leave it
+// dangling ("foo OR ," becomes `"foo"* OR `), a separate known gap.
+func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T) {
+	index := newTestIndex(t)
+	if err := index.IndexPage("notes/a", "notes/a.md", "a1", "Foo Bar", tree.NodeKindPage, "foo bar baz alpha"); err != nil {
+		t.Fatalf("failed to index page: %v", err)
+	}
+
+	kinds := []string{"foo", "foo*", "(foo)", "(foo*)", "((a", "b))", "(foo", "bar)", "OR", "NOT",
+		`"x :("`, `"y)"*`, "title:foo", "content:a,b", "über"}
+	var short, long []string
+	for _, a := range kinds {
+		short = append(short, a)
+		for _, b := range kinds {
+			short = append(short, a+" "+b)
+			for _, c := range kinds {
+				long = append(long, a+" "+b+" "+c)
+			}
+		}
+	}
+	for _, q := range short {
+		if _, err := index.Search(t.Context(), q, nil, 0, 10); err != nil {
+			t.Errorf("Search(%q) with MATCH %q returned an error: %v", q, buildFuzzyQuery(q), err)
+		}
+	}
+	if err := index.withDBRead(func(db *sql.DB) error {
+		for _, q := range long {
+			var n int
+			if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM pages WHERE pages MATCH ?", buildFuzzyQuery(q)).Scan(&n); err != nil {
+				t.Errorf("MATCH %q (from %q) returned an error: %v", buildFuzzyQuery(q), q, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("withDBRead: %v", err)
 	}
 }
 
