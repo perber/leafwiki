@@ -17,20 +17,36 @@ function renderPreview(content: string) {
   )
 }
 
+function renderRouted(content: string) {
+  return render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <MarkdownPreview content={content} />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+}
+
+// Light design mode, with the matchMedia stub MarkdownPreview reads for the
+// system color scheme (jsdom has no matchMedia).
+function stubLightDesignMode() {
+  localStorage.setItem('design-mode', 'light')
+  useDesignModeStore.setState({ mode: 'light' })
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: query === '(prefers-color-scheme: light)',
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }))
+}
+
 describe('MarkdownPreview syntax highlighting', () => {
   beforeEach(() => {
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   it('highlights bash, shell session, and powershell code fences', () => {
@@ -371,18 +387,7 @@ describe('MarkdownPreview wikilinks with a slash in the title', () => {
 
   beforeEach(() => {
     useTreeStore.setState({ byId: {}, byPath: {} })
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   // Regression for the ADR index bug: [[ADR-0011: SMTP as a CLI/ENV-Only
@@ -400,12 +405,8 @@ describe('MarkdownPreview wikilinks with a slash in the title', () => {
       byPath: { 'ai-gen-infos/adr/adr-0011-smtp': adr },
     })
 
-    const { container } = render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <MarkdownPreview content="[[ADR-0011: SMTP as a CLI/ENV-Only Optional Feature]]" />
-        </TooltipProvider>
-      </MemoryRouter>,
+    const { container } = renderRouted(
+      '[[ADR-0011: SMTP as a CLI/ENV-Only Optional Feature]]',
     )
 
     const link = container.querySelector(
@@ -460,29 +461,8 @@ describe('MarkdownPreview title index refresh', () => {
 describe('MarkdownPreview sanitizes raw HTML', () => {
   beforeEach(() => {
     useTreeStore.setState({ byId: {}, byPath: {} })
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
-
-  function renderRouted(content: string) {
-    return render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <MarkdownPreview content={content} />
-        </TooltipProvider>
-      </MemoryRouter>,
-    )
-  }
 
   function eventHandlerAttributes(root: Element) {
     return Array.from(root.querySelectorAll('*')).flatMap((el) =>
@@ -982,18 +962,7 @@ const a = 1
 
 describe('MarkdownPreview math', () => {
   beforeEach(() => {
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   it.each([
@@ -1067,18 +1036,7 @@ describe('MarkdownPreview plain link tree refresh', () => {
 
   beforeEach(() => {
     useTreeStore.setState({ byId: {}, byPath: {} })
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   function renderTargetLink() {
@@ -1155,31 +1113,12 @@ describe('MarkdownPreview raw iframes', () => {
     useConfigStore.setState({
       iframeAllowedHosts: ['www.youtube-nocookie.com'],
     })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   afterEach(() => {
     useConfigStore.setState({ iframeAllowedHosts: [] })
   })
-
-  function renderRouted(content: string) {
-    return render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <MarkdownPreview content={content} />
-        </TooltipProvider>
-      </MemoryRouter>,
-    )
-  }
 
   it('frames an allowed host', () => {
     const { container } = renderRouted(

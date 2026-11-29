@@ -420,30 +420,28 @@ func TestRootCommand_ResolutionPrecedence(t *testing.T) {
 }
 
 func TestRootCommand_DisableSecurityHeaders_ResolvesFlagAndEnv(t *testing.T) {
-	t.Run("headers are on by default", func(t *testing.T) {
-		runRootCommand(t, nil, func(cfg *serverConfig) {
-			if cfg.server.disableSecurityHeaders {
-				t.Fatal("disable-security-headers = true by default, want false")
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want bool
+	}{
+		{name: "headers are on by default", want: false},
+		{name: "flag", args: []string{"--disable-security-headers"}, want: true},
+		{name: "environment variable", env: "true", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("LEAFWIKI_DISABLE_SECURITY_HEADERS", tc.env)
 			}
+			runRootCommand(t, tc.args, func(cfg *serverConfig) {
+				if got := cfg.server.disableSecurityHeaders; got != tc.want {
+					t.Fatalf("disable-security-headers = %v, want %v", got, tc.want)
+				}
+			})
 		})
-	})
-
-	t.Run("flag", func(t *testing.T) {
-		runRootCommand(t, []string{"--disable-security-headers"}, func(cfg *serverConfig) {
-			if !cfg.server.disableSecurityHeaders {
-				t.Fatal("disable-security-headers = false, want true")
-			}
-		})
-	})
-
-	t.Run("environment variable", func(t *testing.T) {
-		t.Setenv("LEAFWIKI_DISABLE_SECURITY_HEADERS", "true")
-		runRootCommand(t, nil, func(cfg *serverConfig) {
-			if !cfg.server.disableSecurityHeaders {
-				t.Fatal("disable-security-headers = false, want true")
-			}
-		})
-	})
+	}
 }
 
 // The iframe host allowlist is empty unless set, and the flag and the
