@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	httpinternal "github.com/perber/wiki/internal/http"
+	"github.com/perber/wiki/internal/iframeembed"
 	"github.com/perber/wiki/internal/pagedisplay"
 	"github.com/perber/wiki/internal/publicaccess"
 )
@@ -29,6 +30,7 @@ func TestConfigFields_NamesAreUniqueAcrossBuiltInsAndProviders(t *testing.T) {
 	}{
 		{name: "built-in", fields: base},
 		{name: "pagedisplay", fields: pagedisplay.Fixed(pagedisplay.Defaults()).ConfigFields()},
+		{name: "iframeembed", fields: iframeembed.Fixed(nil).ConfigFields()},
 	}
 	owner := map[string]string{}
 	for _, src := range sources {

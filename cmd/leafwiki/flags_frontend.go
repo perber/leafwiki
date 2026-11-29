@@ -11,6 +11,7 @@ type frontendOptions struct {
 	defaultLanguage         string
 	injectCodeInHeader      string
 	customStylesheet        string
+	iframeAllowedHosts      string
 	hideLinkMetadataSection bool
 	maxAssetUploadSize      string
 	enableRevision          bool
@@ -48,6 +49,15 @@ func (o *frontendOptions) Flags() []cli.Flag {
 			Category:    catFrontend,
 			Usage:       "a .css file inside the data dir, served as /custom.css (under --base-path when set)",
 			Sources:     envVars("LEAFWIKI_CUSTOM_STYLESHEET"),
+			Config:      trimmed,
+		},
+		&cli.StringFlag{
+			Name:        "iframe-allowed-hosts",
+			Destination: &o.iframeAllowedHosts,
+			Category:    catFrontend,
+			Usage:       "comma-separated host names (e.g. www.youtube-nocookie.com) whose pages a raw <iframe> in page content may show over https; exact match, no wildcards; empty = no iframes",
+			Sources:     envVars("LEAFWIKI_IFRAME_ALLOWED_HOSTS"),
+			Validator:   validateIframeAllowedHosts,
 			Config:      trimmed,
 		},
 		&cli.BoolFlag{

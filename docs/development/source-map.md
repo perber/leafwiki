@@ -12,7 +12,7 @@ where," those answer "how does layer X work" and "how does flow Y run." Part of 
 `internal/core/*` (filesystem/DB primitives — tree, auth, markdown, revision) into the top-level
 derived-index packages (`internal/links`, `internal/tags`, `internal/properties`, `internal/search`,
 `internal/favorites`, `internal/usersettings`, `internal/avatar`, `internal/publicaccess`,
-`internal/pagedisplay`, `internal/snapshot`, `internal/restore`, `internal/backup`,
+`internal/pagedisplay`, `internal/iframeembed`, `internal/snapshot`, `internal/restore`, `internal/backup`,
 `internal/branding`, `internal/importer`), then into the `internal/wiki/<domain>` slices (`pages`,
 `pagesave`, `auth`, `resync`, `revisions`, `search`, `links`, `tags`, `properties`, `apikeys`, `shares`,
 `assets`, `avatar`, `backup`, `branding`, `health`, `importer`, `instancesettings`, `restore`,
@@ -185,6 +185,12 @@ resync-derived state.
   `Provider` is a `ConfigFieldsProvider` of the router, so `GET /api/config` merges
   `Settings.ConfigFields()` in flat and a new display setting needs no change in the HTTP layer. Writes go through `Service.Update(Patch)` (pointer fields, all
   validated before one write); `IsInvalidInput` tells the HTTP layer which codes are 400s.
+- **`internal/iframeembed`** — the host allowlist for raw `<iframe>` embeds in page content,
+  pinned by `--iframe-allowed-hosts` / `LEAFWIKI_IFRAME_ALLOWED_HOSTS` (empty by default).
+  `hosts.go` (`ParseHosts`: comma-separated plain DNS host names, lowercased, no scheme, port,
+  path, wildcard, IP or non-ASCII, at most `MaxHosts`; `iframe_embed_invalid_host`),
+  `provider.go` (`Provider`, `Fixed`; a `ConfigFieldsProvider` that sends `iframeAllowedHosts`
+  to `GET /api/config`). Only `Fixed` exists: the list is read once at startup.
 - **`internal/favorites`** — per-user private favorited-pages list. `favorites_store.go`
   (`favorites.db`, own file). Explicitly documented in its own package doc comment as *not*
   filesystem-derived and therefore never touched by resync.
