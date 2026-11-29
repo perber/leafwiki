@@ -191,6 +191,7 @@ resync-derived state.
   path, wildcard, IP or non-ASCII, at most `MaxHosts`; `iframe_embed_invalid_host`),
   `provider.go` (`Provider`, `Fixed`; a `ConfigFieldsProvider` that sends `iframeAllowedHosts`
   to `GET /api/config`). Only `Fixed` exists: the list is read once at startup.
+  [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md).
 - **`internal/favorites`** — per-user private favorited-pages list. `favorites_store.go`
   (`favorites.db`, own file). Explicitly documented in its own package doc comment as *not*
   filesystem-derived and therefore never touched by resync.
@@ -441,7 +442,10 @@ light/dark mode application).
   `previewSanitizeSchema.ts`, error boundary in `MarkdownPreviewErrorBoundary.tsx`, pure
   renderer helpers in `previewHelpers.ts`), custom renderers
   (`MarkdownCodeBlock.tsx`, `MarkdownImage.tsx`, `MarkdownLink.tsx`, `MermaidBlock.tsx`,
-  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), rehype/remark plugins
+  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownIframe.tsx`, `MarkdownInlineCode.tsx`;
+  `MarkdownIframe` frames a raw `<iframe>` only when `iframePolicy.ts` accepts its src against
+  `iframeAllowedHosts` from the config store, with sandbox and permissions it sets itself, and
+  shows a card otherwise, [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md)), rehype/remark plugins
   (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
   `remarkImageSize.ts`), markdown normalizers (`normalizeMarkdownBlocks.ts`,
   `normalizeMarkdownListIndentation.ts`), syntax highlighting (`syntaxHighlightLanguages.ts`,
@@ -527,7 +531,8 @@ Per [ADR-0006: Zustand Feature-Local Stores](./adr/0006-zustand-feature-local-st
   `authDisabled`, `enableRevision`, `enableLinkRefactor`, `gitBackupEnabled`, `snapshotEnabled`,
   `maxAssetUploadSizeBytes`, ...), fetched once from `GET /api/config`. The page display
   settings are grouped in `pageDisplay` (`lib/pageDisplay.ts`: type, defaults,
-  `parsePageDisplay`) and changed through `updatePageDisplay(patch)`.
+  `parsePageDisplay`) and changed through `updatePageDisplay(patch)`. `iframeAllowedHosts` is
+  `[]` unless the server sends an array of strings.
 - **`sidebarPanels.ts`** — which sidebar accordion sections (Pinned/Favorites/Pages) are expanded,
   persisted.
 - **`sidebar.ts`** — sidebar visibility, active mode (tree vs. search), and width, persisted.

@@ -37,6 +37,7 @@ func TestFromContent_StripsMarkup(t *testing.T) {
 		{name: "image syntax keeps alt text", body: "![alt text](image.png) Some text.", contains: []string{"alt text"}, notContains: []string{"![", "image.png"}},
 		{name: "link syntax keeps link text", body: "[Click here](https://example.com) for more.", contains: []string{"Click here"}, notContains: []string{"https://example.com", "]("}},
 		{name: "HTML tags", body: "<strong>Bold</strong> text.", notContains: []string{"<strong>", "</strong>"}},
+		{name: "raw iframe", body: "Watch this. <iframe src=\"https://www.youtube-nocookie.com/embed/x\" title=\"Intro\"></iframe> Done.", contains: []string{"Watch this.", "Done."}, notContains: []string{"<iframe", "iframe>", "youtube", "src="}},
 		{name: "emphasis markers", body: "LeafWiki **fett** und _kursiv_.", contains: []string{"LeafWiki fett und kursiv."}, notContains: []string{"**", "_"}},
 		{name: "whitespace is collapsed", body: "Line one.\n\nLine two.\n\nLine three.", notContains: []string{"\n", "  "}},
 		{name: "short content is not truncated", body: "Short body.", notContains: []string{"..."}},

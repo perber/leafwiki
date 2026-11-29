@@ -147,6 +147,12 @@
   "pdfEmbed": {
     "defaultTitle": "PDF"
   },
+  "iframeEmbed": {
+    "defaultTitle": "嵌入内容",
+    "blockedHost": "{{host}} 不在此 wiki 允许嵌入的网站列表中",
+    "blockedInvalid": "无法显示此嵌入内容",
+    "openInNewTab": "在新标签页中打开"
+  },
   "pageSwitcher": {
     "trigger": "跳转到页面",
     "triggerWithHotkey": "跳转到页面（{{hotkey}}）",

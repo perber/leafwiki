@@ -91,6 +91,7 @@ start_docker() {
     --revision-coalesce-window=0 \
     --jwt-secret=e2e-tests-secret \
     --totp-encryption-key=e2e-tests-totp-encryption-key-32 \
+    --iframe-allowed-hosts=embed.e2e.test,localhost \
     --admin-password=admine2epassword
 
   echo "✅ Container started on $app_url"
@@ -140,6 +141,7 @@ start_local() {
         --revision-coalesce-window=0 \
         --jwt-secret=e2e-tests-secret \
         --totp-encryption-key=e2e-tests-totp-encryption-key-32 \
+        --iframe-allowed-hosts=embed.e2e.test,localhost \
         --admin-password=admine2epassword
     ) >"$local_run_dir/server-$i.log" 2>&1 &
     echo $! >>"$local_run_dir/pids"

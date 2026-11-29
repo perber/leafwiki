@@ -17,7 +17,16 @@ export const previewSanitizeSchema: Schema = frozenCopy({
     ],
     src: [...(defaultSchema.protocols?.src ?? []), 'http', 'https'],
   },
-  tagNames: [...(defaultSchema.tagNames || []), 'audio', 'video', 'mark'],
+  // iframe: only src, title, width and height pass; MarkdownIframe decides
+  // whether the src may be framed and sets every other attribute itself
+  // (ADR-0028).
+  tagNames: [
+    ...(defaultSchema.tagNames || []),
+    'audio',
+    'video',
+    'mark',
+    'iframe',
+  ],
   attributes: {
     ...defaultSchema.attributes,
     // class is free on every element so pages can be styled with custom.css
@@ -29,7 +38,8 @@ export const previewSanitizeSchema: Schema = frozenCopy({
     // `document` under its name, and under its id once it has a name, so
     // `<img name="cookie">` or `<img id="cookie" name="x">` would replace
     // document.cookie. img is the only allowed tag with that behaviour (form,
-    // iframe, embed and object are not allowed), so `name` leaves '*' and
+    // embed and object are not allowed; an iframe's name would name a
+    // window, and MarkdownIframe never sets one), so `name` leaves '*' and
     // comes back on a, details and input. Ids stay unprefixed (clobberPrefix
     // '') so heading and footnote anchors keep their `#intro` form (#869).
     '*': [
@@ -54,6 +64,7 @@ export const previewSanitizeSchema: Schema = frozenCopy({
     ],
     details: [...(defaultSchema.attributes?.details || []), 'name'],
     audio: [...(defaultSchema.attributes?.audio || []), 'controls', 'src'],
+    iframe: ['src', 'title', 'width', 'height'],
     video: [
       ...(defaultSchema.attributes?.video || []),
       'controls',

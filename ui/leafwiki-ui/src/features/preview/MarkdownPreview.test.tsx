@@ -4,6 +4,7 @@ import type { PageNode } from '@/lib/api/pages'
 import * as assetSrcModule from '@/lib/assetSrc'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
+import { useConfigStore } from '@/stores/config'
 import { useTreeStore } from '@/stores/tree'
 import { collectHighlights } from './collectHighlights'
 import MarkdownPreview from './MarkdownPreview'
@@ -1144,4 +1145,120 @@ describe('MarkdownPreview plain link tree refresh', () => {
       expect(link?.textContent).toBe('Target')
     },
   )
+})
+
+describe('MarkdownPreview raw iframes', () => {
+  const allowedSrc = 'https://www.youtube-nocookie.com/embed/abc'
+
+  beforeEach(() => {
+    useTreeStore.setState({ byId: {}, byPath: {} })
+    useConfigStore.setState({
+      iframeAllowedHosts: ['www.youtube-nocookie.com'],
+    })
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  })
+
+  afterEach(() => {
+    useConfigStore.setState({ iframeAllowedHosts: [] })
+  })
+
+  function renderRouted(content: string) {
+    return render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <MarkdownPreview content={content} />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  it('frames an allowed host', () => {
+    const { container } = renderRouted(
+      `<iframe src="${allowedSrc}" title="Intro" width="560" height="315"></iframe>`,
+    )
+
+    const frame = container.querySelector('iframe')
+    expect(frame?.getAttribute('src')).toBe(allowedSrc)
+    expect(frame?.getAttribute('title')).toBe('Intro')
+    expect(frame?.style.height).toBe('315px')
+  })
+
+  it('ignores every attribute the author sets beyond src, title, width and height', () => {
+    const { container } = renderRouted(
+      `<iframe src="${allowedSrc}" sandbox="allow-top-navigation allow-forms" allow="camera; microphone" srcdoc="<script>window.__xss = 1</script>" name="cookie" onload="window.__xss = 1" style="position:fixed;inset:0" class="fixed inset-0 z-50" allowfullscreen="false" referrerpolicy="unsafe-url" loading="eager" credentialless csp="script-src *" id="root"></iframe>`,
+    )
+
+    const frame = container.querySelector('iframe')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('sandbox')).toBe(
+      'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation',
+    )
+    expect(frame?.getAttribute('allow')).toBe(
+      'fullscreen; picture-in-picture; encrypted-media',
+    )
+    expect(frame?.getAttribute('referrerpolicy')).toBe('strict-origin')
+    expect(frame?.getAttribute('loading')).toBe('lazy')
+    for (const attribute of [
+      'srcdoc',
+      'name',
+      'onload',
+      'style',
+      'credentialless',
+      'csp',
+      'id',
+    ]) {
+      expect(frame?.hasAttribute(attribute), attribute).toBe(false)
+    }
+    expect(frame?.className).toBe(
+      'markdown-iframe-embed__frame markdown-iframe-embed__frame--ratio',
+    )
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
+  it('drops script nested inside an iframe', () => {
+    const { container } = renderRouted(
+      `<iframe src="${allowedSrc}"><script>window.__xss = 1</script></iframe>`,
+    )
+
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
+  it.each([
+    { name: 'a host not on the list', src: 'https://evil.example/x' },
+    { name: 'the wiki itself', src: `${window.location.origin}/some-page` },
+    { name: 'a javascript: URL', src: 'javascript:alert(1)' },
+    { name: 'a relative path', src: '/api/pages' },
+  ])('shows a card instead of framing $name', ({ src }) => {
+    const { container } = renderRouted(`<iframe src="${src}"></iframe>`)
+
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('.markdown-iframe-embed')).not.toBeNull()
+  })
+
+  it('shows a card for an allowed host while the allowlist is empty', () => {
+    useConfigStore.setState({ iframeAllowedHosts: [] })
+    const { container } = renderRouted(`<iframe src="${allowedSrc}"></iframe>`)
+
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector(`a[href="${allowedSrc}"]`)).not.toBeNull()
+  })
+
+  it.each([
+    { name: 'object', content: `<object data="${allowedSrc}"></object>` },
+    { name: 'embed', content: `<embed src="${allowedSrc}">` },
+  ])('still drops $name', ({ name, content }) => {
+    const { container } = renderRouted(content)
+
+    expect(container.querySelector(name)).toBeNull()
+  })
 })
