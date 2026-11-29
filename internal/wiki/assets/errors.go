@@ -11,7 +11,6 @@ import (
 const (
 	ErrCodeAssetFileTooLarge     = "asset_file_too_large"
 	ErrCodeAssetMissingFile      = "asset_missing_file"
-	ErrCodeAssetMissingName      = "asset_missing_name"
 	ErrCodeAssetPageNotFound     = "asset_page_not_found"
 	ErrCodeAssetNotFound         = "asset_not_found"
 	ErrCodeAssetAlreadyExists    = "asset_already_exists"
@@ -53,7 +52,7 @@ func assetErrorStatus(code string) int {
 		return http.StatusNotFound
 	case ErrCodeAssetAlreadyExists:
 		return http.StatusConflict
-	case ErrCodeAssetMissingFile, ErrCodeAssetMissingName, ErrCodeAssetInvalidPayload, ErrCodeAssetInvalidExtension, ErrCodeAssetInvalidName:
+	case ErrCodeAssetMissingFile, ErrCodeAssetInvalidPayload, ErrCodeAssetInvalidExtension, ErrCodeAssetInvalidName:
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
