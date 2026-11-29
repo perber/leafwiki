@@ -109,7 +109,7 @@ func (r *Routes) handleUpload(maxUploadSize int64) gin.HandlerFunc {
 			respondWithAssetError(c, err)
 			return
 		}
-		c.JSON(http.StatusCreated, gin.H{"file": out.URL})
+		c.JSON(http.StatusCreated, UploadAssetResponse{File: out.URL})
 	}
 }
 
@@ -120,15 +120,12 @@ func (r *Routes) handleList(c *gin.Context) {
 		respondWithAssetError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"files": out.Files})
+	c.JSON(http.StatusOK, AssetListResponse{Files: out.Files})
 }
 
 func (r *Routes) handleRename(c *gin.Context) {
 	pageID := c.Param("id")
-	var req struct {
-		OldFilename string `json:"old_filename" binding:"required"`
-		NewFilename string `json:"new_filename" binding:"required"`
-	}
+	var req RenameAssetRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondWithAssetStatusError(c, http.StatusBadRequest, ErrCodeAssetInvalidPayload, "Invalid payload", "invalid payload")
 		return
@@ -144,7 +141,7 @@ func (r *Routes) handleRename(c *gin.Context) {
 		respondWithAssetError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"url": out.URL})
+	c.JSON(http.StatusOK, RenameAssetResponse{URL: out.URL})
 }
 
 func (r *Routes) handleDelete(c *gin.Context) {
@@ -164,5 +161,5 @@ func (r *Routes) handleDelete(c *gin.Context) {
 		respondWithAssetError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "asset deleted"})
+	c.JSON(http.StatusOK, DeleteAssetResponse{Message: assetDeletedMessage})
 }
