@@ -105,6 +105,337 @@
                 }
             }
         },
+        "/pages/{id}/assets": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the URLs of the files uploaded to the page. A page without any asset answers 200 with an empty list.\nAccess: a signed-in user of any role (session cookie, API key or reverse-proxy identity); anonymous only when public access is on, otherwise the answer is 401. With authentication disabled (--disable-auth) anyone can read it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "List the assets of a page",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The asset URLs; an empty list when there are none",
+                        "schema": {
+                            "$ref": "#/definitions/assets.AssetListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session while public access is off, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "No page with this ID (code asset_page_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Listing failed: the body is an ErrorResponse (code asset_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "API-key store unavailable during a live restore (when API-key management is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Stores one file, sent as the multipart form field \"file\", in the page's asset folder and answers 201 with its URL. The stored name may differ from the uploaded one (a duplicate gets a numeric suffix, spaces and other unsafe characters are normalized, a directory part is dropped), so use the returned URL. The size limit is --max-asset-upload-size (default 50MiB); an upload over it answers 413 asset_file_too_large. A body that is not valid multipart (JSON, empty, a multipart type without boundary) answers 413 asset_file_too_large as well; a valid multipart body without a \"file\" part answers 400.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header (or csrf_token form field); API keys skip CSRF.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Upload an asset to a page",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "The file to store",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "The URL of the stored asset",
+                        "schema": {
+                            "$ref": "#/definitions/assets.UploadAssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Valid multipart body without a file part (code asset_missing_file)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required), or a cookie session without a matching CSRF token",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "No page with this ID (code asset_page_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "The upload exceeds --max-asset-upload-size, or the body is not valid multipart (code asset_file_too_large)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Storing failed, including a page excluded by .leafwikiignore: the body is an ErrorResponse (code asset_internal_error or asset_upload_failed). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/pages/{id}/assets/rename": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Renames one file in the page's asset folder and answers with its new URL. The extension cannot change, the old name must be a plain file name without a path, and the new name without its extension must be a valid slug (letters, digits, hyphens and underscores, not starting or ending with a hyphen, no consecutive hyphens, not a reserved word); it is not normalized. The response carries the URL of the renamed file.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header (or csrf_token form field); API keys skip CSRF.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Rename an asset of a page",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Old and new file name",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/assets.RenameAssetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The URL of the renamed asset",
+                        "schema": {
+                            "$ref": "#/definitions/assets.RenameAssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Body missing, malformed or lacking old_filename or new_filename (code asset_invalid_payload), an old name that is not a plain file name or a new name that is not a valid slug, for example with a space, consecutive hyphens or a reserved word (code asset_invalid_name), or a different extension (code asset_invalid_extension)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required), or a cookie session without a matching CSRF token",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "No page with this ID (code asset_page_not_found) or no such asset (code asset_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "An asset with the new name already exists (code asset_already_exists)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Renaming failed, including a page excluded by .leafwikiignore: the body is an ErrorResponse (code asset_internal_error or asset_rename_failed). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/pages/{id}/assets/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deletes one file from the page's asset folder. A page without an asset folder answers 404 asset_not_found. An empty name or one containing an encoded slash never reaches the handler: the router answers a plain-text 404.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header (or csrf_token form field); API keys skip CSRF.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "assets"
+                ],
+                "summary": "Delete an asset of a page",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "File name of the asset",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The asset was deleted",
+                        "schema": {
+                            "$ref": "#/definitions/assets.DeleteAssetResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The name is not a plain file name, for example %2E%2E or a%5Cb.txt (code asset_invalid_name)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required), or a cookie session without a matching CSRF token",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "No page with this ID (code asset_page_not_found) or no such asset (code asset_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Deleting failed, including a page excluded by .leafwikiignore: the body is an ErrorResponse (code asset_internal_error or asset_delete_failed). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/pages/{id}/links": {
             "get": {
                 "security": [
@@ -1235,6 +1566,74 @@
         }
     },
     "definitions": {
+        "assets.AssetListResponse": {
+            "type": "object",
+            "required": [
+                "files"
+            ],
+            "properties": {
+                "files": {
+                    "description": "Files are the URLs of the page's assets.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "assets.DeleteAssetResponse": {
+            "type": "object",
+            "required": [
+                "message"
+            ],
+            "properties": {
+                "message": {
+                    "description": "Message confirms the deletion.",
+                    "type": "string"
+                }
+            }
+        },
+        "assets.RenameAssetRequest": {
+            "type": "object",
+            "required": [
+                "new_filename",
+                "old_filename"
+            ],
+            "properties": {
+                "new_filename": {
+                    "description": "NewFilename is the new file name; its extension must equal the old one.",
+                    "type": "string"
+                },
+                "old_filename": {
+                    "description": "OldFilename is the current file name of the asset, without a path.",
+                    "type": "string"
+                }
+            }
+        },
+        "assets.RenameAssetResponse": {
+            "type": "object",
+            "required": [
+                "url"
+            ],
+            "properties": {
+                "url": {
+                    "description": "URL is the URL of the renamed asset.",
+                    "type": "string"
+                }
+            }
+        },
+        "assets.UploadAssetResponse": {
+            "type": "object",
+            "required": [
+                "file"
+            ],
+            "properties": {
+                "file": {
+                    "description": "File is the URL of the stored asset.",
+                    "type": "string"
+                }
+            }
+        },
         "dto.Backlink": {
             "type": "object",
             "required": [

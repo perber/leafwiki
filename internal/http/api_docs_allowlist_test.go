@@ -55,12 +55,6 @@ var undocumentedAPIRouteLiteral = map[string]string{
 	"PUT /api/pages/{id}/sort":              "pages: pending package documentation",
 	"GET /api/tree":                         "pages: pending package documentation",
 
-	// assets (internal/wiki/assets)
-	"GET /api/pages/{id}/assets":           "assets: pending package documentation",
-	"POST /api/pages/{id}/assets":          "assets: pending package documentation",
-	"PUT /api/pages/{id}/assets/rename":    "assets: pending package documentation",
-	"DELETE /api/pages/{id}/assets/{name}": "assets: pending package documentation",
-
 	// revisions (internal/wiki/revisions)
 	"POST /api/pages/{id}/revisions/{revisionId}/restore": "revisions: returns dto.Page, documented with pages (PR 10 of #1661)",
 
