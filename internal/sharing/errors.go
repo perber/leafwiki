@@ -12,6 +12,9 @@ const (
 	ErrCodeShareLinkInvalidPage      = "share_link_invalid_page"
 	ErrCodeShareLinkInvalidExpiry    = "share_link_invalid_expiry"
 	ErrCodeShareLinkStoreUnavailable = "share_link_store_unavailable"
+	// ErrCodeShareLinkInternal is answered by the HTTP slices for any other
+	// failure; the cause is logged, never sent.
+	ErrCodeShareLinkInternal = "share_link_internal_error"
 )
 
 // ErrShareLinkNotFound is wrapped by every "no such link" answer (unknown,
