@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
+	"github.com/perber/wiki/internal/http/dto"
 )
 
 const (
@@ -23,22 +24,9 @@ const (
 	ErrCodeAssetInternalError    = "asset_internal_error"
 )
 
-// AssetErrorResponse is the structured JSON error body returned by asset endpoints.
-type AssetErrorResponse struct {
-	Error AssetErrorDetail `json:"error"`
-}
-
-// AssetErrorDetail carries the localization-ready error data.
-type AssetErrorDetail struct {
-	Code     string   `json:"code"`
-	Message  string   `json:"message"`
-	Template string   `json:"template"`
-	Args     []string `json:"args,omitempty"`
-}
-
 func respondWithAssetStatusError(c *gin.Context, status int, code, message, template string, args ...string) {
-	c.JSON(status, AssetErrorResponse{
-		Error: AssetErrorDetail{
+	c.JSON(status, dto.ErrorResponse{
+		Error: dto.ErrorDetail{
 			Code:     code,
 			Message:  message,
 			Template: template,
