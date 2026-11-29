@@ -240,6 +240,7 @@ func TestSearchUseCase_Execute_TagFacetsFollowTheTagFilter(t *testing.T) {
 		query      string
 		tags       []string
 		limit      int
+		offset     int
 		wantCount  int
 		wantFacets string
 	}{
@@ -249,6 +250,13 @@ func TestSearchUseCase_Execute_TagFacetsFollowTheTagFilter(t *testing.T) {
 		{name: "tag whose pages don't match", query: "components", tags: []string{"misc"}, wantCount: 0, wantFacets: ""},
 		{name: "tag no page has", query: "components", tags: []string{"nope"}, wantCount: 0, wantFacets: ""},
 		{name: "tag no page has, empty query", tags: []string{"nope"}, wantCount: 0, wantFacets: ""},
+		{name: "known tag and a tag no page has", query: "components", tags: []string{"frontend", "nope"}, wantCount: 0, wantFacets: ""},
+		{name: "known tag and a tag no page has, empty query", tags: []string{"frontend", "nope"}, wantCount: 0, wantFacets: ""},
+		{name: "tag no page has, with offset", query: "components", tags: []string{"nope"}, offset: 2, wantCount: 0, wantFacets: ""},
+		{name: "tag no page has, mixed case and spaces", query: "components", tags: []string{" NoPe "}, wantCount: 0, wantFacets: ""},
+		{name: "known tag in mixed case and spaces", query: "components", tags: []string{" FrontEnd "}, wantCount: 2, wantFacets: "frontend:2 react:1 vue:1"},
+		{name: "blank tags are no filter", query: "components", tags: []string{"", "  ", "\t"}, wantCount: 3, wantFacets: "frontend:2 react:1 vue:1"},
+		{name: "blank tags and empty query", tags: []string{"  "}, wantCount: 0, wantFacets: ""},
 		{name: "facets cover matches beyond the page", query: "components", limit: 1, wantCount: 3, wantFacets: "frontend:2 react:1 vue:1"},
 		{name: "substring-only match", query: "ponent", tags: []string{"frontend"}, wantCount: 2, wantFacets: "frontend:2 react:1 vue:1"},
 	}
@@ -258,7 +266,7 @@ func TestSearchUseCase_Execute_TagFacetsFollowTheTagFilter(t *testing.T) {
 			if limit == 0 {
 				limit = 10
 			}
-			out, err := uc.Execute(t.Context(), SearchInput{Query: tc.query, Tags: tc.tags, Limit: limit})
+			out, err := uc.Execute(t.Context(), SearchInput{Query: tc.query, Tags: tc.tags, Offset: tc.offset, Limit: limit})
 			if err != nil {
 				t.Fatalf("Execute: %v", err)
 			}

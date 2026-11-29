@@ -123,6 +123,10 @@ func TestSearchRoutes_Search_PreservesWireShape(t *testing.T) {
 		{"repeated tags must all match", "/api/search?tags=react&tags=frontend", 1, 1, 0, 20},
 		{"comma-separated tags must all match", "/api/search?tags=react,frontend", 1, 1, 0, 20},
 		{"tag that no page has", "/api/search?tags=nope", 0, 0, 0, 20},
+		{"text query narrowed by a tag that no page has", "/api/search?q=components&tags=nope", 0, 0, 0, 20},
+		{"text query narrowed by a known and an unknown tag", "/api/search?q=components&tags=frontend,nope", 0, 0, 0, 20},
+		{"text query narrowed by a tag that no page has, with paging", "/api/search?q=components&tags=nope&offset=1&limit=1", 0, 0, 1, 1},
+		{"text query with only blank tags is unfiltered", "/api/search?q=components&tags=%20,", 3, 3, 0, 20},
 	}
 
 	for _, tt := range tests {
