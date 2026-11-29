@@ -303,7 +303,7 @@ func TestPageView_FieldsAreAllowListed(t *testing.T) {
 
 func TestPageReader_Page_ReadsRealTreeWithoutFrontmatter(t *testing.T) {
 	dir := t.TempDir()
-	svc := tree.NewTreeService(dir)
+	svc := tree.NewTreeService(dir, tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestPageReader_Page_ListsALinkToItself(t *testing.T) {
 // Against a real tree: relative links resolve below the page, and a target
 // moved out of the scope drops out of the list.
 func TestPageReader_Page_RealTreeLinks(t *testing.T) {
-	svc := tree.NewTreeService(t.TempDir())
+	svc := tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}
@@ -555,7 +555,7 @@ func TestPageReader_Page_LinkEdgeCases(t *testing.T) {
 // same [[Title]] rules, minus everything outside.
 func TestPageReader_Page_LinksMatchTheLinkIndex(t *testing.T) {
 	dir := t.TempDir()
-	svc := tree.NewTreeService(dir)
+	svc := tree.NewTreeService(dir, tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}
@@ -703,7 +703,7 @@ func TestPageReader_Page_ManyLinks(t *testing.T) {
 
 // The same on the real tree, where each link takes the tree's read lock.
 func TestPageReader_Page_ManyLinksRealTree(t *testing.T) {
-	svc := tree.NewTreeService(t.TempDir())
+	svc := tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}

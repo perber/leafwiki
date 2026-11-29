@@ -161,7 +161,7 @@ func TestTreeReader_Tree_ReturnsContextError(t *testing.T) {
 // below the root appear, pages moved out disappear, and a deleted root is
 // ErrNotFound.
 func TestTreeReader_Tree_RealTreeLifecycle(t *testing.T) {
-	svc := tree.NewTreeService(t.TempDir())
+	svc := tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestTreeReader_Tree_RealTreeLifecycle(t *testing.T) {
 }
 
 func TestTreeReader_Tree_RealTreeNotLoaded(t *testing.T) {
-	r := NewTreeReader(tree.NewTreeService(t.TempDir()))
+	r := NewTreeReader(tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil)))
 	if _, err := r.Tree(context.Background(), ReadScope{RootID: "a"}); !errors.Is(err, tree.ErrTreeNotLoaded) {
 		t.Errorf("err = %v, want ErrTreeNotLoaded", err)
 	}
@@ -232,7 +232,7 @@ func TestTreeReader_Tree_RealTreeNotLoaded(t *testing.T) {
 // are sorted, the root moves to the top level, is renamed and changes kind.
 // The root stays on top and nothing of its old ancestors shows up.
 func TestTreeReader_Tree_RealTreeSharedRootChanges(t *testing.T) {
-	svc := tree.NewTreeService(t.TempDir())
+	svc := tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil))
 	if err := svc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}

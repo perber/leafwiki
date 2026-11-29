@@ -46,7 +46,7 @@ func TestTreeService_FirstRootChildPath_WithoutNodes_ReturnsError(t *testing.T) 
 		svc     func(t *testing.T) *TreeService
 		wantErr error
 	}{
-		{name: "tree not loaded", svc: func(t *testing.T) *TreeService { return NewTreeService(t.TempDir()) }, wantErr: ErrTreeNotLoaded},
+		{name: "tree not loaded", svc: func(t *testing.T) *TreeService { return NewTreeService(t.TempDir(), NewSlugService(nil)) }, wantErr: ErrTreeNotLoaded},
 		{
 			name: "empty tree",
 			svc: func(t *testing.T) *TreeService {
@@ -161,7 +161,7 @@ func TestTreeService_PageRoutes_CopiesNodeFields(t *testing.T) {
 
 func TestTreeService_PageRoutes_WithoutNodes(t *testing.T) {
 	t.Run("tree not loaded", func(t *testing.T) {
-		entries, truncated, err := NewTreeService(t.TempDir()).PageRoutes(0)
+		entries, truncated, err := NewTreeService(t.TempDir(), NewSlugService(nil)).PageRoutes(0)
 		if !errors.Is(err, ErrTreeNotLoaded) {
 			t.Fatalf("err = %v, want ErrTreeNotLoaded", err)
 		}
@@ -255,7 +255,7 @@ func TestTreeService_RouteLookups_ReturnRouteEntries(t *testing.T) {
 
 func TestTreeService_RouteLookups_Errors(t *testing.T) {
 	loaded, _ := subtreeFixture(t)
-	notLoaded := NewTreeService(t.TempDir())
+	notLoaded := NewTreeService(t.TempDir(), NewSlugService(nil))
 	tests := []struct {
 		name string
 		svc  *TreeService
@@ -361,7 +361,7 @@ func TestTreeService_ChildRoutes_Errors(t *testing.T) {
 		id   string
 		want error
 	}{
-		{name: "tree not loaded", svc: NewTreeService(t.TempDir()), id: "root", want: ErrTreeNotLoaded},
+		{name: "tree not loaded", svc: NewTreeService(t.TempDir(), NewSlugService(nil)), id: "root", want: ErrTreeNotLoaded},
 		{name: "unknown id", svc: loaded, id: "missing", want: ErrPageNotFound},
 		{name: "empty id", svc: loaded, id: "", want: ErrPageNotFound},
 	}
@@ -434,7 +434,7 @@ func TestTreeService_SubtreeRoutes_Errors(t *testing.T) {
 		id   string
 		want error
 	}{
-		{name: "tree not loaded", svc: NewTreeService(t.TempDir()), id: "a", want: ErrTreeNotLoaded},
+		{name: "tree not loaded", svc: NewTreeService(t.TempDir(), NewSlugService(nil)), id: "a", want: ErrTreeNotLoaded},
 		{name: "unknown id", svc: loaded, id: "missing", want: ErrPageNotFound},
 		{name: "empty id", svc: loaded, id: "", want: ErrPageNotFound},
 		{name: "tree root", svc: loaded, id: "root", want: ErrPageNotFound},

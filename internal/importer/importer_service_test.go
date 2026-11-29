@@ -30,7 +30,7 @@ func mustWrite(t *testing.T, base, rel, content string) string {
 
 func newServiceWithFakeWiki(t *testing.T, w *fakeWiki) *ImporterService {
 	t.Helper()
-	planner := NewPlanner(w, tree.NewSlugService(), "")
+	planner := NewPlanner(w, newTestSlugService(), "")
 	importerDir := filepath.Join(t.TempDir(), ".importer")
 	store := NewPlanStore(filepath.Join(importerDir, "current-plan.json"))
 	return &ImporterService{
@@ -68,7 +68,7 @@ func waitForExecutionStatus(t *testing.T, is *ImporterService, want ExecutionSta
 // containing one of those same, already-legitimate assets.
 
 func TestImporterService_NewImporterService_RaisesZipEntryCapToMatchConfiguredAssetMax(t *testing.T) {
-	planner := NewPlanner(&fakeWiki{}, tree.NewSlugService(), "")
+	planner := NewPlanner(&fakeWiki{}, newTestSlugService(), "")
 	store := NewPlanStore()
 
 	configuredMax := int64(200 * 1024 * 1024) // 200 MiB, larger than the 50 MiB default
@@ -80,7 +80,7 @@ func TestImporterService_NewImporterService_RaisesZipEntryCapToMatchConfiguredAs
 }
 
 func TestImporterService_SetAssetMaxUploadSizeBytes_RaisesZipEntryCapWhenLarger(t *testing.T) {
-	planner := NewPlanner(&fakeWiki{}, tree.NewSlugService(), "")
+	planner := NewPlanner(&fakeWiki{}, newTestSlugService(), "")
 	store := NewPlanStore()
 	is := NewImporterService(planner, store, t.TempDir(), 0) // defaults: 50 MiB zip entry cap
 
@@ -92,7 +92,7 @@ func TestImporterService_SetAssetMaxUploadSizeBytes_RaisesZipEntryCapWhenLarger(
 }
 
 func TestImporterService_SetAssetMaxUploadSizeBytes_DoesNotLowerZipEntryCap(t *testing.T) {
-	planner := NewPlanner(&fakeWiki{}, tree.NewSlugService(), "")
+	planner := NewPlanner(&fakeWiki{}, newTestSlugService(), "")
 	store := NewPlanStore()
 	is := NewImporterService(planner, store, t.TempDir(), 0) // defaults: 50 MiB zip entry cap
 	defaultCap := is.zipExtractionLimits.MaxEntryBytes
@@ -108,7 +108,7 @@ func TestImporterService_SetAssetMaxUploadSizeBytes_DoesNotLowerZipEntryCap(t *t
 // per-file byte cap to the asset maximum leaves the entry-count cap of the
 // defaults in place, both at construction and after a later raise.
 func TestImporterService_KeepsDefaultEntryCountCap(t *testing.T) {
-	planner := NewPlanner(&fakeWiki{}, tree.NewSlugService(), "")
+	planner := NewPlanner(&fakeWiki{}, newTestSlugService(), "")
 	is := NewImporterService(planner, NewPlanStore(), t.TempDir(), 200*1024*1024)
 	is.SetAssetMaxUploadSizeBytes(400 * 1024 * 1024)
 
@@ -372,7 +372,7 @@ func TestImporterService_ResumesRunningImportFromPersistedState(t *testing.T) {
 	stateRoot := t.TempDir()
 	stateFile := filepath.Join(stateRoot, "current-plan.json")
 	w := &fakeWiki{treeHash: "partial-tree", lookups: map[string]*tree.PathLookup{}}
-	planner := NewPlanner(w, tree.NewSlugService(), "")
+	planner := NewPlanner(w, newTestSlugService(), "")
 	store := NewPlanStore(stateFile)
 
 	service := &ImporterService{
@@ -432,7 +432,7 @@ func TestImporterService_ResumeRunningImport_FailsWhenTreeHashChanged(t *testing
 	stateRoot := t.TempDir()
 	stateFile := filepath.Join(stateRoot, "current-plan.json")
 	w := &fakeWiki{treeHash: "changed-tree", lookups: map[string]*tree.PathLookup{}}
-	planner := NewPlanner(w, tree.NewSlugService(), "")
+	planner := NewPlanner(w, newTestSlugService(), "")
 	store := NewPlanStore(stateFile)
 
 	service := &ImporterService{

@@ -91,8 +91,17 @@ func (f *fakeWiki) UploadAsset(userID, pageID string, file multipart.File, filen
 	return "/assets/" + pageID + "/" + filename, nil
 }
 
+// testRootReserved stands in for httpinternal.ReservedTopLevelSegments, which
+// the importer does not import: the composition root injects the real list.
+// It holds the route names the tests use.
+var testRootReserved = []string{"api", "history", "settings"}
+
+func newTestSlugService() *tree.SlugService {
+	return tree.NewSlugService(testRootReserved)
+}
+
 func newPlannerWithFake(w *fakeWiki) *Planner {
-	return NewPlanner(w, tree.NewSlugService(), "")
+	return NewPlanner(w, newTestSlugService(), "")
 }
 
 func TestPlanner_CreatePlan_CreateNewPage_NonIndex(t *testing.T) {
@@ -635,7 +644,7 @@ func TestPlanner_CreatePlan_SkipsIgnoredPaths(t *testing.T) {
 	cache := ignore.NewCache(filepath.Join(tmp, "root"))
 
 	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
-	p := NewPlanner(wiki, tree.NewSlugService(), tmp)
+	p := NewPlanner(wiki, newTestSlugService(), tmp)
 	p.SetIgnoreCache(cache)
 
 	res, err := p.CreatePlan([]ImportMDFile{
@@ -671,7 +680,7 @@ func TestPlanner_CreatePlan_IncludesNonIgnoredPaths(t *testing.T) {
 	cache := ignore.NewCache(filepath.Join(tmp, "root"))
 
 	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
-	p := NewPlanner(wiki, tree.NewSlugService(), tmp)
+	p := NewPlanner(wiki, newTestSlugService(), tmp)
 	p.SetIgnoreCache(cache)
 
 	res, err := p.CreatePlan([]ImportMDFile{

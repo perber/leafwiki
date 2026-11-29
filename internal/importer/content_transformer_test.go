@@ -22,7 +22,7 @@ func TestContentTransformer_TransformContent_TableDriven(t *testing.T) {
 			{SourcePath: "Three laws of motion.md", TargetPath: "three-laws-of-motion", Kind: tree.NodeKindPage},
 			{SourcePath: "foo/bar.md", TargetPath: "foo/bar", Kind: tree.NodeKindPage},
 		},
-	}, tmp, 1234)
+	}, tmp, 1234, newTestSlugService())
 
 	page := &tree.Page{PageNode: &tree.PageNode{ID: "p1", Kind: tree.NodeKindPage}}
 	wiki := &fakeExecWiki{}
@@ -212,7 +212,7 @@ func TestContentTransformer_RootReservedSlugs_LinksMatchPlannedPaths(t *testing.
 		t.Fatalf("plan errors = %#v", plan.Errors)
 	}
 
-	transformer := newContentTransformer(plan, tmp, 1234)
+	transformer := newContentTransformer(plan, tmp, 1234, newTestSlugService())
 	page := &tree.Page{PageNode: &tree.PageNode{ID: "p1", Kind: tree.NodeKindPage}}
 
 	tests := []struct {

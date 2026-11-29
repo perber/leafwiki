@@ -47,8 +47,9 @@ func TestTreeService_ExistingRootStaticPage_StaysEditableAndSortable(t *testing.
 	}
 }
 
-// testRootReservedSlugs pins every slug reserved directly under the root:
-// each one is the first segment of a server or SPA route.
+// testRootReservedSlugs are the names the tree tests reserve directly under the
+// root (newLoadedService). The tree does not own them: production injects
+// httpinternal.ReservedTopLevelSegments from the composition root.
 var testRootReservedSlugs = []string{
 	"static", "e", "edit", "api", "branding", "users", "user", "login", "history", "settings",
 	"p", "forgot-password", "reset-password", "accept-invite",
@@ -106,7 +107,7 @@ func TestTreeService_RootReservedSlugs_RejectedAtRootAllowedBelow(t *testing.T) 
 // ordinary pages and load silently.
 func TestNodeStore_ReconstructTreeFromFS_LoadsRootReservedSlugsAndWarnsAtRoot(t *testing.T) {
 	tmp := t.TempDir()
-	store := NewNodeStore(tmp)
+	store := NewNodeStore(tmp, NewSlugService(testRootReservedSlugs))
 	var logs bytes.Buffer
 	store.log = slog.New(slog.NewTextHandler(&logs, nil))
 
@@ -182,7 +183,7 @@ func TestTreeService_RootReservedSlugs_CaseVariantsRejectedOnEveryEntryPath(t *t
 			if lookup, err := svc.LookupPagePath(variant); err != nil || lookup.CanCreate {
 				t.Fatalf("LookupPagePath(%s): CanCreate = %v, err = %v; want not creatable", variant, lookup != nil && lookup.CanCreate, err)
 			}
-			if got := NewSlugService().GenerateUniqueChildSlug(svc.GetTree(), "", variant); got != "settings-1" {
+			if got := NewSlugService(testRootReservedSlugs).GenerateUniqueChildSlug(svc.GetTree(), "", variant); got != "settings-1" {
 				t.Fatalf("GenerateUniqueChildSlug(root, %q) = %q, want settings-1", variant, got)
 			}
 		})

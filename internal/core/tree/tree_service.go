@@ -23,6 +23,7 @@ type TreeService struct {
 	nodesByID    map[string]*PageNode
 	nodesByTitle map[string][]*PageNode
 	childSlugs   map[string]map[string]*PageNode
+	slugs        *SlugService
 
 	mu sync.RWMutex
 }
@@ -35,8 +36,14 @@ const (
 	errRollbackMovedNodeFailed = "rollback moved node: %w"
 )
 
-func NewTreeService(storageDir string) *TreeService {
-	store := NewNodeStore(storageDir)
+// NewTreeService returns a tree over storageDir that enforces the slug rules
+// of slugs on every write; the node store uses the same instance. slugs is
+// required: pass NewSlugService(nil) to reserve only the structural names.
+func NewTreeService(storageDir string, slugs *SlugService) *TreeService {
+	if slugs == nil {
+		panic("tree: NewTreeService needs a SlugService; pass tree.NewSlugService(nil) for structural names only")
+	}
+	store := NewNodeStore(storageDir, slugs)
 
 	return &TreeService{
 		storageDir:   storageDir,
@@ -46,6 +53,7 @@ func NewTreeService(storageDir string) *TreeService {
 		nodesByID:    make(map[string]*PageNode),
 		nodesByTitle: make(map[string][]*PageNode),
 		childSlugs:   make(map[string]map[string]*PageNode),
+		slugs:        slugs,
 	}
 }
 

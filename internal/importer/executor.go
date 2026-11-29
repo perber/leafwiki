@@ -8,6 +8,7 @@ import (
 
 	"github.com/perber/wiki/internal/core/assets"
 	"github.com/perber/wiki/internal/core/markdown"
+	"github.com/perber/wiki/internal/core/tree"
 )
 
 type ExecutionResult struct {
@@ -48,6 +49,7 @@ type Executor struct {
 	planOptions   *PlanOptions
 	assetMaxBytes int64
 	wiki          ImporterWiki
+	slugger       *tree.SlugService
 	logger        *slog.Logger
 	progressFn    func(ExecutionProgress, *ExecutionResult)
 	cancelFn      func() bool
@@ -55,7 +57,9 @@ type Executor struct {
 	initialResult *ExecutionResult
 }
 
-func NewExecutor(plan *PlanResult, planOptions *PlanOptions, assetMaxBytes int64, wiki ImporterWiki, logger *slog.Logger) *Executor {
+// NewExecutor applies plan through wiki. slugger is the planner's, so links are
+// rewritten to the same slugs the plan gave the pages.
+func NewExecutor(plan *PlanResult, planOptions *PlanOptions, assetMaxBytes int64, wiki ImporterWiki, slugger *tree.SlugService, logger *slog.Logger) *Executor {
 	if assetMaxBytes <= 0 {
 		assetMaxBytes = assets.DefaultMaxUploadSizeBytes
 	}
@@ -64,6 +68,7 @@ func NewExecutor(plan *PlanResult, planOptions *PlanOptions, assetMaxBytes int64
 		planOptions:   planOptions,
 		assetMaxBytes: assetMaxBytes,
 		wiki:          wiki,
+		slugger:       slugger,
 		logger:        logger.With("component", "ImporterExecutor"),
 	}
 }
@@ -103,7 +108,7 @@ func (e *Executor) Execute(userID string) (*ExecutionResult, error) {
 		return nil, fmt.Errorf("plan is stale: expected tree_hash %s but got %s", expectedTreeHash, beforeExecution)
 	}
 
-	transformer := newContentTransformer(e.plan, e.planOptions.SourceBasePath, e.assetMaxBytes)
+	transformer := newContentTransformer(e.plan, e.planOptions.SourceBasePath, e.assetMaxBytes, e.slugger)
 	startedAt := time.Now()
 
 	result := cloneExecutionResult(e.initialResult)

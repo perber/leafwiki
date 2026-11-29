@@ -13,6 +13,7 @@ import (
 	"github.com/perber/wiki/internal/core/ignore"
 	"github.com/perber/wiki/internal/core/tree"
 	"github.com/perber/wiki/internal/favorites"
+	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/links"
 	"github.com/perber/wiki/internal/properties"
 	"github.com/perber/wiki/internal/search"
@@ -110,12 +111,14 @@ func (w *Wiki) initCoreServices(options *WikiOptions) error {
 	rootDir := filepath.Join(w.storageDir, "root")
 	w.ignoreCache = ignore.NewCache(rootDir)
 
-	w.tree = tree.NewTreeService(w.storageDir)
+	// One SlugService for the whole wiki: the tree, the page use cases, the
+	// assets and the importer all reserve the same top-level names (ADR-0027).
+	w.slug = tree.NewSlugService(httpinternal.ReservedTopLevelSegments())
+	w.tree = tree.NewTreeService(w.storageDir, w.slug)
 	w.tree.SetIgnoreCache(w.ignoreCache)
 	if err := w.tree.LoadTree(); err != nil {
 		return err
 	}
-	w.slug = tree.NewSlugService()
 	w.asset = assets.NewAssetService(w.storageDir, w.slug)
 	w.asset.SetIgnoreCache(w.ignoreCache)
 

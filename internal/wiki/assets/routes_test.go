@@ -50,7 +50,8 @@ func newAssetsRouter(t *testing.T, opts httpinternal.RouterOptions) *assetsFixtu
 	t.Helper()
 	dir := t.TempDir()
 
-	ts := tree.NewTreeService(dir)
+	slugs := tree.NewSlugService(nil)
+	ts := tree.NewTreeService(dir, slugs)
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -96,7 +97,7 @@ func newAssetsRouter(t *testing.T, opts httpinternal.RouterOptions) *assetsFixtu
 	f.editorToken = createUserAndLogin(t, userService, authService, "editor", coreauth.RoleEditor, "route-test-password-1")
 	f.viewerToken = createUserAndLogin(t, userService, authService, "viewer", coreauth.RoleViewer, "route-test-password-2")
 
-	assetService := coreassets.NewAssetService(dir, tree.NewSlugService())
+	assetService := coreassets.NewAssetService(dir, slugs)
 	log := slog.Default()
 	// The revision service is nil: recordAssetRevision skips it.
 	routes := NewRoutes(RoutesConfig{

@@ -25,7 +25,7 @@ func setupSearchUseCaseForTags(t *testing.T) (*SearchUseCase, *coretags.TagsServ
 
 	dir := t.TempDir()
 
-	treeSvc := tree.NewTreeService(dir)
+	treeSvc := tree.NewTreeService(dir, tree.NewSlugService(nil))
 	if err := treeSvc.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}

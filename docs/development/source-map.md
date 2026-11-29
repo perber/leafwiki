@@ -52,8 +52,10 @@ filesystem-canonical (`tree`, `revision`) and SQLite-derived (`links`, `tags`, `
   frontmatter); `node_store_write.go` holds the file write paths.
   `schema.go` tracks an on-disk schema version (`CurrentSchemaVersion`,
   currently 5) used to gate one-time migrations. `slug_service.go` handles slug generation/collision
-  suggestions and the reserved slugs (`index` and `assets` at every level, route names such as
-  `settings` or `p` only directly under the root). `migration_adapter.go` bridges to `internal/core/treemigration` for legacy-format
+  suggestions and the reserved slugs (`index` and `assets` at every level; the route names
+  reserved only directly under the root, such as `settings` or `p`, are injected through
+  `NewSlugService` by the composition root, see
+  [ADR-0027](./adr/0027-reserved-top-level-segments.md)). `migration_adapter.go` bridges to `internal/core/treemigration` for legacy-format
   upgrades.
 - **`internal/core/treemigration`** — standalone migration runner (`runner.go`) that walks an
   older on-disk tree format and adds missing frontmatter/IDs; kept separate from `tree` so the

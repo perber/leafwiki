@@ -15,7 +15,8 @@ import (
 // reservedSlugs are invalid at every level of the tree. index is the file
 // name of a section's own content (<dir>/index.md), and a relative assets/...
 // link is read as an asset link at any depth. Route names only collide at the
-// top level and belong in rootReservedSlugs.
+// top level; the tree does not know them and gets them from the composition
+// root (NewSlugService, ADR-0027).
 // TestSlugService_ReservedSlugs_AreStructuralNames (slug_service_test.go)
 // derives these from indexFilename and markdown.AssetLinkPrefix.
 var reservedSlugs = map[string]bool{
@@ -23,47 +24,52 @@ var reservedSlugs = map[string]bool{
 	"index":  true,
 }
 
-// rootReservedSlugs are only reserved directly under the root, where they are
-// the first segment of a server route (/static, /api, /branding) or an SPA
-// route (/e/..., /p/:id, /settings/..., /login, ...). Below the root they are
-// ordinary slugs. Unlike reservedSlugs they are enforced only when a page gets
-// the slug at the root (create, rename, move), so an existing top-level page
-// with such a slug keeps loading and stays editable. edit and user have no
-// route yet; they stay reserved because adding a reservation later would hit
-// existing pages. internal/http/reserved_slugs_test.go checks this list
-// against the declaration in internal/http/reserved_top_level.go.
-var rootReservedSlugs = map[string]bool{
-	"static":          true,
-	"e":               true,
-	"edit":            true,
-	"api":             true,
-	"branding":        true,
-	"users":           true,
-	"user":            true,
-	"login":           true,
-	"history":         true,
-	"settings":        true,
-	"p":               true,
-	"forgot-password": true,
-	"reset-password":  true,
-	"accept-invite":   true,
+// SlugService generates and checks slugs. Besides reservedSlugs it enforces
+// the names reserved only directly under the root, which it gets at
+// construction and never changes afterwards.
+type SlugService struct {
+	// rootReserved are the names a page directly under the root may not take,
+	// where they are the first segment of a route (/static, /settings, ...).
+	// Below the root they are ordinary slugs. Unlike reservedSlugs they are
+	// enforced only when a page gets the slug at the root (create, rename,
+	// move), so an existing top-level page with such a slug keeps loading and
+	// stays editable.
+	rootReserved map[string]bool
 }
 
-// isRootReservedSlug reports whether slug may not be used directly under the root.
-func isRootReservedSlug(slug string) bool {
-	return rootReservedSlugs[strings.ToLower(slug)]
+// NewSlugService returns a SlugService that reserves rootReserved directly
+// under the root, case-insensitively. nil reserves only the structural names
+// (reservedSlugs). The names reserved directly under the root are supplied by
+// the caller; production builds one instance in the composition root
+// (ADR-0027).
+func NewSlugService(rootReserved []string) *SlugService {
+	names := make(map[string]bool, len(rootReserved))
+	for _, name := range rootReserved {
+		lower := strings.ToLower(name)
+		// Structural names are invalid everywhere already; keeping them out
+		// leaves their error (IsValidSlug) as it is.
+		if !reservedSlugs[lower] {
+			names[lower] = true
+		}
+	}
+	return &SlugService{rootReserved: names}
+}
+
+// isRootReserved reports whether slug may not be used directly under the root.
+func (s *SlugService) isRootReserved(slug string) bool {
+	return s.rootReserved[strings.ToLower(slug)]
 }
 
 // IsReservedAtRoot reports whether a new page directly under the root may not
 // get slug: a name reserved at every level or one reserved only at the root.
-func IsReservedAtRoot(slug string) bool {
-	return reservedSlugs[strings.ToLower(slug)] || isRootReservedSlug(slug)
+func (s *SlugService) IsReservedAtRoot(slug string) bool {
+	return reservedSlugs[strings.ToLower(slug)] || s.isRootReserved(slug)
 }
 
 // RootReservedSlugs returns the names reserved only directly under the root,
 // sorted, in a new slice.
-func RootReservedSlugs() []string {
-	return slices.Sorted(maps.Keys(rootReservedSlugs))
+func (s *SlugService) RootReservedSlugs() []string {
+	return slices.Sorted(maps.Keys(s.rootReserved))
 }
 
 // ValidateSlugChange returns ErrSlugReserved when page gets slug directly under
@@ -75,11 +81,7 @@ func RootReservedSlugs() []string {
 // and use cases ask it first to report a field error. It does not check
 // IsValidSlug.
 func (s *SlugService) ValidateSlugChange(parent, page *PageNode, slug string) error {
-	return validateSlugChange(parent, page, slug)
-}
-
-func validateSlugChange(parent, page *PageNode, slug string) error {
-	if parent == nil || parent.ID != "root" || !isRootReservedSlug(slug) {
+	if parent == nil || parent.ID != "root" || !s.isRootReserved(slug) {
 		return nil
 	}
 	if page != nil && page.Parent != nil && page.Parent.ID == parent.ID && strings.EqualFold(page.Slug, slug) {
@@ -92,13 +94,6 @@ func validateSlugChange(parent, page *PageNode, slug string) error {
 const defaultSlug = "page"
 
 var slugPattern = regexp.MustCompile(`^[a-zA-Z0-9_]+(-[a-zA-Z0-9_]+)*$`)
-
-type SlugService struct {
-}
-
-func NewSlugService() *SlugService {
-	return &SlugService{}
-}
 
 // GenerateUniqueChildSlug returns a slug that is both valid and unique under the given parent.
 // Use this when creating or renaming a page in the actual tree, where sibling collisions matter.
@@ -155,7 +150,7 @@ func (s *SlugService) ValidateChildSlug(parent *PageNode, slug string) error {
 	if err := s.IsValidSlug(slug); err != nil {
 		return err
 	}
-	return validateSlugChange(parent, nil, slug)
+	return s.ValidateSlugChange(parent, nil, slug)
 }
 
 // GenerateValidSlug returns the first valid slug for the desired value.
@@ -176,7 +171,7 @@ func (s *SlugService) GenerateValidSlugAt(desired string, atRoot bool) string {
 
 	original := slug
 	i := 1
-	for s.IsValidSlug(slug) != nil || (atRoot && isRootReservedSlug(slug)) {
+	for s.IsValidSlug(slug) != nil || (atRoot && s.isRootReserved(slug)) {
 		slug = fmt.Sprintf("%s-%d", original, i)
 		i++
 	}

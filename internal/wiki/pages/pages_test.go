@@ -18,6 +18,7 @@ import (
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
 	"github.com/perber/wiki/internal/core/tree"
 	"github.com/perber/wiki/internal/favorites"
+	httpinternal "github.com/perber/wiki/internal/http"
 	httpmetrics "github.com/perber/wiki/internal/http/metrics"
 	"github.com/perber/wiki/internal/links"
 	"github.com/perber/wiki/internal/test_utils"
@@ -42,12 +43,12 @@ func newTestDeps(t *testing.T) *testDeps {
 	t.Helper()
 	storageDir := t.TempDir()
 
-	treeService := tree.NewTreeService(storageDir)
+	slugService := tree.NewSlugService(httpinternal.ReservedTopLevelSegments())
+	treeService := tree.NewTreeService(storageDir, slugService)
 	if err := treeService.LoadTree(); err != nil {
 		t.Fatalf("failed to load tree: %v", err)
 	}
 
-	slugService := tree.NewSlugService()
 	assetService := assets.NewAssetService(storageDir, slugService)
 
 	linksStore, err := links.NewLinksStore(storageDir)

@@ -51,7 +51,7 @@ func TestSlugService_GenerateUniqueChildSlug(t *testing.T) {
 		{name: "legacy top-level page is not suggested its own route name", parent: &PageNode{ID: "root", Children: []*PageNode{{ID: "legacy", Slug: "settings"}}}, currentID: "legacy", title: "Settings", want: "settings-1"},
 		{name: "unicode title transliterates into a route name at root", parent: root, title: "Séttings", want: "settings-1"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.GenerateUniqueChildSlug(tc.parent, tc.currentID, tc.title); got != tc.want {
@@ -75,7 +75,7 @@ func TestSlugService_NormalizePath(t *testing.T) {
 		{name: "single file", input: "only-file.md", want: "only-file-md"},
 		{name: "underscores are kept", input: "MediaWiki/Main_Page", want: "mediawiki/main_page"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(nil)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := s.NormalizePath(tc.input, true)
@@ -107,7 +107,7 @@ func TestSlugService_IsValidSlug(t *testing.T) {
 		{name: "static is a route name, checked only at the root", slug: "static"},
 		{name: "p is a route name, checked only at the root", slug: "p"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(nil)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := s.IsValidSlug(tc.slug); (err != nil) != tc.wantErr {
@@ -130,7 +130,7 @@ func TestSlugService_GenerateValidSlug(t *testing.T) {
 		// Route names are reserved only at the top level, GenerateValidSlug has no parent.
 		{name: "route name stays", input: "api", want: "api"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(nil)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.GenerateValidSlug(tc.input); got != tc.want {
@@ -155,7 +155,7 @@ func TestSlugService_GenerateValidSlugAt_AppliesRootReservationOnlyAtRoot(t *tes
 		{name: "assets at root gets a suffix", input: "Assets", atRoot: true, want: "assets-1"},
 		{name: "symbols only give an empty slug", input: "!!!", atRoot: true, want: ""},
 	}
-	s := NewSlugService()
+	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.GenerateValidSlugAt(tc.input, tc.atRoot); got != tc.want {
@@ -180,7 +180,7 @@ func TestSlugService_NormalizePathToValidSlugs(t *testing.T) {
 		{name: "route name below root", input: "Reference/API", atRoot: false, want: "reference/api"},
 		{name: "index deeper down", input: "Docs/Index/X", atRoot: true, want: "docs/index-1/x"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := s.NormalizePathToValidSlugs(tc.input, tc.atRoot)
@@ -207,7 +207,7 @@ func TestSlugService_NormalizeFilenameToValidSlug(t *testing.T) {
 		{name: "route name below root", input: "Settings.md", atRoot: false, want: "settings.md"},
 		{name: "api below root", input: "API.md", atRoot: false, want: "api.md"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := s.NormalizeFilenameToValidSlug(tc.input, tc.atRoot)
@@ -250,7 +250,7 @@ func TestSlugService_ValidateSlugChange(t *testing.T) {
 		{name: "move a route-name page between sections", parent: notes, page: nested, slug: "settings"},
 		{name: "no parent is not checked", parent: nil, slug: "settings"},
 	}
-	s := NewSlugService()
+	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := s.ValidateSlugChange(tc.parent, tc.page, tc.slug)
@@ -273,7 +273,7 @@ func TestSlugService_StructuralNames_ReservedAtEveryLevel(t *testing.T) {
 	root := &PageNode{ID: "root"}
 	docs := &PageNode{ID: "docs", Slug: "docs", Parent: root}
 	deep := &PageNode{ID: "deep", Slug: "deep", Parent: docs}
-	s := NewSlugService()
+	s := NewSlugService(nil)
 	for slug, convention := range structuralSlugs {
 		t.Run(slug, func(t *testing.T) {
 			for _, parent := range []*PageNode{root, docs, deep} {
@@ -281,7 +281,7 @@ func TestSlugService_StructuralNames_ReservedAtEveryLevel(t *testing.T) {
 					t.Errorf("ValidateChildSlug(%s, %q) = nil; add it to reservedSlugs in slug_service.go (%s)", parent.ID, slug, convention)
 				}
 			}
-			if !IsReservedAtRoot(slug) {
+			if !s.IsReservedAtRoot(slug) {
 				t.Errorf("IsReservedAtRoot(%q) = false", slug)
 			}
 		})
@@ -291,12 +291,12 @@ func TestSlugService_StructuralNames_ReservedAtEveryLevel(t *testing.T) {
 func TestSlugService_ReservedSlugs_AreStructuralNames(t *testing.T) {
 	for slug := range reservedSlugs {
 		if _, ok := structuralSlugs[slug]; !ok {
-			t.Errorf("reservedSlugs has %q, which no every-level convention needs; a route name belongs in rootReservedSlugs", slug)
+			t.Errorf("reservedSlugs has %q, which no every-level convention needs; a route name is injected through NewSlugService", slug)
 		}
 	}
 }
 
-func TestSlugService_IsReservedAtRoot_MatchesRouteAndStructuralNamesInAnyCase(t *testing.T) {
+func TestSlugService_IsReservedAtRoot_MatchesInjectedAndStructuralNamesInAnyCase(t *testing.T) {
 	tests := []struct {
 		slug string
 		want bool
@@ -309,9 +309,10 @@ func TestSlugService_IsReservedAtRoot_MatchesRouteAndStructuralNamesInAnyCase(t 
 		{slug: "guide"},
 		{slug: "settings-old"},
 	}
+	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
 		t.Run(tc.slug, func(t *testing.T) {
-			if got := IsReservedAtRoot(tc.slug); got != tc.want {
+			if got := s.IsReservedAtRoot(tc.slug); got != tc.want {
 				t.Fatalf("IsReservedAtRoot(%q) = %v, want %v", tc.slug, got, tc.want)
 			}
 		})
@@ -320,13 +321,46 @@ func TestSlugService_IsReservedAtRoot_MatchesRouteAndStructuralNamesInAnyCase(t 
 
 // testRootReservedSlugs (root_reserved_slug_test.go) is the explicit list.
 func TestSlugService_RootReservedSlugs_ReturnsEveryNameSortedInANewSlice(t *testing.T) {
-	got := RootReservedSlugs()
+	s := NewSlugService(testRootReservedSlugs)
+	got := s.RootReservedSlugs()
 	want := slices.Sorted(slices.Values(testRootReservedSlugs))
 	if !slices.Equal(got, want) {
 		t.Fatalf("RootReservedSlugs() = %v, want %v (sorted)", got, want)
 	}
 	got[0] = "changed"
-	if RootReservedSlugs()[0] == "changed" {
+	if s.RootReservedSlugs()[0] == "changed" {
 		t.Fatal("RootReservedSlugs() returns shared storage")
+	}
+}
+
+// The root names come from the caller: nil reserves only the structural names,
+// the injected ones are matched in any case, and a structural name passed in
+// keeps the error it has at every level.
+func TestNewSlugService_InjectedRootNames(t *testing.T) {
+	root := &PageNode{ID: "root"}
+	tests := []struct {
+		name         string
+		rootReserved []string
+		slug         string
+		wantReserved bool
+		wantRoot     []string
+	}{
+		{name: "nil reserves no route name", slug: "settings", wantRoot: []string{}},
+		{name: "injected name is reserved", rootReserved: []string{"settings"}, slug: "settings", wantReserved: true, wantRoot: []string{"settings"}},
+		{name: "injected name is lower-cased", rootReserved: []string{"Settings"}, slug: "SETTINGS", wantReserved: true, wantRoot: []string{"settings"}},
+		{name: "other names stay free", rootReserved: []string{"settings"}, slug: "guide", wantRoot: []string{"settings"}},
+		{name: "structural name stays structural", rootReserved: []string{"assets", "api"}, slug: "assets", wantRoot: []string{"api"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewSlugService(tc.rootReserved)
+			err := s.ValidateSlugChange(root, nil, tc.slug)
+			if got := errors.Is(err, ErrSlugReserved); got != tc.wantReserved {
+				t.Errorf("ValidateSlugChange(root, %q) = %v, want reserved %v", tc.slug, err, tc.wantReserved)
+			}
+			if got := s.RootReservedSlugs(); !slices.Equal(got, tc.wantRoot) {
+				t.Errorf("RootReservedSlugs() = %v, want %v", got, tc.wantRoot)
+			}
+		})
 	}
 }

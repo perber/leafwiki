@@ -119,7 +119,7 @@ func setupTreeForLinksTest(t *testing.T) (*tree.TreeService, string, string) {
 	t.Helper()
 
 	storageDir := t.TempDir()
-	ts := tree.NewTreeService(storageDir)
+	ts := tree.NewTreeService(storageDir, tree.NewSlugService(nil))
 
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
@@ -237,7 +237,7 @@ func setupLinkService(t *testing.T) (*LinkService, *tree.TreeService, *LinksStor
 
 	dataDir := t.TempDir()
 
-	ts := tree.NewTreeService(dataDir)
+	ts := tree.NewTreeService(dataDir, tree.NewSlugService(nil))
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree failed: %v", err)
 	}
@@ -1439,7 +1439,7 @@ func TestResolveWikiLinkTargets_NoMatch_ReturnsBroken(t *testing.T) {
 
 func TestResolveWikiLinkTargets_AmbiguousTitle_ReturnsBroken(t *testing.T) {
 	storageDir := t.TempDir()
-	ts := tree.NewTreeService(storageDir)
+	ts := tree.NewTreeService(storageDir, tree.NewSlugService(nil))
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -1511,7 +1511,7 @@ func TestResolveWikiLinkTargets_BrokenSentinelFormat(t *testing.T) {
 
 func TestResolveWikiLinkTargets_SlashTitleFallback(t *testing.T) {
 	storageDir := t.TempDir()
-	ts := tree.NewTreeService(storageDir)
+	ts := tree.NewTreeService(storageDir, tree.NewSlugService(nil))
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -1542,7 +1542,7 @@ func TestResolveWikiLinkTargets_SlashTitleFallback(t *testing.T) {
 // link to the wrong page with Broken staying false.
 func TestResolveWikiLinkTargets_SlashTitle_PrefersTitleOverCollidingRoutePath(t *testing.T) {
 	storageDir := t.TempDir()
-	ts := tree.NewTreeService(storageDir)
+	ts := tree.NewTreeService(storageDir, tree.NewSlugService(nil))
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -1584,7 +1584,7 @@ func TestResolveWikiLinkTargets_SlashTitle_PrefersTitleOverCollidingRoutePath(t 
 
 func TestResolveWikiLinkTargets_AmbiguousSlashTitle_ReturnsBroken(t *testing.T) {
 	storageDir := t.TempDir()
-	ts := tree.NewTreeService(storageDir)
+	ts := tree.NewTreeService(storageDir, tree.NewSlugService(nil))
 	if err := ts.LoadTree(); err != nil {
 		t.Fatalf("LoadTree: %v", err)
 	}
@@ -1639,7 +1639,7 @@ func TestResolveWikiLinkTarget_FollowsTheStoredLinkRule(t *testing.T) {
 		{name: "unknown path hint", tree: ts, target: "docs/nonexistent"},
 		{name: "slash title wins over a colliding route path", tree: ts, target: "TCP/IP", want: "/tcp-ip-guide", wantOK: true},
 		{name: "empty target", tree: ts, target: ""},
-		{name: "tree not loaded", tree: tree.NewTreeService(t.TempDir()), target: "Page 1"},
+		{name: "tree not loaded", tree: tree.NewTreeService(t.TempDir(), tree.NewSlugService(nil)), target: "Page 1"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

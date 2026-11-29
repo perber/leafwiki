@@ -24,7 +24,7 @@ import (
 func setupCreateImportPlanUseCase(t *testing.T, limits coreshared.ExtractionLimits) *CreateImportPlanUseCase {
 	t.Helper()
 	importerDir := filepath.Join(t.TempDir(), ".importer")
-	planner := coreimporter.NewPlanner(nil, tree.NewSlugService(), "")
+	planner := coreimporter.NewPlanner(nil, tree.NewSlugService(nil), "")
 	store := coreimporter.NewPlanStore(filepath.Join(importerDir, "current-plan.json"))
 	svc := coreimporter.NewImporterService(planner, store, filepath.Join(importerDir, "workspaces"), 0)
 	svc.SetZipExtractionLimits(limits)

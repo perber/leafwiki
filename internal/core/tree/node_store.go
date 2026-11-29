@@ -72,11 +72,16 @@ type childOrderFile struct {
 	OrderedIDs []string `json:"ordered_ids"`
 }
 
-func NewNodeStore(storageDir string) *NodeStore {
+// NewNodeStore returns the file store under storageDir. slugs is required and
+// is the tree's instance: pass NewSlugService(nil) for structural names only.
+func NewNodeStore(storageDir string, slugs *SlugService) *NodeStore {
+	if slugs == nil {
+		panic("tree: NewNodeStore needs a SlugService; pass tree.NewSlugService(nil) for structural names only")
+	}
 	return &NodeStore{
 		storageDir: storageDir,
 		log:        slog.Default().With("component", "NodeStore"),
-		slugger:    NewSlugService(),
+		slugger:    slugs,
 	}
 }
 
