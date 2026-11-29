@@ -79,6 +79,8 @@ func TestBuildFuzzyQuery_TranslatesFieldsToFTS5(t *testing.T) {
 		{name: "keyword after an open paren is literal", input: "( AND b)", want: `( "AND"* b)`},
 		{name: "keyword across an empty slot is trusted", input: "foo AND , bar", want: `"foo"* AND "bar"*`},
 		{name: "keywords meeting across an empty slot are literal", input: "foo AND , OR bar", want: `"foo"* "AND"* "OR"* "bar"*`},
+		{name: "leading literal keyword across an empty slot is an operand", input: "OR , NOT foo", want: `"OR"* NOT "foo"*`},
+		{name: "trailing literal keyword across an empty slot is an operand", input: `"foo bar" OR , OR`, want: `"foo bar" OR "OR"*`},
 		{name: "balanced quoted phrase is trusted", input: `"foo bar"`, want: `"foo bar"`},
 		{name: "quoted phrase prefix is trusted", input: `"foo bar"*`, want: `"foo bar"*`},
 		{name: "unbalanced quote is literal", input: `"foo`, want: `"foo"*`},
