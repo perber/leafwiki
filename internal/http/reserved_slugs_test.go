@@ -11,6 +11,7 @@ import (
 
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
+	"github.com/perber/wiki/internal/restore"
 	"github.com/perber/wiki/internal/wiki"
 )
 
@@ -59,37 +60,68 @@ func spaTopLevelRoutes(t *testing.T) []string {
 	return doc.Segments
 }
 
+// routeOptionSets are the router configurations backendFirstSegments merges,
+// so a route registered only under one option still counts. Each set starts
+// from the API docs fixture (revision, link refactor, API keys, backup,
+// snapshot, restore, shares on) plus a custom stylesheet (/custom.css) and the
+// embedded frontend (/static, /favicon.svg); /assets comes with the wiki's
+// assets directory. Options that gate route or middleware registration in
+// NewRouter or a slice's RegisterRoutes: AuthDisabled, EnableRevision,
+// EnableLinkRefactor, HTTPRemoteUser, WriteGate, APIKeyService. A new
+// route-gating option must be added here.
+var routeOptionSets = []struct {
+	name     string
+	override func(*httpinternal.RouterOptions, *wiki.Wiki)
+}{
+	{name: "fixture"},
+	{name: "auth disabled", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) {
+		o.AuthDisabled = true
+	}},
+	{name: "proxy auth", override: func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
+		o.HTTPRemoteUser = httpinternal.HTTPRemoteUserConfig{Enabled: true, HeaderName: "X-Remote-User", UserService: w.UserService}
+	}},
+	{name: "write gate", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) {
+		o.WriteGate = restore.NewWriteGate()
+	}},
+	{name: "features off", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) {
+		o.EnableRevision = false
+		o.EnableLinkRefactor = false
+		o.EnableAPIKeyManagement = false
+		o.APIKeyService = nil
+	}},
+}
+
 // backendFirstSegments returns the distinct first path segment of every route
-// of a fully registered router. Besides the API docs fixture's options it
-// turns on what NewRouter registers only by configuration: the embedded
-// frontend (/static, /favicon.svg) and a custom stylesheet (/custom.css);
-// /assets comes with the wiki's assets directory.
+// of the routers built from routeOptionSets.
 func backendFirstSegments(t *testing.T) []string {
 	t.Helper()
 	old := httpinternal.EmbedFrontend
 	httpinternal.EmbedFrontend = "true"
 	t.Cleanup(func() { httpinternal.EmbedFrontend = old })
-	_, router := newAPIDocsRouterWith(t, func(o *httpinternal.RouterOptions, _ *wiki.Wiki) {
-		o.CustomStylesheet = "custom.css"
-	})
 
 	var segments []string
-	for _, route := range router.Routes() {
-		first, _, _ := strings.Cut(strings.TrimPrefix(route.Path, "/"), "/")
-		if !slices.Contains(segments, first) {
-			segments = append(segments, first)
+	for _, set := range routeOptionSets {
+		_, router := newAPIDocsRouterWith(t, func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
+			o.CustomStylesheet = "custom.css"
+			if set.override != nil {
+				set.override(o, w)
+			}
+		})
+		for _, route := range router.Routes() {
+			first, _, _ := strings.Cut(strings.TrimPrefix(route.Path, "/"), "/")
+			if !slices.Contains(segments, first) {
+				segments = append(segments, first)
+			}
 		}
 	}
 	return segments
 }
 
-// backendTopLevelRoutes is backendFirstSegments without file names
-// (favicon.svg, custom.css) and parameters: a slug has no dot, and a
-// parameter is no fixed name.
-func backendTopLevelRoutes(t *testing.T) []string {
-	t.Helper()
+// topLevelNames drops file names (favicon.svg, custom.css) and parameters
+// from first segments: a slug has no dot, and a parameter is no fixed name.
+func topLevelNames(segments []string) []string {
 	var names []string
-	for _, segment := range backendFirstSegments(t) {
+	for _, segment := range segments {
 		if segment == "" || strings.Contains(segment, ".") || segment[0] == ':' || segment[0] == '*' {
 			continue
 		}
@@ -98,55 +130,62 @@ func backendTopLevelRoutes(t *testing.T) []string {
 	return names
 }
 
-func TestReservedSlugs_RouterFixture_RegistersConditionalRoutes(t *testing.T) {
+// The routers are built once (one per routeOptionSets entry) and shared by
+// the checks below.
+func TestReservedSlugs_TopLevelNames_MatchRoutes(t *testing.T) {
 	segments := backendFirstSegments(t)
-	for _, want := range []string{"api", "assets", "static", "favicon.svg", "custom.css", "branding", "avatars"} {
-		if !slices.Contains(segments, want) {
-			t.Errorf("router fixture registers no /%s route; enable its option in backendFirstSegments", want)
-		}
-	}
-}
+	backend := topLevelNames(segments)
+	spa := spaTopLevelRoutes(t)
 
-func TestReservedSlugs_TopLevelRoutes_AreReservedAtRoot(t *testing.T) {
-	sources := []struct {
-		name     string
-		segments []string
-	}{
-		{name: "backend route", segments: backendTopLevelRoutes(t)},
-		{name: "SPA route (reservedTopLevelRoutes.json)", segments: spaTopLevelRoutes(t)},
-	}
-	for name := range unreservedTopLevelRoutes {
-		if !slices.Contains(sources[0].segments, name) && !slices.Contains(sources[1].segments, name) {
-			t.Errorf("unreservedTopLevelRoutes has %q, but no backend or SPA route starts with it; remove it", name)
+	t.Run("router fixture registers conditional routes", func(t *testing.T) {
+		for _, want := range []string{"api", "assets", "static", "favicon.svg", "custom.css", "branding", "avatars"} {
+			if !slices.Contains(segments, want) {
+				t.Errorf("router fixture registers no /%s route; enable its option in routeOptionSets", want)
+			}
 		}
-	}
-	for _, source := range sources {
-		for _, segment := range source.segments {
-			t.Run(segment, func(t *testing.T) {
-				reserved := tree.IsReservedAtRoot(segment)
+	})
+
+	t.Run("top-level routes are reserved at the root", func(t *testing.T) {
+		for name := range unreservedTopLevelRoutes {
+			if !slices.Contains(backend, name) && !slices.Contains(spa, name) {
+				t.Errorf("unreservedTopLevelRoutes has %q, but no backend or SPA route starts with it; remove it", name)
+			}
+		}
+		sources := []struct {
+			name     string
+			segments []string
+		}{
+			{name: "backend route", segments: backend},
+			{name: "SPA route (reservedTopLevelRoutes.json)", segments: spa},
+		}
+		for _, source := range sources {
+			for _, segment := range source.segments {
+				t.Run(segment, func(t *testing.T) {
+					reserved := tree.IsReservedAtRoot(segment)
+					switch {
+					case unreservedTopLevelRoutes[segment] && reserved:
+						t.Errorf("/%s is reserved now; remove it from unreservedTopLevelRoutes", segment)
+					case !unreservedTopLevelRoutes[segment] && !reserved:
+						t.Errorf("%s /%s is not reserved at the root; add %q to rootReservedSlugs in internal/core/tree/slug_service.go", source.name, segment, segment)
+					}
+				})
+			}
+		}
+	})
+
+	t.Run("root-reserved slugs have a route", func(t *testing.T) {
+		routes := append(slices.Clone(backend), spa...)
+		for _, slug := range tree.RootReservedSlugs() {
+			t.Run(slug, func(t *testing.T) {
+				hasRoute := slices.Contains(routes, slug)
 				switch {
-				case unreservedTopLevelRoutes[segment] && reserved:
-					t.Errorf("/%s is reserved now; remove it from unreservedTopLevelRoutes", segment)
-				case !unreservedTopLevelRoutes[segment] && !reserved:
-					t.Errorf("%s /%s is not reserved at the root; add %q to rootReservedSlugs in internal/core/tree/slug_service.go", source.name, segment, segment)
+				case hasRoute && legacyRootReservedSlugs[slug]:
+					t.Errorf("%q has a route now; remove it from legacyRootReservedSlugs", slug)
+				case !hasRoute && !legacyRootReservedSlugs[slug]:
+					t.Errorf("rootReservedSlugs in internal/core/tree/slug_service.go has %q, but no backend or SPA route starts with it; "+
+						"remove it, or keep it as a reviewed entry in legacyRootReservedSlugs", slug)
 				}
 			})
 		}
-	}
-}
-
-func TestReservedSlugs_RootReservedSlugs_HaveARoute(t *testing.T) {
-	routes := append(backendTopLevelRoutes(t), spaTopLevelRoutes(t)...)
-	for _, slug := range tree.RootReservedSlugs() {
-		t.Run(slug, func(t *testing.T) {
-			hasRoute := slices.Contains(routes, slug)
-			switch {
-			case hasRoute && legacyRootReservedSlugs[slug]:
-				t.Errorf("%q has a route now; remove it from legacyRootReservedSlugs", slug)
-			case !hasRoute && !legacyRootReservedSlugs[slug]:
-				t.Errorf("rootReservedSlugs in internal/core/tree/slug_service.go has %q, but no backend or SPA route starts with it; "+
-					"remove it, or keep it as a reviewed entry in legacyRootReservedSlugs", slug)
-			}
-		})
-	}
+	})
 }
