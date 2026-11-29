@@ -24,17 +24,34 @@ const flagCombinations = [false, true].flatMap((isReadOnlyViewer) =>
   ),
 )
 
-// topLevelSegments returns the first literal path segment of every top-level
-// route: '/p/:id/:slug?' gives 'p'; '/', '*' and params give nothing.
+type RouteLike = { path?: string; children?: RouteLike[] }
+
+// addFirstSegments adds the first literal segment of every route's full path,
+// nested ones included: a child of a pathless layout route or of '/' starts a
+// top-level URL too. '/p/:id/:slug?' gives 'p'; '/', '*' and params give
+// nothing.
+function addFirstSegments(
+  routes: RouteLike[],
+  parentPath: string,
+  segments: Set<string>,
+) {
+  for (const route of routes) {
+    const path = route.path ?? ''
+    const fullPath = path.startsWith('/')
+      ? path
+      : `${parentPath.replace(/\/$/, '')}/${path}`
+    const first = fullPath.replace(/^\/+/, '').split('/')[0]
+    if (first && first !== '*' && !first.startsWith(':')) {
+      segments.add(first)
+    }
+    addFirstSegments(route.children ?? [], fullPath, segments)
+  }
+}
+
 function topLevelSegments(): Set<string> {
   const segments = new Set<string>()
   for (const flags of flagCombinations) {
-    for (const route of createLeafWikiRouter(...flags).routes) {
-      const first = (route.path ?? '').replace(/^\//, '').split('/')[0]
-      if (first && first !== '*' && !first.startsWith(':')) {
-        segments.add(first)
-      }
-    }
+    addFirstSegments(createLeafWikiRouter(...flags).routes, '', segments)
   }
   return segments
 }
