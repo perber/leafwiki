@@ -1,10 +1,6 @@
 package http_test
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,44 +16,11 @@ import (
 // is unreachable. These tests fail when a route is added without reserving its
 // name, and when a reservation outlives its route.
 
-// legacyRootReservedSlugs have no route, but stay reserved: dropping a
-// reservation and adding it again later would hit pages created in between.
-var legacyRootReservedSlugs = map[string]bool{
-	"edit": true,
-	"user": true,
-}
-
 // unreservedTopLevelRoutes are known gaps: routes whose name a top-level page
 // can still take, which shadows it. Each entry is not reserved yet; tracked as
 // a follow-up issue (reserve avatars, behaviour change).
 var unreservedTopLevelRoutes = map[string]bool{
 	"avatars": true, // /avatars/:userId, internal/wiki/avatar/routes.go
-}
-
-// spaTopLevelRoutes reads the SPA's top-level route segments, which
-// ui/leafwiki-ui/src/features/router/reservedTopLevelRoutes.test.ts keeps in
-// sync with router.tsx.
-func spaTopLevelRoutes(t *testing.T) []string {
-	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate reserved_slugs_test.go")
-	}
-	path := filepath.Join(filepath.Dir(file), "..", "..", "ui", "leafwiki-ui", "src", "features", "router", "reservedTopLevelRoutes.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read SPA route list: %v", err)
-	}
-	var doc struct {
-		Segments []string `json:"segments"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatalf("decode %s: %v", path, err)
-	}
-	if len(doc.Segments) == 0 {
-		t.Fatalf("%s lists no segments", path)
-	}
-	return doc.Segments
 }
 
 // routeOptionSets are the router configurations backendFirstSegments merges,
@@ -135,7 +98,8 @@ func topLevelNames(segments []string) []string {
 func TestReservedSlugs_TopLevelNames_MatchRoutes(t *testing.T) {
 	segments := backendFirstSegments(t)
 	backend := topLevelNames(segments)
-	spa := spaTopLevelRoutes(t)
+	spa := httpinternal.SPATopLevelSegments
+	reserved := httpinternal.ReservedTopLevelSegments()
 
 	t.Run("router fixture registers conditional routes", func(t *testing.T) {
 		for _, want := range []string{"api", "assets", "static", "favicon.svg", "custom.css", "branding", "avatars"} {
@@ -154,38 +118,61 @@ func TestReservedSlugs_TopLevelNames_MatchRoutes(t *testing.T) {
 		sources := []struct {
 			name     string
 			segments []string
+			fix      string
 		}{
-			{name: "backend route", segments: backend},
-			{name: "SPA route (reservedTopLevelRoutes.json)", segments: spa},
+			{name: "backend route", segments: backend, fix: "serverTopLevelSegments in internal/http/reserved_top_level.go"},
+			{name: "SPA route", segments: spa, fix: "internal/http/reserved_top_level_spa_routes.json"},
 		}
 		for _, source := range sources {
 			for _, segment := range source.segments {
 				t.Run(segment, func(t *testing.T) {
-					reserved := tree.IsReservedAtRoot(segment)
+					reserved := slices.Contains(reserved, segment)
 					switch {
 					case unreservedTopLevelRoutes[segment] && reserved:
 						t.Errorf("/%s is reserved now; remove it from unreservedTopLevelRoutes", segment)
 					case !unreservedTopLevelRoutes[segment] && !reserved:
-						t.Errorf("%s /%s is not reserved at the root; add %q to rootReservedSlugs in internal/core/tree/slug_service.go", source.name, segment, segment)
+						t.Errorf("%s /%s is not reserved at the root; add %q to %s", source.name, segment, segment, source.fix)
 					}
 				})
 			}
 		}
 	})
 
-	t.Run("root-reserved slugs have a route", func(t *testing.T) {
+	t.Run("reserved segments have a route", func(t *testing.T) {
 		routes := append(slices.Clone(backend), spa...)
-		for _, slug := range tree.RootReservedSlugs() {
-			t.Run(slug, func(t *testing.T) {
-				hasRoute := slices.Contains(routes, slug)
+		for _, segment := range reserved {
+			t.Run(segment, func(t *testing.T) {
+				hasRoute := slices.Contains(routes, segment)
+				legacy := slices.Contains(httpinternal.LegacyReservedTopLevel, segment)
 				switch {
-				case hasRoute && legacyRootReservedSlugs[slug]:
-					t.Errorf("%q has a route now; remove it from legacyRootReservedSlugs", slug)
-				case !hasRoute && !legacyRootReservedSlugs[slug]:
-					t.Errorf("rootReservedSlugs in internal/core/tree/slug_service.go has %q, but no backend or SPA route starts with it; "+
-						"remove it, or keep it as a reviewed entry in legacyRootReservedSlugs", slug)
+				case hasRoute && legacy:
+					t.Errorf("%q has a route now; remove it from legacyReservedTopLevel in internal/http/reserved_top_level.go", segment)
+				case !hasRoute && !legacy:
+					t.Errorf("ReservedTopLevelSegments() has %q, but no backend or SPA route starts with it; "+
+						"remove it from internal/http/reserved_top_level.go, or keep it as a reviewed entry in legacyReservedTopLevel", segment)
 				}
 			})
+		}
+	})
+
+	t.Run("server segments have a backend route", func(t *testing.T) {
+		for _, segment := range httpinternal.ServerTopLevelSegments {
+			if !slices.Contains(backend, segment) {
+				t.Errorf("serverTopLevelSegments has %q, but no backend route starts with it", segment)
+			}
+		}
+	})
+
+	t.Run("tree reserves the declared segments at the root", func(t *testing.T) {
+		for _, segment := range reserved {
+			if !tree.IsReservedAtRoot(segment) {
+				t.Errorf("%q is declared but not reserved by the tree", segment)
+			}
+		}
+		for _, slug := range tree.RootReservedSlugs() {
+			if !slices.Contains(reserved, slug) {
+				t.Errorf("the tree reserves %q, which internal/http/reserved_top_level.go does not declare", slug)
+			}
 		}
 	})
 }

@@ -277,7 +277,7 @@ the slice you are in, don't invent a new one.
 - A top-level page has the URL `/<slug>`, so the first segment of every top-level route
   (backend or SPA) is reserved as a slug directly under the root, and structural names
   (`index`, `assets`) at every level (`internal/core/tree/slug_service.go`). A new SPA route
-  goes into `ui/leafwiki-ui/src/features/router/reservedTopLevelRoutes.json`;
+  goes into `internal/http/reserved_top_level_spa_routes.json`;
   `reservedTopLevelRoutes.test.ts`, `internal/http/reserved_slugs_test.go` and the reserved-slug
   tests in `slug_service_test.go` fail and name the list to extend.
 - The API is reachable from outside via API keys. Renaming a route or changing a response

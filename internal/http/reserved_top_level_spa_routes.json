@@ -1,0 +1,14 @@
+{
+  "description": "First path segment of every top-level SPA route in ui/leafwiki-ui/src/features/router/router.tsx. Embedded by internal/http/reserved_top_level.go, which reserves each one as a slug directly under the root. Checked by ui/leafwiki-ui/src/features/router/reservedTopLevelRoutes.test.ts and internal/http/reserved_slugs_test.go. The UI reads this file only in tests.",
+  "segments": [
+    "accept-invite",
+    "e",
+    "forgot-password",
+    "history",
+    "login",
+    "p",
+    "reset-password",
+    "settings",
+    "users"
+  ]
+}
