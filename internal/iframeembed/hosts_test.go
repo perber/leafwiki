@@ -26,6 +26,8 @@ func TestParseHosts_ValidLists_ReturnNormalizedHosts(t *testing.T) {
 		{name: "hyphen inside a label", raw: "my-embeds.example-host.org", want: []string{"my-embeds.example-host.org"}},
 		{name: "63-character label", raw: strings.Repeat("a", 63) + ".example", want: []string{strings.Repeat("a", 63) + ".example"}},
 		{name: "253-character name", raw: name253(), want: []string{name253()}},
+		{name: "tabs and newlines around entries", raw: "\ta.example\n,\r\nb.example\t", want: []string{"a.example", "b.example"}},
+		{name: "duplicates beyond the limit collapse before counting", raw: manyHosts(MaxHosts) + "," + manyHosts(MaxHosts), want: strings.Split(manyHosts(MaxHosts), ",")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,6 +72,17 @@ func TestParseHosts_InvalidEntries_FailWithInvalidHostCode(t *testing.T) {
 		{name: "IPv4 address", raw: "192.168.0.1"},
 		{name: "numeric last label", raw: "host.123"},
 		{name: "IPv6 address", raw: "[::1]"},
+		{name: "IPv6 address without brackets", raw: "::1"},
+		{name: "CRLF header injection", raw: "a.example\r\nX-Injected: 1"},
+		{name: "CSP directive injection", raw: "a.example; script-src *"},
+		{name: "CSP wildcard source", raw: "*"},
+		{name: "CSP scheme source", raw: "https:"},
+		{name: "CSP keyword source", raw: "'self'"},
+		{name: "tab inside", raw: "a.\texample"},
+		{name: "NUL byte", raw: "a.example\x00"},
+		{name: "percent-encoded dot", raw: "a%2eexample"},
+		{name: "backslash", raw: "a.example\\evil"},
+		{name: "full-width dot", raw: "a\u3002example"},
 		{name: "one bad entry fails the list", raw: "www.youtube-nocookie.com,bad_host"},
 		{name: "51 entries", raw: manyHosts(51)},
 	}
