@@ -42,7 +42,7 @@ func (linkTransformer) Transform(doc *ast.Document, _ text.Reader, pc parser.Con
 // protocol-relative URLs are returned unchanged; the sanitizer filters them.
 func resolveHref(opt *Options, raw []byte) []byte {
 	dest := string(util.URLEscape(raw, true))
-	if strings.HasPrefix(dest, "assets/") || strings.HasPrefix(dest, "/assets/") {
+	if strings.HasPrefix(dest, markdown.AssetLinkPrefix) || strings.HasPrefix(dest, "/"+markdown.AssetLinkPrefix) {
 		return []byte(opt.BasePath + "/" + strings.TrimPrefix(dest, "/"))
 	}
 	if dest == "" || strings.HasPrefix(dest, "#") || schemeRe.MatchString(dest) || isProtocolRelative(dest) {
@@ -71,9 +71,9 @@ func resolveHref(opt *Options, raw []byte) []byte {
 func resolveSrc(opt *Options, raw []byte) []byte {
 	dest := string(util.URLEscape(raw, true))
 	switch {
-	case strings.HasPrefix(dest, "/assets/"), strings.HasPrefix(dest, "/api/"):
+	case strings.HasPrefix(dest, "/"+markdown.AssetLinkPrefix), strings.HasPrefix(dest, "/api/"):
 		return []byte(opt.BasePath + dest)
-	case strings.HasPrefix(dest, "assets/"):
+	case strings.HasPrefix(dest, markdown.AssetLinkPrefix):
 		return []byte(opt.BasePath + "/" + dest)
 	}
 	return raw

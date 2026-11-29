@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+// AssetLinkPrefix starts a relative link to a page asset (assets/<page-id>/<file>);
+// with a leading slash it is the absolute form. Such a link is read as an asset
+// link at any depth, which is why no page may have the slug assets.
+const AssetLinkPrefix = "assets/"
+
 // wikiLinkRe matches [[Target]] and [[Target|Alias]] syntax.
 // Capture group 1 is the target (title or path hint), group 2 the optional alias.
 // \S as first character rejects bash-style [[ -n ... ]] conditionals (which always
