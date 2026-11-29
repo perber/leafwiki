@@ -1301,20 +1301,70 @@ func TestBuildFuzzyQuery_NeverProducesSyntaxErrorForMixedPunctuationAndOperators
 		"foo AND bar,baz",
 		`"foo" bar,baz`,
 		"it's* thing",
-		`"foo*`, // unbalanced quote directly adjacent to an operator character
-		// NB: "(foo) bar,baz" is deliberately not covered here — it hits a
-		// separate, pre-existing FTS5 grammar quirk unrelated to #1577: a
-		// parenthesized group followed by any other juxtaposed term (with no
-		// explicit AND/OR) is already a syntax error before this fix too,
-		// since the pre-#1577 code trusted anything containing "(" and
-		// passed it through unescaped. It needs its own fix in the query
-		// sanitizer, so it is left out of this regression test.
+		`"foo*`,         // unbalanced quote directly adjacent to an operator character
+		"(foo) bar,baz", // a group next to a literal field (see TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd)
 	}
 
 	for _, q := range queries {
 		if _, err := index.Search(t.Context(), q, nil, 0, 10); err != nil {
 			t.Errorf("Search(%q) returned an error instead of a result: %v", q, err)
 		}
+	}
+}
+
+// TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd is the
+// regression test for FTS5 having no implicit AND across a parenthesized
+// group boundary: `(foo) bar`, `foo (bar)` and `(foo) (bar)` are syntax
+// errors, and a column filter is rewritten into such a group, so
+// `alpha content:bravo` failed the same way. Each query must not error and
+// must match only the pages that satisfy both sides.
+func TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd(t *testing.T) {
+	index := newTestIndex(t)
+
+	pages := []struct{ id, title, content string }{
+		{"p1", "First", "here syntax alpha bravo foo"},
+		{"p2", "Second", "here alpha quoted phrase"},
+		{"p3", "bar Third", "syntax bravo zulu foobar"},
+	}
+	for _, p := range pages {
+		if err := index.IndexPage("notes/"+p.id, "notes/"+p.id+".md", p.id, p.title, tree.NodeKindPage, p.content); err != nil {
+			t.Fatalf("failed to index %s: %v", p.id, err)
+		}
+	}
+
+	tests := []struct {
+		name  string
+		query string
+		want  []string
+	}{
+		{name: "literal then group", query: "here (syntax OR nothing)", want: []string{"p1"}},
+		{name: "group then literal", query: "(syntax OR nothing) here", want: []string{"p1"}},
+		{name: "literal then column filter", query: "alpha content:bravo", want: []string{"p1"}},
+		{name: "column filter then literal", query: "content:bravo alpha", want: []string{"p1"}},
+		{name: "prefix operator then column filter", query: "foo* title:bar", want: []string{"p3"}},
+		{name: "group then literal with OR alternatives", query: "(alpha OR zulu) bravo", want: []string{"p1", "p3"}},
+		{name: "column filter then group", query: "content:bravo (alpha OR zulu)", want: []string{"p1", "p3"}},
+		{name: "group then group", query: "(here OR zulu) (foo OR syntax)", want: []string{"p1", "p3"}},
+		{name: "quoted phrase then group", query: `"quoted phrase" (alpha OR zulu)`, want: []string{"p2"}},
+		{name: "nested group after a word", query: "(here (syntax OR nothing))", want: []string{"p1"}},
+		{name: "group and literal around a punctuation-only field", query: "(syntax OR nothing) , here", want: []string{"p1"}},
+		{name: "explicit keyword next to a group stays as typed", query: "(syntax OR nothing) AND here", want: []string{"p1"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := index.Search(t.Context(), tc.query, nil, 0, 10)
+			if err != nil {
+				t.Fatalf("Search(%q) returned an error instead of a result: %v", tc.query, err)
+			}
+			got := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				got = append(got, item.PageID)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Search(%q) = %v, want %v", tc.query, got, tc.want)
+			}
+		})
 	}
 }
 
