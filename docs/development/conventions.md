@@ -274,6 +274,12 @@ the slice you are in, don't invent a new one.
   ([ADR-0004](./adr/0004-resync-progress-via-polling.md)). Used by resync, restore, search
   indexing, snapshots.
 - Every route states its role middleware explicitly; mutating routes go through CSRF.
+- A top-level page has the URL `/<slug>`, so the first segment of every top-level route
+  (backend or SPA) is reserved as a slug directly under the root, and structural names
+  (`index`, `assets`) at every level (`internal/core/tree/slug_service.go`). A new SPA route
+  goes into `ui/leafwiki-ui/src/features/router/reservedTopLevelRoutes.json`;
+  `reservedTopLevelRoutes.test.ts`, `internal/http/reserved_slugs_test.go` and the reserved-slug
+  tests in `slug_service_test.go` fail and name the list to extend.
 - The API is reachable from outside via API keys. Renaming a route or changing a response
   shape is a breaking change: keep the old route as an alias for at least one minor release and
   note it in the release notes.

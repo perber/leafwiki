@@ -2,7 +2,11 @@ package tree
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/perber/wiki/internal/core/markdown"
 )
 
 func TestSlugService_GenerateUniqueChildSlug(t *testing.T) {
@@ -254,5 +258,75 @@ func TestSlugService_ValidateSlugChange(t *testing.T) {
 				t.Fatalf("ValidateSlugChange(%q) = %v, wantReserved %v", tc.slug, err, tc.wantReserved)
 			}
 		})
+	}
+}
+
+// structuralSlugs are the names with a meaning at every level of the tree,
+// each derived from the convention that gives it one: reservedSlugs must hold
+// exactly these.
+var structuralSlugs = map[string]string{
+	strings.TrimSuffix(indexFilename, ".md"):          "indexFilename: <dir>/index.md is a section's own content",
+	strings.TrimSuffix(markdown.AssetLinkPrefix, "/"): "markdown.AssetLinkPrefix: a relative assets/... link is an asset link at any depth",
+}
+
+func TestSlugService_StructuralNames_ReservedAtEveryLevel(t *testing.T) {
+	root := &PageNode{ID: "root"}
+	docs := &PageNode{ID: "docs", Slug: "docs", Parent: root}
+	deep := &PageNode{ID: "deep", Slug: "deep", Parent: docs}
+	s := NewSlugService()
+	for slug, convention := range structuralSlugs {
+		t.Run(slug, func(t *testing.T) {
+			for _, parent := range []*PageNode{root, docs, deep} {
+				if err := s.ValidateChildSlug(parent, slug); err == nil {
+					t.Errorf("ValidateChildSlug(%s, %q) = nil; add it to reservedSlugs in slug_service.go (%s)", parent.ID, slug, convention)
+				}
+			}
+			if !IsReservedAtRoot(slug) {
+				t.Errorf("IsReservedAtRoot(%q) = false", slug)
+			}
+		})
+	}
+}
+
+func TestSlugService_ReservedSlugs_AreStructuralNames(t *testing.T) {
+	for slug := range reservedSlugs {
+		if _, ok := structuralSlugs[slug]; !ok {
+			t.Errorf("reservedSlugs has %q, which no every-level convention needs; a route name belongs in rootReservedSlugs", slug)
+		}
+	}
+}
+
+func TestSlugService_IsReservedAtRoot_MatchesRouteAndStructuralNamesInAnyCase(t *testing.T) {
+	tests := []struct {
+		slug string
+		want bool
+	}{
+		{slug: "settings", want: true},
+		{slug: "Settings", want: true},
+		{slug: "edit", want: true},
+		{slug: "index", want: true},
+		{slug: "ASSETS", want: true},
+		{slug: "guide"},
+		{slug: "settings-old"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.slug, func(t *testing.T) {
+			if got := IsReservedAtRoot(tc.slug); got != tc.want {
+				t.Fatalf("IsReservedAtRoot(%q) = %v, want %v", tc.slug, got, tc.want)
+			}
+		})
+	}
+}
+
+// testRootReservedSlugs (root_reserved_slug_test.go) is the explicit list.
+func TestSlugService_RootReservedSlugs_ReturnsEveryNameSortedInANewSlice(t *testing.T) {
+	got := RootReservedSlugs()
+	want := slices.Sorted(slices.Values(testRootReservedSlugs))
+	if !slices.Equal(got, want) {
+		t.Fatalf("RootReservedSlugs() = %v, want %v (sorted)", got, want)
+	}
+	got[0] = "changed"
+	if RootReservedSlugs()[0] == "changed" {
+		t.Fatal("RootReservedSlugs() returns shared storage")
 	}
 }
