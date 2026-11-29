@@ -182,8 +182,8 @@ resync-derived state.
   provider pattern (`Provider` returns all of them as one `Settings` value, `Fixed` for tests,
   `Defaults()` for a fresh instance and the router's built-in default). The default-on panel
   flags are pointers on disk, so a file written before they existed reads as shown.
-  `GET /api/config` merges `Settings.ConfigFields()` in flat, so a new display setting needs no
-  change in the HTTP layer. Writes go through `Service.Update(Patch)` (pointer fields, all
+  `Provider` is a `ConfigFieldsProvider` of the router, so `GET /api/config` merges
+  `Settings.ConfigFields()` in flat and a new display setting needs no change in the HTTP layer. Writes go through `Service.Update(Patch)` (pointer fields, all
   validated before one write); `IsInvalidInput` tells the HTTP layer which codes are 400s.
 - **`internal/favorites`** — per-user private favorited-pages list. `favorites_store.go`
   (`favorites.db`, own file). Explicitly documented in its own package doc comment as *not*
@@ -237,6 +237,9 @@ resync-derived state.
   `reserved_top_level.go` declares the top-level URL namespace (`ReservedTopLevelSegments`:
   server segments, the SPA route segments embedded from `reserved_top_level_spa_routes.json`,
   legacy reservations) that pages directly under the root may not take as their slug.
+  `config_fields.go` defines `ConfigFieldsProvider`: the providers in
+  `RouterOptions.ConfigFields` (filled in `cmd/leafwiki`) add their fields to `GET /api/config`,
+  read per request; the built-in fields are in `baseConfig` (`internal/wiki/auth/routes.go`).
   `registrar.go` defines
   the `RouteRegistrar` interface and `RouterContext` (engine, auth cookie manager, CSRF cookie
   manager, options; `APIAuthGroup`, `APIReadGroup`, and `CapabilityGroup` for identity-free

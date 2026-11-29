@@ -82,6 +82,7 @@ Rules:
    | `ShellResponder` / `ShellContributor` on `FrontendConfig` | `internal/http/shell.go` | the HTML document served for SPA routes: title, head and `#root` markup, or another response ([ADR-0017](./adr/0017-spa-shell-contributors.md)) |
    | Top-level URL namespace (`serverTopLevelSegments`, `reserved_top_level_spa_routes.json`) | `internal/http/reserved_top_level.go` | a new top-level route reserves its first segment as a root slug; the composition root injects it into the tree ([ADR-0027](./adr/0027-reserved-top-level-segments.md)) |
    | `Provider` interfaces + `settings.Value` (`Managed`/`Fixed`) | `internal/publicaccess`, `internal/pagedisplay`, `internal/core/settings` | instance settings changeable at runtime or pinned by a flag |
+   | `ConfigFieldsProvider` in `RouterOptions.ConfigFields` | `internal/http/config_fields.go` | fields a feature adds to `GET /api/config` for the frontend (`internal/pagedisplay`) |
    | Narrow consumer interfaces | e.g. `importer.ImporterWiki` | a package depends on what it needs, not on `*wiki.Wiki` |
    | State store registration (`stateDBs` + `restore.SwappableStore`) | `internal/restore/swap.go`, `Wiki.StateStores` | a new SQLite store with real state joins snapshots and live restore ([ADR-0016](./adr/0016-state-store-registration.md)) |
    | Scoped readers (`ReadScope` + one reader per resource) | `internal/scopedread` | reading part of the wiki for a caller that may not see all of it ([ADR-0015](./adr/0015-scoped-read-boundary.md)) |

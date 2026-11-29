@@ -150,12 +150,10 @@ type RouterOptions struct {
 	// every page), read per request so it can be toggled at runtime with no
 	// restart. nil is treated as a fixed-false provider. See internal/publicaccess.
 	PublicAccess publicaccess.Provider
-	// PageDisplay holds the instance-wide page display settings (e.g.
-	// "always show table of contents"), read per request so an admin can
-	// change them at runtime with no restart. /api/config exposes all of
-	// them. nil is treated as a provider of the zero settings. See
-	// internal/pagedisplay.
-	PageDisplay             pagedisplay.Provider
+	// ConfigFields contribute fields to GET /api/config, read per request
+	// (see ConfigFieldsProvider). nil is treated as the default page display
+	// settings only, so an embedder that wires nothing still sends them.
+	ConfigFields            []ConfigFieldsProvider
 	EditorLimit             int                      // Max admin+editor users allowed; 0 = unlimited
 	InjectCodeInHeader      string                   // Raw HTML/JS code to inject into the <head> tag
 	CustomStylesheet        string                   // Path to a custom CSS file (resolved by wiki before passing)
@@ -227,8 +225,8 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 		opts.PublicAccess = publicaccess.Fixed(false)
 	}
 
-	if opts.PageDisplay == nil {
-		opts.PageDisplay = pagedisplay.Fixed(pagedisplay.Defaults())
+	if opts.ConfigFields == nil {
+		opts.ConfigFields = []ConfigFieldsProvider{pagedisplay.Fixed(pagedisplay.Defaults())}
 	}
 
 	if Environment == "production" {
