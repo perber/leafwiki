@@ -297,37 +297,8 @@ func TestAssetRoutes_Upload_NotMultipart(t *testing.T) {
 	}
 }
 
-// uploadWithCSRFFormField sends an upload as the editor whose CSRF token is
-// the csrf_token form field before the file part, with the CSRF cookie and no
-// X-CSRF-Token header.
-func (f *assetsFixture) uploadWithCSRFFormField(filename, content string) *httptest.ResponseRecorder {
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	if err := w.WriteField("csrf_token", csrfToken); err != nil {
-		panic(err)
-	}
-	part, err := w.CreateFormFile("file", filename)
-	if err != nil {
-		panic(err)
-	}
-	if _, err := part.Write([]byte(content)); err != nil {
-		panic(err)
-	}
-	if err := w.Close(); err != nil {
-		panic(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, f.assetsURL(f.pageID), &buf)
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: "leafwiki_at", Value: f.editorToken})
-	req.AddCookie(&http.Cookie{Name: "leafwiki_csrf", Value: csrfToken})
-	rec := httptest.NewRecorder()
-	f.router.ServeHTTP(rec, req)
-	return rec
-}
-
 // TestAssetRoutes_Upload_SizeLimit pins the upload limit of the router options:
-// a file below it is stored, one above it is a 413 asset_file_too_large. The
-// csrf_token form field is accepted as a CSRF fallback for a small upload.
+// a file below it is stored, one above it is a 413 asset_file_too_large.
 func TestAssetRoutes_Upload_SizeLimit(t *testing.T) {
 	f := newAssetsRouter(t, httpinternal.RouterOptions{MaxAssetUploadSizeBytes: 1024})
 
@@ -335,10 +306,6 @@ func TestAssetRoutes_Upload_SizeLimit(t *testing.T) {
 	assertResponse(t, f.upload(f.pageID, "file", "big.txt", strings.Repeat("a", 2048)), http.StatusRequestEntityTooLarge,
 		`{"error":{"code":"asset_file_too_large","message":"File too large","template":"file too large"}}`)
 	assertFileExists(t, f.onDisk("big.txt"), false)
-
-	t.Run("csrf_token form field", func(t *testing.T) {
-		assertResponse(t, f.uploadWithCSRFFormField("form-small.txt", "ab"), http.StatusCreated, `{"file":"`+f.assetURL("form-small.txt")+`"}`)
-	})
 }
 
 // TestAssetRoutes_Upload_StoredName pins the name an upload is stored under:

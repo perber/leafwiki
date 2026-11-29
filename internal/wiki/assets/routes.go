@@ -80,7 +80,7 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 //
 //	@Summary		Upload an asset to a page
 //	@Description	Stores one file, sent as the multipart form field "file", in the page's asset folder and answers 201 with its URL. The stored name may differ from the uploaded one (a duplicate gets a numeric suffix, spaces and other unsafe characters are normalized, a directory part is dropped), so use the returned URL. The size limit is --max-asset-upload-size (default 50MiB); an upload over it answers 413 asset_file_too_large. A body that is not valid multipart (JSON, empty, a multipart type without boundary) answers 413 asset_file_too_large as well; a valid multipart body without a "file" part answers 400.
-//	@Description	Access: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header (or csrf_token form field); API keys skip CSRF.
+//	@Description	Access: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF.
 //	@Tags			assets
 //	@Accept			mpfd
 //	@Produce		json
@@ -164,7 +164,7 @@ func (r *Routes) handleList(c *gin.Context) {
 //
 //	@Summary		Rename an asset of a page
 //	@Description	Renames one file in the page's asset folder and answers with its new URL. The extension cannot change, the old name must be a plain file name without a path, and the new name without its extension must be a valid slug (letters, digits, hyphens and underscores, not starting or ending with a hyphen, no consecutive hyphens, not a reserved word); it is not normalized. The response carries the URL of the renamed file.
-//	@Description	Access: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header (or csrf_token form field); API keys skip CSRF.
+//	@Description	Access: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF.
 //	@Tags			assets
 //	@Accept			json
 //	@Produce		json
@@ -206,7 +206,7 @@ func (r *Routes) handleRename(c *gin.Context) {
 //
 //	@Summary		Delete an asset of a page
 //	@Description	Deletes one file from the page's asset folder. A page without an asset folder answers 404 asset_not_found. An empty name or one containing an encoded slash never reaches the handler: the router answers a plain-text 404.
-//	@Description	Access: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header (or csrf_token form field); API keys skip CSRF.
+//	@Description	Access: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it, anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF.
 //	@Tags			assets
 //	@Produce		json
 //	@Security		BearerAuth
