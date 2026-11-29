@@ -99,6 +99,9 @@ func TestSearchUseCase_Execute_RejectsOverLongQueries(t *testing.T) {
 		{name: "13 terms across field kinds fail", query: `(a OR b) NOT title:c,d "e f g" h* i,j k l m`, wantCode: ErrCodeSearchQueryTooLong},
 		{name: "13 column filter words fail", query: "title:a,b,c,d,e,f,g,h,i,j,k,l,m", wantCode: ErrCodeSearchQueryTooLong},
 		{name: "13 words in one quoted phrase fail", query: `"a b c d e f g h i j k l m"`, wantCode: ErrCodeSearchQueryTooLong},
+		{name: "12 terms across a NEAR call and a group pass", query: "NEAR(a b c d e f g) (h i j k l)", wantCode: ErrCodeSearchUnavailable},
+		{name: "13 terms across a NEAR call and a group fail", query: "NEAR(a b c d e f g) (h i j k l m)", wantCode: ErrCodeSearchQueryTooLong},
+		{name: "13 terms across two NEAR calls and a group fail", query: "NEAR(a b c d e, 3) NEAR(f g h i j) (k l m)", wantCode: ErrCodeSearchQueryTooLong},
 		{name: "boolean keywords don't count", query: "a OR b OR c OR d OR e OR f OR g OR h OR i OR j OR k OR l", wantCode: ErrCodeSearchUnavailable},
 		{name: "over-long query with tags is still rejected", query: strings.Repeat("pi ", 13), tags: []string{"docs"}, wantCode: ErrCodeSearchQueryTooLong},
 	}
