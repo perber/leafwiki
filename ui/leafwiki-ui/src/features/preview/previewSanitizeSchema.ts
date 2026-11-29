@@ -1,10 +1,11 @@
-import { defaultSchema } from 'rehype-sanitize'
+import { defaultSchema, type Options as Schema } from 'rehype-sanitize'
 
 // Sanitizer schema for rendered markdown: the default GitHub schema plus the
 // wikilink protocols, media tags and the attributes LeafWiki's own plugins add.
-// Only MarkdownPreview passes it to rehype-sanitize. Never mutate it: its nested
-// arrays are shared with rehype-sanitize's defaultSchema.
-export const previewSanitizeSchema = {
+// Only MarkdownPreview passes it to rehype-sanitize. It is a deep copy, frozen
+// all the way down, so no import can widen what the sanitizer lets through;
+// rehype-sanitize's own defaultSchema stays untouched.
+export const previewSanitizeSchema: Schema = frozenCopy({
   ...defaultSchema,
   clobberPrefix: '',
   protocols: {
@@ -60,4 +61,19 @@ export const previewSanitizeSchema = {
       'preload',
     ],
   },
+})
+
+// frozenCopy returns a deep copy of value with every array and plain object
+// frozen. RegExps (attribute value patterns) are shared, not frozen: freezing
+// one makes its lastIndex read-only.
+function frozenCopy<T>(value: T): T {
+  if (value === null || typeof value !== 'object' || value instanceof RegExp) {
+    return value
+  }
+  const copy = Array.isArray(value)
+    ? value.map((item: unknown) => frozenCopy(item))
+    : Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, frozenCopy(item)]),
+      )
+  return Object.freeze(copy) as T
 }
