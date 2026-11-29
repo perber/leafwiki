@@ -35,6 +35,62 @@ describe('MarkdownIframe', () => {
     expect(frame?.getAttribute('title')).toBe('Embedded content')
   })
 
+  // Guards the component itself, not only the sanitizer in front of it: even
+  // if a schema change let more attributes through, none of them reach the
+  // frame or the card.
+  it.each([
+    { name: 'an allowed host', src: allowedSrc },
+    { name: 'a host that is not allowed', src: 'https://evil.example/x' },
+  ])('never passes extra props through for $name', ({ src }) => {
+    const onLoad = vi.fn()
+    const extra = {
+      src,
+      srcDoc: '<script>window.__xss = 1</script>',
+      sandbox: 'allow-top-navigation',
+      allow: 'camera; microphone',
+      name: 'cookie',
+      id: 'root',
+      className: 'fixed inset-0 z-50',
+      style: { position: 'fixed' },
+      onLoad,
+      referrerPolicy: 'unsafe-url',
+      allowFullScreen: false,
+      credentialless: 'true',
+    } as unknown as Parameters<typeof MarkdownIframe>[0]
+    const { container } = render(<MarkdownIframe {...extra} />)
+
+    const elements = Array.from(container.querySelectorAll('*'))
+    for (const element of elements) {
+      for (const attribute of [
+        'srcdoc',
+        'name',
+        'id',
+        'credentialless',
+        'onload',
+      ]) {
+        expect(element.hasAttribute(attribute), attribute).toBe(false)
+      }
+      expect(element.className).not.toContain('fixed')
+      expect((element as HTMLElement).style.position).toBe('')
+    }
+    const frame = container.querySelector('iframe')
+    if (frame) {
+      expect(frame.getAttribute('sandbox')).toBe(FORCED_SANDBOX)
+      expect(frame.getAttribute('referrerpolicy')).toBe('strict-origin')
+    }
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
+  it('renders markup in the author title as text', () => {
+    const title = '<img src=x onerror="window.__xss = 1">'
+    const { container } = render(
+      <MarkdownIframe src="https://evil.example/x" title={title} />,
+    )
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByRole('link')).toHaveTextContent(title)
+  })
+
   it('uses the author title for the frame', () => {
     render(<MarkdownIframe src={allowedSrc} title="Intro video" />)
 

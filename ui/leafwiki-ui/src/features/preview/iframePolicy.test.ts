@@ -45,6 +45,46 @@ describe('resolveIframe', () => {
       src: 'https://bücher.example/x',
       want: 'https://xn--bcher-kva.example/x',
     },
+    {
+      name: 'an upper-case scheme',
+      src: 'HTTPS://player.vimeo.com/video/1',
+      want: 'https://player.vimeo.com/video/1',
+    },
+    {
+      name: 'a tab and a newline inside the scheme, which the parser removes',
+      src: 'ht\tt\nps://player.vimeo.com/video/1',
+      want: 'https://player.vimeo.com/video/1',
+    },
+    {
+      name: 'the default port with a leading zero',
+      src: 'https://player.vimeo.com:0443/video/1',
+      want: 'https://player.vimeo.com/video/1',
+    },
+    {
+      name: 'an empty userinfo',
+      src: 'https://:@player.vimeo.com/video/1',
+      want: 'https://player.vimeo.com/video/1',
+    },
+    {
+      name: 'a percent-encoded dot in the host',
+      src: 'https://player%2Evimeo.com/video/1',
+      want: 'https://player.vimeo.com/video/1',
+    },
+    {
+      name: 'full-width dots and enclosed letters (IDNA-mapped to the allowed host)',
+      src: 'https://\u24dflayer\u3002vimeo\u3002com/video/1',
+      want: 'https://player.vimeo.com/video/1',
+    },
+    {
+      name: 'quotes and markup in the path, re-serialized percent-encoded',
+      src: 'https://player.vimeo.com/x"onload="a#<script>',
+      want: 'https://player.vimeo.com/x%22onload=%22a#%3Cscript%3E',
+    },
+    {
+      name: 'a very long path',
+      src: `https://player.vimeo.com/${'a'.repeat(100_000)}`,
+      want: `https://player.vimeo.com/${'a'.repeat(100_000)}`,
+    },
   ])('embeds $name', ({ src, want }) => {
     expect(resolveIframe(src, allowed, pageOrigin)).toEqual({
       kind: 'embed',
@@ -94,6 +134,48 @@ describe('resolveIframe', () => {
       src: 'https://bücher.example.org/x',
       host: 'xn--bcher-kva.example.org',
       href: 'https://xn--bcher-kva.example.org/x',
+    },
+    {
+      name: 'a backslash before an @ that only the path holds',
+      src: 'https://evil.example\\@player.vimeo.com/',
+      host: 'evil.example',
+      href: 'https://evil.example/@player.vimeo.com/',
+    },
+    {
+      name: 'two trailing dots',
+      src: 'https://player.vimeo.com../video/1',
+      host: 'player.vimeo.com.',
+      href: 'https://player.vimeo.com./video/1',
+    },
+    {
+      name: 'an IPv4 literal',
+      src: 'https://127.0.0.1/x',
+      host: '127.0.0.1',
+      href: 'https://127.0.0.1/x',
+    },
+    {
+      name: 'a hex IPv4 literal',
+      src: 'https://0x7f.1/x',
+      host: '127.0.0.1',
+      href: 'https://127.0.0.1/x',
+    },
+    {
+      name: 'an IPv6 literal',
+      src: 'https://[::1]/x',
+      host: '[::1]',
+      href: 'https://[::1]/x',
+    },
+    {
+      name: 'the wiki itself with a trailing dot',
+      src: 'https://wiki.example.com./some-page',
+      host: 'wiki.example.com',
+      href: 'https://wiki.example.com/some-page',
+    },
+    {
+      name: 'the wiki itself in upper case',
+      src: 'https://WIKI.example.com/some-page',
+      host: 'wiki.example.com',
+      href: 'https://wiki.example.com/some-page',
     },
     {
       name: 'the wiki itself, even when listed',
@@ -181,6 +263,15 @@ describe('resolveIframe', () => {
     {
       name: 'a password in the URL',
       src: 'https://user:secret@player.vimeo.com/video/1',
+    },
+    {
+      name: 'an allowed host and port as userinfo',
+      src: 'https://player.vimeo.com:443@evil.example/x',
+    },
+    { name: 'whitespace only', src: '   ' },
+    {
+      name: 'a javascript: URL that contains an allowed URL',
+      src: 'javascript:https://player.vimeo.com/',
     },
   ])('blocks $name as invalid without a link', ({ src }) => {
     expect(resolveIframe(src, allowed, pageOrigin)).toEqual({

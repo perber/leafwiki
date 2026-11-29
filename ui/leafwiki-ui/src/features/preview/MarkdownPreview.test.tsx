@@ -1192,6 +1192,92 @@ describe('MarkdownPreview raw iframes', () => {
     expect(container.querySelector(`a[href="${allowedSrc}"]`)).not.toBeNull()
   })
 
+  // Wherever an iframe ends up after parsing and sanitizing, it only ever
+  // renders through MarkdownIframe: with the renderer's sandbox and none of
+  // the author's other attributes.
+  it.each([
+    {
+      name: 'upper- and mixed-case attributes',
+      content: `<IFRAME SRC="${allowedSrc}" SRCDOC="<script>window.__xss=1</script>" OnLoad="window.__xss=1" SANDBOX="allow-top-navigation" Name="cookie"></IFRAME>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe nested in an iframe',
+      content: `<iframe src="${allowedSrc}"><iframe src="https://evil.example/" srcdoc="<script>window.__xss=1</script>"></iframe></iframe>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside details',
+      content: `<details><summary>s</summary><iframe src="${allowedSrc}" onload="window.__xss=1"></iframe></details>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside a link',
+      content: `<a href="${allowedSrc}"><iframe src="${allowedSrc}" name="x"></iframe></a>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside a table cell',
+      content: `| a |\n|---|\n| <iframe src="${allowedSrc}" sandbox=""></iframe> |`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside svg foreignObject',
+      content: `<svg><foreignObject><iframe src="${allowedSrc}" srcdoc="<script>window.__xss=1</script>"></iframe></foreignObject></svg>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside math',
+      content: `<math><mi><iframe src="${allowedSrc}" onload="window.__xss=1"></iframe></mi></math>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside template',
+      content: `<template><iframe src="${allowedSrc}" srcdoc="x"></iframe></template>`,
+      frames: 0,
+    },
+    {
+      name: 'an iframe inside noscript',
+      // noscript is dropped, its content is kept.
+      content: `<noscript><iframe src="${allowedSrc}" srcdoc="x"></iframe></noscript>`,
+      frames: 1,
+    },
+    {
+      name: 'an entity-encoded javascript: src',
+      content: `<iframe src="jav&#x09;ascript:window.__xss=1"></iframe>`,
+      frames: 0,
+    },
+    {
+      name: 'an iframe in a code fence',
+      content: '```html\n<iframe src="' + allowedSrc + '"></iframe>\n```',
+      frames: 0,
+    },
+    {
+      name: 'an iframe in inline code',
+      content: '`<iframe src="' + allowedSrc + '"></iframe>`',
+      frames: 0,
+    },
+  ])('renders $name only through MarkdownIframe', ({ content, frames }) => {
+    const { container } = renderRouted(content)
+
+    const rendered = Array.from(container.querySelectorAll('iframe'))
+    expect(rendered).toHaveLength(frames)
+    for (const frame of rendered) {
+      expect(frame.getAttribute('sandbox')).toBe(
+        'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation',
+      )
+      expect(frame.getAttribute('src')).toBe(allowedSrc)
+      const attributes = frame.getAttributeNames()
+      expect(
+        attributes.filter(
+          (name) => name.startsWith('on') || ['srcdoc', 'name'].includes(name),
+        ),
+      ).toEqual([])
+    }
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
   it.each([
     { name: 'object', content: `<object data="${allowedSrc}"></object>` },
     { name: 'embed', content: `<embed src="${allowedSrc}">` },
