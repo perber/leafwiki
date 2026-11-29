@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"os"
 	"slices"
 	"testing"
@@ -74,6 +75,11 @@ func TestParseSPATopLevelSegments_RejectsBrokenFiles(t *testing.T) {
 		{name: "empty segment", data: `{"segments": ["login", ""]}`},
 		{name: "segment with a slash", data: `{"segments": ["p/x"]}`},
 		{name: "upper-case segment", data: `{"segments": ["Login"]}`},
+		// An editor that writes a BOM breaks the file; it must fail here,
+		// not only as a panic at startup.
+		{name: "UTF-8 BOM", data: "\ufeff" + `{"segments": ["login"]}`},
+		{name: "segment with a dot", data: `{"segments": ["favicon.svg"]}`},
+		{name: "segment with surrounding space", data: `{"segments": [" login"]}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,6 +87,22 @@ func TestParseSPATopLevelSegments_RejectsBrokenFiles(t *testing.T) {
 				t.Fatalf("parseSPATopLevelSegments(%s) = %v, want an error", tc.data, got)
 			}
 		})
+	}
+}
+
+// A Windows checkout with core.autocrlf=true embeds the file with CRLF line
+// endings; the reserved segments must not change.
+func TestParseSPATopLevelSegments_CRLF_SameSegments(t *testing.T) {
+	data, err := os.ReadFile("reserved_top_level_spa_routes.json")
+	if err != nil {
+		t.Fatalf("read reserved_top_level_spa_routes.json: %v", err)
+	}
+	got, err := parseSPATopLevelSegments(bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n")))
+	if err != nil {
+		t.Fatalf("parseSPATopLevelSegments(CRLF): %v", err)
+	}
+	if !slices.Equal(got, spaTopLevelSegments) {
+		t.Errorf("parseSPATopLevelSegments(CRLF) = %v, want %v", got, spaTopLevelSegments)
 	}
 }
 

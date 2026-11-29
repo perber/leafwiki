@@ -104,10 +104,11 @@ func TestTreeService_RootReservedSlugs_RejectedAtRootAllowedBelow(t *testing.T) 
 
 // Pages that predate a reservation still load from disk. At the top level the
 // SPA or server route shadows them, so reconstruct warns; below it they are
-// ordinary pages and load silently.
+// ordinary pages and load silently. The store comes from NewTreeService, so
+// the test also fails when the tree hands its store a different SlugService.
 func TestNodeStore_ReconstructTreeFromFS_LoadsRootReservedSlugsAndWarnsAtRoot(t *testing.T) {
 	tmp := t.TempDir()
-	store := NewNodeStore(tmp, NewSlugService(testRootReservedSlugs))
+	store := NewTreeService(tmp, NewSlugService(testRootReservedSlugs)).store
 	var logs bytes.Buffer
 	store.log = slog.New(slog.NewTextHandler(&logs, nil))
 

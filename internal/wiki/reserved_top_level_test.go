@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -127,5 +128,26 @@ func TestWiki_ReservedTopLevelSegments_RejectedAtRootAllowedBelow(t *testing.T) 
 				}
 			})
 		})
+	}
+}
+
+// The wiki's SlugService reserves exactly these names directly under the root
+// (ADR-0027 moved the declaration without changing the set). assets is a
+// server segment too, but stays a structural name with its own error. A new
+// top-level route extends this list.
+func TestWiki_SlugService_RootReservedSet(t *testing.T) {
+	w := createWikiTestInstance(t)
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
+	want := []string{
+		"accept-invite", "api", "branding", "e", "edit", "forgot-password", "history",
+		"login", "p", "reset-password", "settings", "static", "user", "users",
+	}
+	if got := w.slug.RootReservedSlugs(); !slices.Equal(got, want) {
+		t.Fatalf("RootReservedSlugs() = %v, want %v", got, want)
+	}
+	for _, structural := range []string{"assets", "index"} {
+		if err := w.slug.IsValidSlug(structural); err == nil {
+			t.Errorf("IsValidSlug(%q) = nil, want the structural-name error", structural)
+		}
 	}
 }
