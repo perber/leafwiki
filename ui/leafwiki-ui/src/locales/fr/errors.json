@@ -36,7 +36,6 @@
   "failed to load link status": "Impossible de charger le statut des liens",
   "failed to load revision asset": "Impossible de charger la ressource de la révision",
   "failed to verify TOTP code": "L'authentification à deux facteurs est temporairement indisponible",
-  "failed to open uploaded file": "Impossible d'ouvrir le fichier téléversé",
   "failed to perform search": "Impossible d'effectuer la recherche",
   "failed to rename asset %s": "Impossible de renommer la ressource %s",
   "failed to restore page %s": "Impossible de restaurer la page %s",

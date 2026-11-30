@@ -36,7 +36,6 @@
   "failed to load link status": "Link-Status konnte nicht geladen werden",
   "failed to load revision asset": "Revisionsdatei konnte nicht geladen werden",
   "failed to verify TOTP code": "Die Zwei-Faktor-Authentifizierung ist vorübergehend nicht verfügbar",
-  "failed to open uploaded file": "Hochgeladene Datei konnte nicht geöffnet werden",
   "failed to perform search": "Die Suche konnte nicht durchgeführt werden",
   "failed to rename asset %s": "Datei %s konnte nicht umbenannt werden",
   "failed to restore page %s": "Seite %s konnte nicht wiederhergestellt werden",

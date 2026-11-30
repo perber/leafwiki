@@ -243,7 +243,8 @@ resync-derived state.
   capability URLs, [ADR-0019](./adr/0019-capability-routes-without-identity.md)) that every
   `internal/wiki/<domain>` package's `Routes` implements/receives —
   this is the seam that lets each domain slice register its own routes/middleware without the
-  central router knowing about it. `dto/` holds shared HTTP response types
+  central router knowing about it. `upload.go` holds `ParseUploadedFile`, used by every
+  single-file upload route (branding, avatar, assets, importer, restore). `dto/` holds shared HTTP response types
   (`dto/page.go`, `dto/tag.go`, `dto/property.go` — explicitly forbidden from importing
   `internal/wiki` to avoid import cycles). `metrics/metrics.go` is the Prometheus registry
   (`HTTPMetrics`) used by the load tests in `loadtest/`;

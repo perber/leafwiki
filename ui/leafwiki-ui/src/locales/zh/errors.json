@@ -36,7 +36,6 @@
   "failed to load link status": "加载链接状态失败",
   "failed to load revision asset": "加载版本附件失败",
   "failed to verify TOTP code": "两步验证暂时不可用",
-  "failed to open uploaded file": "打开上传文件失败",
   "failed to perform search": "执行搜索失败",
   "failed to rename asset %s": "重命名附件 %s 失败",
   "failed to restore page %s": "恢复页面 %s 失败",
