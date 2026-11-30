@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -340,6 +341,119 @@ func TestHandleTriggerUpload_MultipartWithoutParts_Returns400MissingFile(t *test
 	rec := triggerUpload(m, "/restore/upload", &body, mw.FormDataContentType())
 
 	test_utils.AssertResponse(t, rec, http.StatusBadRequest, missingFileBody)
+}
+
+// TestHandleTriggerUpload_AcceptedSpilledUpload_IsRemovedByTheHandler pins
+// that an accepted upload whose part was spilled to disk leaves no temp file
+// behind once the handler returns. The bare test router has no net/http
+// server whose end-of-request cleanup could hide a missing removal, and on
+// Windows the removal only works if the handler closed the file first.
+func TestHandleTriggerUpload_AcceptedSpilledUpload_IsRemovedByTheHandler(t *testing.T) {
+	tempDir := test_utils.UseTempDir(t)
+	m := newTestManagerWithMaxUploadSize(t, httpinternal.MultipartMaxMemory+8<<20)
+	body, contentType := streamedMultipartBody("file", httpinternal.MultipartMaxMemory+4<<20)
+
+	rec := triggerUpload(m, "/restore/upload", body, contentType)
+
+	names := test_utils.DirEntryNames(t, tempDir)
+	// The zero-filled part is no backup ZIP; let the async job fail before
+	// the temp dirs are cleaned up.
+	waitForJobDone(m)
+	test_utils.AssertResponse(t, rec, http.StatusAccepted, `{"ok":true}`)
+	if len(names) != 0 {
+		t.Errorf("temp files left after the handler returned: %v", names)
+	}
+}
+
+// failingReader fails every read, like a client that aborts its upload.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, errors.New("client aborted the upload")
+}
+
+// TestHandleTriggerUpload_SpilledUpload_IsGoneOverARealServer pins, over a
+// real net/http server, that no temp file is left behind for an accepted,
+// rejected, oversized or aborted upload whose part was spilled to disk.
+func TestHandleTriggerUpload_SpilledUpload_IsGoneOverARealServer(t *testing.T) {
+	const limit = httpinternal.MultipartMaxMemory + 1<<20
+	const spilled = httpinternal.MultipartMaxMemory + 1<<19
+
+	tests := []struct {
+		name     string
+		body     func() (io.Reader, string)
+		wantCode int
+		wantBody string
+	}{
+		{"accepted upload", func() (io.Reader, string) {
+			return streamedMultipartBody("file", spilled)
+		}, http.StatusAccepted, `{"ok":true}`},
+		{"part under another field", func() (io.Reader, string) {
+			return streamedMultipartBody("attachment", spilled)
+		}, http.StatusBadRequest, missingFileBody},
+		{"body one byte over the cap", func() (io.Reader, string) {
+			return streamedMultipartBody("file", limit+1)
+		}, http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"URL-encoded body over the cap", func() (io.Reader, string) {
+			return io.MultiReader(strings.NewReader("file="), io.LimitReader(zeroReader{}, limit)), "application/x-www-form-urlencoded"
+		}, http.StatusBadRequest, uploadInvalidBody},
+		{"client aborts while spilling", func() (io.Reader, string) {
+			body, contentType := streamedMultipartBody("file", limit)
+			return io.MultiReader(io.LimitReader(body, spilled), failingReader{}), contentType
+		}, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tempDir := test_utils.UseTempDir(t)
+			m := newTestManagerWithMaxUploadSize(t, limit)
+			srv := httptest.NewServer(newTestRouter(&Routes{manager: m}))
+			defer srv.Close()
+			body, contentType := tt.body()
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/restore/upload", body)
+			if err != nil {
+				t.Fatalf("NewRequest: %v", err)
+			}
+			req.Header.Set("Content-Type", contentType)
+
+			resp, err := srv.Client().Do(req)
+			if tt.wantCode == 0 {
+				if err == nil {
+					test_utils.WrapCloseWithErrorCheck(resp.Body.Close, t)
+					t.Fatalf("aborted upload answered %d, want a client error", resp.StatusCode)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("POST: %v", err)
+				}
+				got, err := io.ReadAll(resp.Body)
+				test_utils.WrapCloseWithErrorCheck(resp.Body.Close, t)
+				if err != nil {
+					t.Fatalf("read response: %v", err)
+				}
+				if resp.StatusCode != tt.wantCode || string(got) != tt.wantBody {
+					t.Errorf("response = %d %s, want %d %s", resp.StatusCode, got, tt.wantCode, tt.wantBody)
+				}
+			}
+			if tt.wantCode == http.StatusAccepted {
+				waitForJobDone(m)
+			}
+
+			// net/http removes the form after it has sent the response, and
+			// an aborted upload is only noticed by the server some time
+			// after the client gave up, so wait for it.
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				names := test_utils.DirEntryNames(t, tempDir)
+				if len(names) == 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("temp files left behind: %v", names)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
 }
 
 // TestHandleTriggerUpload_UnparseableBody_Returns400Invalid pins that a body
