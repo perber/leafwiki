@@ -193,7 +193,7 @@ func (e *Executor) Execute(userID string) (*ExecutionResult, error) {
 				e.logger.Error("Failed to prepare imported content", "source_path", sourceAbs, "error", err)
 				continue
 			}
-			importedContent, err = transformer.TransformContent(userID, item.SourcePath, page, importedContent, e.wiki)
+			importedContent, transformNotes, err := transformer.TransformContent(userID, item.SourcePath, page, importedContent, e.wiki)
 			if err != nil {
 				errMsg := err.Error()
 				execItem.Action = ExecutionActionSkipped
@@ -203,6 +203,7 @@ func (e *Executor) Execute(userID string) (*ExecutionResult, error) {
 				e.logger.Error("Failed to transform imported content", "source_path", sourceAbs, "error", err)
 				continue
 			}
+			execItem.Notes = append(execItem.Notes, transformNotes...)
 			if _, err := e.wiki.UpdatePage(userID, page.ID, page.Title, page.Slug, &importedContent, &page.Kind); err != nil {
 				errMsg := err.Error()
 				execItem.Action = ExecutionActionSkipped
