@@ -78,6 +78,7 @@
   "page %s not found": "Page %s introuvable",
   "page already exists": "La page existe déjà",
   "slug is reserved at the top level": "Ce nom ne peut pas être utilisé pour une page de premier niveau",
+  "slug is reserved at every level": "Ce nom est réservé et ne peut pas être utilisé pour une page",
   "page cannot be moved to itself": "La page ne peut pas être déplacée vers elle-même",
   "page has children": "La page a des sous-pages, utilisez la suppression récursive",
   "page id is required": "L'identifiant de la page est requis",

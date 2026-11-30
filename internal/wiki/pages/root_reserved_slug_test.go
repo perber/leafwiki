@@ -164,6 +164,59 @@ func TestPageUseCases_RootReservedSlug_RejectedAtRootAllowedBelow(t *testing.T) 
 	}
 }
 
+// giveDraftSlugBehindUseCases gives draft a structural slug the use cases and
+// the tree would refuse, as a page that bypassed them would have it.
+func (f *rootReservedFixture) giveDraftSlugBehindUseCases(t *testing.T, slug string) {
+	t.Helper()
+	node, err := f.deps.tree.FindPageByID(f.draft.ID)
+	if err != nil {
+		t.Fatalf("find draft: %v", err)
+	}
+	docsDir := filepath.Join(f.deps.storageDir, "root", "docs")
+	if err := os.Rename(filepath.Join(docsDir, "draft.md"), filepath.Join(docsDir, slug+".md")); err != nil {
+		t.Fatalf("rename draft file: %v", err)
+	}
+	node.Slug = slug
+	if f.draft, err = f.deps.tree.GetPage(f.draft.ID); err != nil {
+		t.Fatalf("reload draft: %v", err)
+	}
+}
+
+// A page that already carries a structural slug cannot be moved anywhere. The
+// move has no slug field, so it gets tree.ErrSlugStructural, which is not the
+// top-level reservation: its message is IsValidSlug's.
+func TestPageUseCases_MoveExistingStructuralSlugPage_RejectedAsStructural(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(f *rootReservedFixture) error
+	}{
+		{name: "move to another section", run: func(f *rootReservedFixture) error {
+			return pages.NewMovePageUseCase(f.deps.tree, f.deps.orchestrator(), slog.Default(), nil).
+				Execute(context.Background(), pages.MovePageInput{UserID: "user1", ID: f.draft.ID, Version: f.draft.Version(), ParentID: f.notes.ID})
+		}},
+		{name: "move to root", run: func(f *rootReservedFixture) error {
+			return pages.NewMovePageUseCase(f.deps.tree, f.deps.orchestrator(), slog.Default(), nil).
+				Execute(context.Background(), pages.MovePageInput{UserID: "user1", ID: f.draft.ID, Version: f.draft.Version(), ParentID: "root"})
+		}},
+		{name: "refactor preview: move to another section", run: func(f *rootReservedFixture) error {
+			return f.previewRefactor(f.draft, pages.RefactorPreviewInput{Kind: pages.RefactorKindMove, NewParentID: &f.notes.ID})
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRootReservedFixture(t)
+			f.giveDraftSlugBehindUseCases(t, "assets")
+			err := tc.run(f)
+			if !errors.Is(err, tree.ErrSlugStructural) {
+				t.Fatalf("got %v, want tree.ErrSlugStructural", err)
+			}
+			if strings.Contains(err.Error(), "top level") || !strings.Contains(err.Error(), "slug 'assets' is reserved") {
+				t.Fatalf("message = %q, want IsValidSlug's message without the top-level text", err)
+			}
+		})
+	}
+}
+
 // assertRootReservedFieldError checks that err is a validation error with one
 // field error on field whose message is the errors.json key the UI translates.
 func assertRootReservedFieldError(t *testing.T, err error, field string) {

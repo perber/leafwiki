@@ -78,6 +78,7 @@
   "page %s not found": "未找到页面 %s",
   "page already exists": "页面已存在",
   "slug is reserved at the top level": "此名称不能用于顶层页面",
+  "slug is reserved at every level": "此名称已被保留，不能用于页面",
   "page cannot be moved to itself": "页面不能移动到自身",
   "page has children": "页面包含子项，请使用递归删除",
   "page id is required": "需要页面 ID",

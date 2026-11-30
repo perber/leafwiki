@@ -48,11 +48,16 @@ func NewSlugService(rootReserved []string) *SlugService {
 		lower := strings.ToLower(name)
 		// Structural names are invalid everywhere already; keeping them out
 		// leaves their error (IsValidSlug) as it is.
-		if !reservedSlugs[lower] {
+		if !isStructural(lower) {
 			names[lower] = true
 		}
 	}
 	return &SlugService{rootReserved: names}
+}
+
+// isStructural reports whether slug is reserved at every level, in any case.
+func isStructural(slug string) bool {
+	return reservedSlugs[strings.ToLower(slug)]
 }
 
 // isRootReserved reports whether slug may not be used directly under the root.
@@ -63,7 +68,7 @@ func (s *SlugService) isRootReserved(slug string) bool {
 // IsReservedAtRoot reports whether a new page directly under the root may not
 // get slug: a name reserved at every level or one reserved only at the root.
 func (s *SlugService) IsReservedAtRoot(slug string) bool {
-	return reservedSlugs[strings.ToLower(slug)] || s.isRootReserved(slug)
+	return isStructural(slug) || s.isRootReserved(slug)
 }
 
 // RootReservedSlugs returns the names reserved only directly under the root,
@@ -73,19 +78,29 @@ func (s *SlugService) RootReservedSlugs() []string {
 }
 
 // ValidateSlugChange returns ErrSlugReserved when page gets slug directly under
-// parent and slug is reserved there: a new page (page nil), a rename (parent is
-// page.Parent) or a move (parent is the new parent, slug is page.Slug). A page
+// parent and slug is reserved there: a structural name (reservedSlugs) under
+// any parent, which is also ErrSlugStructural, or a name reserved only at the
+// root. page is nil for a new page;
+// a rename passes page.Parent, a move the new parent and page.Slug. A page
 // that keeps its parent and its slug, in any case, gets nothing new, so a
-// top-level page that predates a reservation stays editable and sortable.
+// page that predates a reservation stays editable and sortable.
 // This is the only place of that rule: the tree enforces it on every write,
-// and use cases ask it first to report a field error. It does not check
-// IsValidSlug.
+// and use cases ask it first to report a field error. Apart from the
+// structural names it does not check IsValidSlug: the pattern is not a
+// reservation, and use cases check it before this.
 func (s *SlugService) ValidateSlugChange(parent, page *PageNode, slug string) error {
-	if parent == nil || parent.ID != "root" || !s.isRootReserved(slug) {
+	if parent == nil {
+		return nil
+	}
+	structural := isStructural(slug)
+	if !structural && (parent.ID != "root" || !s.isRootReserved(slug)) {
 		return nil
 	}
 	if page != nil && page.Parent != nil && page.Parent.ID == parent.ID && strings.EqualFold(page.Slug, slug) {
 		return nil
+	}
+	if structural {
+		return &structuralSlugError{slug: slug}
 	}
 	return fmt.Errorf("slug '%s' is reserved at the top level: %w", slug, ErrSlugReserved)
 }
@@ -128,9 +143,8 @@ func (s *SlugService) IsValidSlug(slug string) error {
 	}
 
 	// Check for reserved slugs (case-insensitive)
-	lowerSlug := strings.ToLower(slug)
-	if reservedSlugs[lowerSlug] {
-		return fmt.Errorf("slug '%s' is reserved", slug)
+	if isStructural(slug) {
+		return &structuralSlugError{slug: slug}
 	}
 
 	if !slugPattern.MatchString(slug) {

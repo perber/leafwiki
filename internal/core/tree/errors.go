@@ -21,6 +21,12 @@ var ErrVersionConflict = errors.New("version conflict")
 var ErrVersionRequired = errors.New("version required")
 var ErrSlugReserved = errors.New("slug is reserved")
 
+// ErrSlugStructural is a slug reserved at every level (index, assets), as
+// opposed to a name reserved only at the top level. It is also
+// ErrSlugReserved, so callers that only care whether a slug is reserved need
+// not tell the two apart.
+var ErrSlugStructural = fmt.Errorf("slug is reserved at every level: %w", ErrSlugReserved)
+
 // VersionUnchecked bypasses optimistic locking for internal system operations
 // that have no client-supplied version (e.g. revision restore, copy cleanup).
 const VersionUnchecked = "\x00"
@@ -49,6 +55,16 @@ type InvalidOpError struct {
 
 func (e *InvalidOpError) Error() string { return fmt.Sprintf("%s: %s", e.Op, e.Reason) }
 func (e *InvalidOpError) Unwrap() error { return ErrInvalidOperation }
+
+// structuralSlugError is a slug reserved at every level (reservedSlugs). It
+// keeps the message IsValidSlug has always given, which use cases show as a
+// field error, and is ErrSlugStructural for callers of the tree.
+type structuralSlugError struct {
+	slug string
+}
+
+func (e *structuralSlugError) Error() string { return fmt.Sprintf("slug '%s' is reserved", e.slug) }
+func (e *structuralSlugError) Unwrap() error { return ErrSlugStructural }
 
 // PageAlreadyExistsError: Konflikt bei Create/Move/Rename
 type PageAlreadyExistsError struct {
