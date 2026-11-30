@@ -45,7 +45,7 @@ func createPlan(t *testing.T, withUser bool, url string, body io.Reader, content
 		c.Set("user", &coreauth.User{ID: "editor-1"})
 	}
 
-	routes := &Routes{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	routes := &Routes{log: slog.New(slog.NewTextHandler(io.Discard, nil)), maxUploadSize: importMaxUploadSize}
 	routes.handleCreatePlan(c)
 	return rec, req
 }
@@ -115,9 +115,10 @@ func TestHandleCreatePlan_WithoutUser_DoesNotParseTheBody(t *testing.T) {
 // threshold must end up in a temp file rather than in RAM, so concurrent
 // uploads cannot each pin up to the full upload cap in memory. The part is
 // sent under a field other than "file", so the handler stops right after
-// parsing with 400 importer_missing_file and needs no use case.
+// parsing with 400 importer_missing_file and needs no use case; it removes
+// the spilled part before it answers.
 func TestHandleCreatePlan_LargeUploadIsSpooledToDisk(t *testing.T) {
-	test_utils.UseTempDir(t)
+	tempDir := test_utils.UseTempDir(t)
 	// Just above the in-memory threshold, far below the 500 MiB upload cap.
 	const partSize = httpinternal.MultipartMaxMemory + 4<<20
 	body, contentType := multipartFile(t, "attachment", "big.zip", make([]byte, partSize))
@@ -125,6 +126,9 @@ func TestHandleCreatePlan_LargeUploadIsSpooledToDisk(t *testing.T) {
 	rec, req := createPlan(t, true, "/api/import/plan", strings.NewReader(body), contentType)
 
 	test_utils.AssertResponse(t, rec, http.StatusBadRequest, missingFileBody)
+	if names := test_utils.DirEntryNames(t, tempDir); len(names) != 0 {
+		t.Errorf("temp files left after the rejection: %v", names)
+	}
 	if req.MultipartForm == nil {
 		t.Fatal("handler did not parse the multipart form")
 	}
@@ -203,7 +207,7 @@ func TestHandleCreatePlan_UncreatableTargetBasePath_Returns400(t *testing.T) {
 		t.Run(tc.targetBase, func(t *testing.T) {
 			slugs := tree.NewSlugService(httpinternal.ReservedTopLevelSegments())
 			svc := newTestImporterService(t, newEmptyTreeWiki(t, slugs), slugs)
-			routes := &Routes{createPlan: NewCreateImportPlanUseCase(svc), log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			routes := &Routes{createPlan: NewCreateImportPlanUseCase(svc), log: slog.New(slog.NewTextHandler(io.Discard, nil)), maxUploadSize: importMaxUploadSize}
 
 			var body bytes.Buffer
 			mw := multipart.NewWriter(&body)
