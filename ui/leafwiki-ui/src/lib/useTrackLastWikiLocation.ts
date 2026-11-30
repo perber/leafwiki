@@ -2,19 +2,15 @@
 // not on a Settings page. Mounted once from AppLayout, which stays mounted
 // across view/edit/history/settings navigations, so by the time SettingsLayout
 // reads the store it holds the location the user came from.
-//
-// The Settings check is deliberately an exact `/settings` / `/settings/` match
-// rather than `useAppMode()` — the latter uses `startsWith('/settings')`, which
-// also matches an ordinary page whose slug happens to begin with "settings".
 
 import { useLastWikiLocationStore } from '@/stores/lastWikiLocation'
-import { stripBasePath } from '@/lib/routePath'
+import { isUnderRouteSegment, stripBasePath } from '@/lib/routePath'
 import { useEffect } from 'react'
 import { useLocation } from 'react-router'
 
 function isSettingsPath(pathname: string) {
   const path = stripBasePath(pathname) ?? pathname
-  return path === '/settings' || path.startsWith('/settings/')
+  return isUnderRouteSegment(path, 'settings')
 }
 
 export function useTrackLastWikiLocation() {
