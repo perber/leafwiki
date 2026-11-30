@@ -186,6 +186,13 @@ func pageNotFoundBody(id string) string {
 	return `{"error":{"code":"asset_page_not_found","message":"Page not found","template":"page %s not found","args":["` + id + `"]}}`
 }
 
+// The upload rejections: 413 for a body over the limit or not parseable as
+// multipart, 400 for a multipart body without a "file" part.
+const (
+	fileTooLargeBody = `{"error":{"code":"asset_file_too_large","message":"File too large","template":"file too large"}}`
+	missingFileBody  = `{"error":{"code":"asset_missing_file","message":"Missing file","template":"missing file"}}`
+)
+
 // assetNotFoundBody is the 404 of delete and rename for an unknown file.
 func assetNotFoundBody(name string) string {
 	return `{"error":{"code":"asset_not_found","message":"Asset not found","template":"asset %s not found","args":["` + name + `"]}}`
@@ -257,32 +264,69 @@ func TestAssetRoutes_Upload(t *testing.T) {
 	}
 
 	t.Run("other field name", func(t *testing.T) {
-		test_utils.AssertResponse(t, f.upload(f.pageID, "attachment", "x.txt", "x"), http.StatusBadRequest,
-			`{"error":{"code":"asset_missing_file","message":"Missing file","template":"missing file"}}`)
+		test_utils.AssertResponse(t, f.upload(f.pageID, "attachment", "x.txt", "x"), http.StatusBadRequest, missingFileBody)
 	})
 	t.Run("unknown page", func(t *testing.T) {
 		test_utils.AssertResponse(t, f.upload("unknown", "file", "x.txt", "x"), http.StatusNotFound, pageNotFoundBody("unknown"))
 	})
 }
 
-// TestAssetRoutes_Upload_NotMultipart pins that a body ParseMultipartForm
-// cannot parse is answered like an oversize file: the handler maps every parse
-// error, not only http.MaxBytesError, to 413.
+// TestAssetRoutes_Upload_NotMultipart pins that a body that is not valid
+// multipart/form-data is answered like an oversize file: the handler maps
+// every parse error, not only a body over the limit, to 413.
 func TestAssetRoutes_Upload_NotMultipart(t *testing.T) {
 	f := newAssetsRouter(t, noSession)
-	const tooLarge = `{"error":{"code":"asset_file_too_large","message":"File too large","template":"file too large"}}`
 
 	tests := []struct {
 		name, body, contentType string
 	}{
 		{"JSON body", `{"file":"x"}`, "application/json"},
+		{"URL-encoded body", "file=x", "application/x-www-form-urlencoded"},
 		{"empty body", "", ""},
+		{"multipart/mixed", "--x--\r\n", "multipart/mixed; boundary=x"},
 		{"multipart without boundary", "x", "multipart/form-data"},
+		{"broken multipart body", "not multipart", "multipart/form-data; boundary=x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := f.send(http.MethodPost, f.assetsURL(f.pageID), f.editorToken, strings.NewReader(tt.body), tt.contentType)
-			test_utils.AssertResponse(t, rec, http.StatusRequestEntityTooLarge, tooLarge)
+			test_utils.AssertResponse(t, rec, http.StatusRequestEntityTooLarge, fileTooLargeBody)
+		})
+	}
+}
+
+// TestAssetRoutes_Upload_PartAboveMultipartMaxMemory pins uploads whose file
+// part is too large to be kept in memory and is spilled to a temp file: it is
+// stored intact, and the rejections answer as for a small part.
+func TestAssetRoutes_Upload_PartAboveMultipartMaxMemory(t *testing.T) {
+	f := newAssetsRouter(t, noSession)
+	content := strings.Repeat("a", httpinternal.MultipartMaxMemory+4<<20)
+
+	tests := []struct {
+		name, query, field, filename string
+		wantCode                     int
+		wantBody                     string
+	}{
+		{"stored", "", "file", "big.txt", http.StatusCreated, `{"file":"` + f.assetURL("big.txt") + `"}`},
+		{"other field name", "", "attachment", "attachment.txt", http.StatusBadRequest, missingFileBody},
+		{"malformed query string", "?a=%zz", "file", "query.txt", http.StatusRequestEntityTooLarge, fileTooLargeBody},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			test_utils.UseTempDir(t)
+			body, contentType := multipartFile(tt.field, tt.filename, content)
+
+			rec := f.send(http.MethodPost, f.assetsURL(f.pageID)+tt.query, f.editorToken, body, contentType)
+
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
+			if tt.wantCode != http.StatusCreated {
+				assertFileExists(t, f.onDisk(tt.filename), false)
+				return
+			}
+			got, err := os.ReadFile(f.onDisk(tt.filename))
+			if err != nil || string(got) != content {
+				t.Errorf("%s on disk: %d bytes (err %v), want the %d bytes sent", tt.filename, len(got), err, len(content))
+			}
 		})
 	}
 }
@@ -293,8 +337,7 @@ func TestAssetRoutes_Upload_SizeLimit(t *testing.T) {
 	f := newAssetsRouter(t, httpinternal.RouterOptions{MaxAssetUploadSizeBytes: 1024})
 
 	test_utils.AssertResponse(t, f.upload(f.pageID, "file", "small.txt", strings.Repeat("a", 100)), http.StatusCreated, `{"file":"`+f.assetURL("small.txt")+`"}`)
-	test_utils.AssertResponse(t, f.upload(f.pageID, "file", "big.txt", strings.Repeat("a", 2048)), http.StatusRequestEntityTooLarge,
-		`{"error":{"code":"asset_file_too_large","message":"File too large","template":"file too large"}}`)
+	test_utils.AssertResponse(t, f.upload(f.pageID, "file", "big.txt", strings.Repeat("a", 2048)), http.StatusRequestEntityTooLarge, fileTooLargeBody)
 	assertFileExists(t, f.onDisk("big.txt"), false)
 }
 
