@@ -76,33 +76,35 @@ func (r *Routes) handleTriggerUpload(c *gin.Context) {
 		return
 	}
 
-	maxSize := r.manager.MaxUploadSizeBytes()
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSize)
-	if err := c.Request.ParseMultipartForm(httpinternal.MultipartMaxMemory); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			respondWithRestoreStatusError(c, http.StatusRequestEntityTooLarge, ErrCodeRestoreUploadTooLarge, "Upload exceeds the maximum allowed size", "upload exceeds the maximum allowed size")
-			return
-		}
+	file, _, err := httpinternal.ParseUploadedFile(c, r.manager.MaxUploadSizeBytes(), "file")
+	if httpinternal.IsUploadBodyTooLarge(err) {
+		respondWithRestoreStatusError(c, http.StatusRequestEntityTooLarge, ErrCodeRestoreUploadTooLarge, "Upload exceeds the maximum allowed size", "upload exceeds the maximum allowed size")
+		return
+	}
+	// Every other parse failure (not multipart, malformed) is not about the
+	// size, so it must not answer 413.
+	if errors.Is(err, httpinternal.ErrUploadTooLarge) {
 		respondWithRestoreStatusError(c, http.StatusBadRequest, ErrCodeRestoreUploadInvalid, "Failed to parse the uploaded file", "failed to parse the uploaded file")
 		return
 	}
+	if errors.Is(err, httpinternal.ErrUploadMissingFile) {
+		respondWithRestoreStatusError(c, http.StatusBadRequest, ErrCodeRestoreMissingFile, "Missing file", "missing file")
+		return
+	}
+	// Any other error is one ParseUploadedFile does not document yet; it
+	// must not pass for a client mistake.
+	if err != nil {
+		respondWithRestoreError(c, err)
+		return
+	}
+	// TriggerRestoreFromUpload copies the upload before it returns, so the
+	// spilled part can be removed right after. Deferred in this order, the
+	// file is closed first, since Windows cannot remove an open file.
 	defer func() {
 		if c.Request.MultipartForm != nil {
 			_ = c.Request.MultipartForm.RemoveAll()
 		}
 	}()
-
-	fh, err := c.FormFile("file")
-	if err != nil {
-		respondWithRestoreStatusError(c, http.StatusBadRequest, ErrCodeRestoreMissingFile, "Missing file", "missing file")
-		return
-	}
-	file, err := fh.Open()
-	if err != nil {
-		respondWithRestoreStatusError(c, http.StatusBadRequest, ErrCodeRestoreFileOpenFailed, "Failed to open uploaded file", "failed to open uploaded file")
-		return
-	}
 	defer func() { _ = file.Close() }()
 
 	if err := r.manager.TriggerRestoreFromUpload(file); err != nil {
