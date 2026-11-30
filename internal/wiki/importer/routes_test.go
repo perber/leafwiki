@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -16,7 +17,98 @@ import (
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
 	coreimporter "github.com/perber/wiki/internal/importer"
+	"github.com/perber/wiki/internal/test_utils"
 )
+
+// The plan upload rejections: 413 for a body over the limit or not parseable
+// as multipart, 400 for a multipart body without a "file" part.
+const (
+	uploadTooLargeBody = `{"error":{"code":"importer_upload_too_large","message":"Upload exceeds maximum size limit of 500 MiB","template":"upload exceeds maximum size limit"}}`
+	missingFileBody    = `{"error":{"code":"importer_missing_file","message":"Missing file","template":"missing file"}}`
+)
+
+// createPlan sends body to handleCreatePlan, signed in as an editor unless
+// withUser is false. The rejections answer before the use case runs,
+// so the routes need none.
+func createPlan(t *testing.T, withUser bool, url string, body io.Reader, contentType string) (*httptest.ResponseRecorder, *http.Request) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	req := httptest.NewRequest(http.MethodPost, url, body)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = req
+	if withUser {
+		c.Set("user", &coreauth.User{ID: "editor-1"})
+	}
+
+	routes := &Routes{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	routes.handleCreatePlan(c)
+	return rec, req
+}
+
+// multipartFile returns a multipart/form-data body with one file part and
+// its Content-Type.
+func multipartFile(t *testing.T, field, filename string, content []byte) (body, contentType string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile(field, filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile() error: %v", err)
+	}
+	if _, err := fw.Write(content); err != nil {
+		t.Fatalf("write part: %v", err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+	return buf.String(), mw.FormDataContentType()
+}
+
+// TestHandleCreatePlan_RejectedUpload_AnswersBeforeUseCase pins the full
+// answer to a plan upload that is rejected before the use case runs.
+func TestHandleCreatePlan_RejectedUpload_AnswersBeforeUseCase(t *testing.T) {
+	filePart, filePartType := multipartFile(t, "file", "plan.zip", []byte("zip"))
+	otherPart, otherPartType := multipartFile(t, "attachment", "plan.zip", []byte("zip"))
+
+	tests := []struct {
+		name, query, body, contentType string
+		wantCode                       int
+		wantBody                       string
+	}{
+		{"other field name", "", otherPart, otherPartType, http.StatusBadRequest, missingFileBody},
+		{"URL-encoded body", "", "file=x", "application/x-www-form-urlencoded", http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"JSON body", "", `{"file":"x"}`, "application/json", http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"empty body", "", "", "", http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"multipart/mixed", "", "--x--\r\n", "multipart/mixed; boundary=x", http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"multipart without boundary", "", "x", "multipart/form-data", http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"broken multipart body", "", "not multipart", "multipart/form-data; boundary=x", http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+		{"malformed query string", "?a=%zz", filePart, filePartType, http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, _ := createPlan(t, true, "/api/import/plan"+tt.query, strings.NewReader(tt.body), tt.contentType)
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
+		})
+	}
+}
+
+// TestHandleCreatePlan_WithoutUser_DoesNotParseTheBody pins that the user
+// check answers before the upload is parsed.
+func TestHandleCreatePlan_WithoutUser_DoesNotParseTheBody(t *testing.T) {
+	body, contentType := multipartFile(t, "file", "plan.zip", []byte("zip"))
+
+	rec, req := createPlan(t, false, "/api/import/plan", strings.NewReader(body), contentType)
+
+	test_utils.AssertResponse(t, rec, http.StatusForbidden, `{"error":"User not authenticated"}`)
+	if req.MultipartForm != nil {
+		t.Error("handler parsed the multipart form before checking the user")
+	}
+}
 
 // TestHandleCreatePlan_LargeUploadIsSpooledToDisk pins that the import
 // upload is parsed with a small in-memory threshold: a part larger than that
@@ -25,36 +117,14 @@ import (
 // sent under a field other than "file", so the handler stops right after
 // parsing with 400 importer_missing_file and needs no use case.
 func TestHandleCreatePlan_LargeUploadIsSpooledToDisk(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+	test_utils.UseTempDir(t)
 	// Just above the in-memory threshold, far below the 500 MiB upload cap.
 	const partSize = httpinternal.MultipartMaxMemory + 4<<20
+	body, contentType := multipartFile(t, "attachment", "big.zip", make([]byte, partSize))
 
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	fw, err := mw.CreateFormFile("attachment", "big.zip")
-	if err != nil {
-		t.Fatalf("CreateFormFile() error: %v", err)
-	}
-	if _, err := fw.Write(make([]byte, partSize)); err != nil {
-		t.Fatalf("write part: %v", err)
-	}
-	if err := mw.Close(); err != nil {
-		t.Fatalf("close multipart writer: %v", err)
-	}
+	rec, req := createPlan(t, true, "/api/import/plan", strings.NewReader(body), contentType)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/import/plan", &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = req
-	c.Set("user", &coreauth.User{ID: "editor-1"})
-
-	routes := &Routes{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	routes.handleCreatePlan(c)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d (missing file); body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
-	}
+	test_utils.AssertResponse(t, rec, http.StatusBadRequest, missingFileBody)
 	if req.MultipartForm == nil {
 		t.Fatal("handler did not parse the multipart form")
 	}
@@ -64,9 +134,11 @@ func TestHandleCreatePlan_LargeUploadIsSpooledToDisk(t *testing.T) {
 	if len(parts) != 1 {
 		t.Fatalf("got %d parts named attachment, want 1", len(parts))
 	}
+	// A part held in memory can always be opened again. A spilled part opens
+	// as an *os.File, or fails to open once its temp file is removed.
 	f, err := parts[0].Open()
 	if err != nil {
-		t.Fatalf("open part: %v", err)
+		return
 	}
 	defer func() { _ = f.Close() }()
 	if _, onDisk := f.(*os.File); !onDisk {
