@@ -37,7 +37,10 @@ in `NewWiki` before the router is built; which routes exist depends on the confi
   `tree.NewSlugService(rootReserved []string)` (lower-cased; `nil` reserves only the structural
   names, visible at the call site). `tree.NewTreeService(dir, slugs)` takes the instance at
   construction and passes it to its node store; there is no setter and no default. The tree's
-  create, rename, move, path lookup and reconstruct WARN use that instance.
+  create, rename, move, path lookup and reconstruct WARN use that instance. The structural
+  names keep `IsValidSlug`'s message; the tree also rejects them on every create, rename and
+  move with `tree.ErrSlugStructural`, which the page API reports as `page_slug_structural`,
+  not as the top-level `page_slug_reserved`.
 - `internal/http/reserved_top_level.go` declares the top-level URL namespace:
   `serverTopLevelSegments` (the shell's reserved prefixes derive from it), the SPA route
   segments embedded from `internal/http/reserved_top_level_spa_routes.json`, and

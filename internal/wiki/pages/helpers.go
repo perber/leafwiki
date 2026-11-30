@@ -13,19 +13,29 @@ import (
 // as a field error.
 const slugReservedTemplate = "slug is reserved at the top level"
 
+// slugStructuralTemplate is the template of a slug reserved at every level
+// (tree.ErrSlugStructural) and its errors.json key.
+const slugStructuralTemplate = "slug is reserved at every level"
+
 // checkSlugChange asks the tree's rule (SlugService.ValidateSlugChange)
 // whether page (nil for a new page) may get slug under parent. A use case with
 // a slug or path input passes that field and gets a reserved slug as a field
 // error, so the form shows it under the input like the other slug rules; a
 // move has no such input and passes "" to get tree.ErrSlugReserved
-// (page_slug_reserved). The tree enforces the same rule on the write.
+// (page_slug_reserved). A structural name (tree.ErrSlugStructural) keeps
+// IsValidSlug's message as the field error; a move gets page_slug_structural.
+// The tree enforces the same rule on the write.
 func checkSlugChange(slugs *tree.SlugService, field string, parent, page *tree.PageNode, slug string) error {
 	err := slugs.ValidateSlugChange(parent, page, slug)
 	if err == nil || field == "" || !errors.Is(err, tree.ErrSlugReserved) {
 		return err
 	}
 	ve := sharederrors.NewValidationErrors()
-	ve.Add(field, slugReservedTemplate)
+	if errors.Is(err, tree.ErrSlugStructural) {
+		ve.Add(field, err.Error())
+	} else {
+		ve.Add(field, slugReservedTemplate)
+	}
 	return ve
 }
 

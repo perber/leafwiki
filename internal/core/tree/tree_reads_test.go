@@ -495,16 +495,16 @@ func TestTreeService_SubtreeRoutes_ConcurrentWithMoves(t *testing.T) {
 // never block.
 func TestTreeService_LookupPagePath_ReportsBlockedSegment(t *testing.T) {
 	tests := []struct {
-		name         string
-		path         string
-		wantBlocked  string // "" means the path can be created
-		wantReserved bool   // the block is the root rule (ErrSlugReserved)
+		name        string
+		path        string
+		wantBlocked string // "" means the path can be created
+		wantRule    string // the slug rule the block breaks: "root", "structural" or "" (pattern)
 	}{
-		{name: "route name at the root", path: "settings/x", wantBlocked: "settings", wantReserved: true},
-		{name: "route name in another case", path: "Settings", wantBlocked: "Settings", wantReserved: true},
-		{name: "structural name at the root", path: "assets", wantBlocked: "assets"},
-		{name: "structural name below a missing segment", path: "new/index", wantBlocked: "index"},
-		{name: "structural name below an existing section", path: "docs/index", wantBlocked: "index"},
+		{name: "route name at the root", path: "settings/x", wantBlocked: "settings", wantRule: "root"},
+		{name: "route name in another case", path: "Settings", wantBlocked: "Settings", wantRule: "root"},
+		{name: "structural name at the root", path: "assets", wantBlocked: "assets", wantRule: "structural"},
+		{name: "structural name below a missing segment", path: "new/index", wantBlocked: "index", wantRule: "structural"},
+		{name: "structural name below an existing section", path: "docs/index", wantBlocked: "index", wantRule: "structural"},
 		{name: "invalid slug", path: "docs/My Page", wantBlocked: "My Page"},
 		{name: "route name below the root", path: "docs/settings"},
 		{name: "new top-level path", path: "new/page"},
@@ -539,8 +539,15 @@ func TestTreeService_LookupPagePath_ReportsBlockedSegment(t *testing.T) {
 			if lookup.CanCreate || lookup.Blocked == nil || lookup.Blocked.Slug != tc.wantBlocked || lookup.Blocked.Err == nil {
 				t.Fatalf("CanCreate = %v, Blocked = %+v; want blocked on %q", lookup.CanCreate, lookup.Blocked, tc.wantBlocked)
 			}
-			if got := errors.Is(lookup.Blocked.Err, ErrSlugReserved); got != tc.wantReserved {
-				t.Fatalf("Blocked.Err = %v; errors.Is(ErrSlugReserved) = %v, want %v", lookup.Blocked.Err, got, tc.wantReserved)
+			gotRule := ""
+			switch {
+			case errors.Is(lookup.Blocked.Err, ErrSlugStructural):
+				gotRule = "structural"
+			case errors.Is(lookup.Blocked.Err, ErrSlugReserved):
+				gotRule = "root"
+			}
+			if gotRule != tc.wantRule {
+				t.Fatalf("Blocked.Err = %v breaks rule %q, want %q", lookup.Blocked.Err, gotRule, tc.wantRule)
 			}
 			raw, err := json.Marshal(lookup)
 			if err != nil {

@@ -230,6 +230,7 @@ func TestSlugService_ValidateSlugChange(t *testing.T) {
 	notes := &PageNode{ID: "notes", Slug: "notes", Parent: root}
 	legacy := &PageNode{ID: "legacy", Slug: "history", Parent: root}
 	nested := &PageNode{ID: "nested", Slug: "settings", Parent: docs}
+	structural := &PageNode{ID: "structural", Slug: "assets", Parent: docs}
 
 	tests := []struct {
 		name         string
@@ -249,6 +250,12 @@ func TestSlugService_ValidateSlugChange(t *testing.T) {
 		{name: "move a route-name page to root", parent: root, page: nested, slug: "settings", wantReserved: true},
 		{name: "move a route-name page between sections", parent: notes, page: nested, slug: "settings"},
 		{name: "no parent is not checked", parent: nil, slug: "settings"},
+		{name: "new page with a structural name at root", parent: root, slug: "index", wantReserved: true},
+		{name: "new page with a structural name in any case below root", parent: docs, slug: "Assets", wantReserved: true},
+		{name: "rename a nested page to a structural name", parent: docs, page: nested, slug: "index", wantReserved: true},
+		{name: "keep the structural slug of an existing page", parent: docs, page: structural, slug: "assets"},
+		{name: "case-only rename of an existing structural page", parent: docs, page: structural, slug: "ASSETS"},
+		{name: "move a structural page between sections", parent: notes, page: structural, slug: "assets", wantReserved: true},
 	}
 	s := NewSlugService(testRootReservedSlugs)
 	for _, tc := range tests {
@@ -339,17 +346,18 @@ func TestSlugService_RootReservedSlugs_ReturnsEveryNameSortedInANewSlice(t *test
 func TestNewSlugService_InjectedRootNames(t *testing.T) {
 	root := &PageNode{ID: "root"}
 	tests := []struct {
-		name         string
-		rootReserved []string
-		slug         string
-		wantReserved bool
-		wantRoot     []string
+		name           string
+		rootReserved   []string
+		slug           string
+		wantReserved   bool
+		wantStructural bool
+		wantRoot       []string
 	}{
 		{name: "nil reserves no route name", slug: "settings", wantRoot: []string{}},
 		{name: "injected name is reserved", rootReserved: []string{"settings"}, slug: "settings", wantReserved: true, wantRoot: []string{"settings"}},
 		{name: "injected name is lower-cased", rootReserved: []string{"Settings"}, slug: "SETTINGS", wantReserved: true, wantRoot: []string{"settings"}},
 		{name: "other names stay free", rootReserved: []string{"settings"}, slug: "guide", wantRoot: []string{"settings"}},
-		{name: "structural name stays structural", rootReserved: []string{"assets", "api"}, slug: "assets", wantRoot: []string{"api"}},
+		{name: "structural name stays structural", rootReserved: []string{"assets", "api"}, slug: "assets", wantReserved: true, wantStructural: true, wantRoot: []string{"api"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -357,6 +365,12 @@ func TestNewSlugService_InjectedRootNames(t *testing.T) {
 			err := s.ValidateSlugChange(root, nil, tc.slug)
 			if got := errors.Is(err, ErrSlugReserved); got != tc.wantReserved {
 				t.Errorf("ValidateSlugChange(root, %q) = %v, want reserved %v", tc.slug, err, tc.wantReserved)
+			}
+			if got := errors.Is(err, ErrSlugStructural); got != tc.wantStructural {
+				t.Errorf("ValidateSlugChange(root, %q) = %v, want structural %v", tc.slug, err, tc.wantStructural)
+			}
+			if tc.wantStructural && strings.Contains(err.Error(), "top level") {
+				t.Errorf("ValidateSlugChange(root, %q) = %q, want IsValidSlug's message, not the top-level one", tc.slug, err)
 			}
 			if got := s.RootReservedSlugs(); !slices.Equal(got, tc.wantRoot) {
 				t.Errorf("RootReservedSlugs() = %v, want %v", got, tc.wantRoot)

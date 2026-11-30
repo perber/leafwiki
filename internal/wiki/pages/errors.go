@@ -17,6 +17,7 @@ const (
 	ErrCodePageParentNotFound    = "page_parent_not_found"
 	ErrCodePageSlugConflict      = "page_slug_conflict"
 	ErrCodePageSlugReserved      = "page_slug_reserved"
+	ErrCodePageSlugStructural    = "page_slug_structural"
 	ErrCodePageHasChildren       = "page_has_children"
 	ErrCodePageCircularMove      = "page_circular_move"
 	ErrCodePageCannotMoveToSelf  = "page_cannot_move_to_self"
@@ -103,6 +104,8 @@ func respondWithPageError(c *gin.Context, err error) {
 		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageHasChildren, "Page has children, use recursive delete", "page has children")
 	case errors.Is(err, tree.ErrPageAlreadyExists):
 		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageSlugConflict, "Page already exists", "page already exists")
+	case errors.Is(err, tree.ErrSlugStructural):
+		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageSlugStructural, "This slug is reserved and can't be used for a page", slugStructuralTemplate)
 	case errors.Is(err, tree.ErrSlugReserved):
 		respondWithPageStatusError(c, http.StatusBadRequest, ErrCodePageSlugReserved, "This slug can't be used for a top-level page", slugReservedTemplate)
 	case errors.Is(err, tree.ErrMovePageCircularReference):
@@ -128,7 +131,7 @@ func pageErrorStatus(code string) int {
 	switch code {
 	case ErrCodePageNotFound, ErrCodePageParentNotFound:
 		return http.StatusNotFound
-	case ErrCodePageHasChildren, ErrCodePageCircularMove, ErrCodePageCannotMoveToSelf, ErrCodePageSlugConflict, ErrCodePageSlugReserved,
+	case ErrCodePageHasChildren, ErrCodePageCircularMove, ErrCodePageCannotMoveToSelf, ErrCodePageSlugConflict, ErrCodePageSlugReserved, ErrCodePageSlugStructural,
 		ErrCodePageConvertNotAllowed, ErrCodePageRootOperation, ErrCodePageVersionRequired,
 		ErrCodePageMissingPath, ErrCodePageMissingID, ErrCodePageMissingTitle, ErrCodePageInvalidRequest,
 		ErrCodePageInvalidPayload, ErrCodePageInvalidTargetKind:
