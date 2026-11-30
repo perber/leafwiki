@@ -224,43 +224,42 @@ func streamedMultipartBody(field string, size int64) (io.Reader, string) {
 	return body, "multipart/form-data; boundary=" + boundary
 }
 
-func TestHandleTrigger_NotEnabledWhenManagerNil(t *testing.T) {
-	router := newTestRouter(&Routes{})
+// TestRoutes_ManagerNil_Returns503NotEnabled pins that every handler answers
+// 503 restore_not_enabled while snapshots, and so restore, are disabled; the
+// upload handler does so before it parses the body.
+func TestRoutes_ManagerNil_Returns503NotEnabled(t *testing.T) {
+	const notEnabledBody = `{"error":{"code":"restore_not_enabled","message":"Restore is not enabled","template":"restore not enabled"}}`
 
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodPost, "/restore/snapshot-20260101-000000", nil)
-	router.ServeHTTP(w, req)
+	tests := []struct {
+		name    string
+		request func(t *testing.T) *http.Request
+	}{
+		{"trigger", func(t *testing.T) *http.Request {
+			return httptest.NewRequest(http.MethodPost, "/restore/snapshot-20260101-000000", nil)
+		}},
+		{"status", func(t *testing.T) *http.Request {
+			return httptest.NewRequest(http.MethodGet, "/restore/status", nil)
+		}},
+		{"self-restart", func(t *testing.T) *http.Request {
+			return httptest.NewRequest(http.MethodPost, "/restore/self-restart", nil)
+		}},
+		{"upload", func(t *testing.T) *http.Request {
+			return newMultipartUploadRequest(t, "/restore/upload", buildFixtureZipPath(t))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			newTestRouter(&Routes{}).ServeHTTP(rec, tt.request(t))
 
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("expected 503, got %d", w.Code)
+			test_utils.AssertResponse(t, rec, http.StatusServiceUnavailable, notEnabledBody)
+		})
 	}
 }
 
-func TestHandleStatus_NotEnabledWhenManagerNil(t *testing.T) {
-	router := newTestRouter(&Routes{})
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/restore/status", nil)
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("expected 503, got %d", w.Code)
-	}
-}
-
-func TestHandleTrigger_UnknownSnapshotID_AsyncJobReportsError(t *testing.T) {
-	m := newTestManager(t)
-	routes := &Routes{manager: m}
-	router := newTestRouter(routes)
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodPost, "/restore/snapshot-does-not-exist", nil)
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("expected 202 (validation runs async), got %d: %s", w.Code, w.Body.String())
-	}
-
+// waitForJobDone polls the restore job until it reports done or 5 s pass,
+// and returns its last status.
+func waitForJobDone(m *restore.Manager) restore.JobStatus {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if m.Status().Done {
@@ -268,19 +267,30 @@ func TestHandleTrigger_UnknownSnapshotID_AsyncJobReportsError(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if m.Status().Error == "" {
+	return m.Status()
+}
+
+func TestHandleTrigger_UnknownSnapshotID_AsyncJobReportsError(t *testing.T) {
+	m := newTestManager(t)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodPost, "/restore/snapshot-does-not-exist", nil)
+	newTestRouter(&Routes{manager: m}).ServeHTTP(w, req)
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 (validation runs async), got %d: %s", w.Code, w.Body.String())
+	}
+	if waitForJobDone(m).Error == "" {
 		t.Error("expected the async job to report an error for an unknown snapshot id")
 	}
 }
 
 func TestHandleStatus_ReturnsJobStatus(t *testing.T) {
 	m := newTestManager(t)
-	routes := &Routes{manager: m}
-	router := newTestRouter(routes)
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/restore/status", nil)
-	router.ServeHTTP(w, req)
+	newTestRouter(&Routes{manager: m}).ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
@@ -294,114 +304,54 @@ func TestHandleStatus_ReturnsJobStatus(t *testing.T) {
 	}
 }
 
-func TestHandleSelfRestart_NotEnabledWhenManagerNil(t *testing.T) {
-	router := newTestRouter(&Routes{})
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodPost, "/restore/self-restart", nil)
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("expected 503, got %d", w.Code)
-	}
-}
-
-func TestHandleTriggerUpload_NotEnabledWhenManagerNil(t *testing.T) {
-	router := newTestRouter(&Routes{})
-
-	zipPath := buildFixtureZipPath(t)
-	w := httptest.NewRecorder()
-	req := newMultipartUploadRequest(t, "/restore/upload", zipPath)
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("expected 503, got %d", w.Code)
-	}
-}
-
 func TestHandleTriggerUpload_HappyPath_AsyncJobCompletes(t *testing.T) {
 	m := newTestManager(t)
-	routes := &Routes{manager: m}
-	router := newTestRouter(routes)
 
-	zipPath := buildFixtureZipPath(t)
 	w := httptest.NewRecorder()
-	req := newMultipartUploadRequest(t, "/restore/upload", zipPath)
-	router.ServeHTTP(w, req)
+	req := newMultipartUploadRequest(t, "/restore/upload", buildFixtureZipPath(t))
+	newTestRouter(&Routes{manager: m}).ServeHTTP(w, req)
 
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("expected 202, got %d: %s", w.Code, w.Body.String())
 	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if m.Status().Done {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	status := m.Status()
-	if status.Error != "" {
+	if status := waitForJobDone(m); status.Error != "" {
 		t.Fatalf("expected successful restore, got error: %s", status.Error)
 	}
 }
 
-func TestHandleTriggerUpload_ExceedsConfiguredMaxSize(t *testing.T) {
+func TestHandleTriggerUpload_ExceedsConfiguredMaxSize_Returns413(t *testing.T) {
 	m := newTestManagerWithMaxUploadSize(t, 8) // smaller than any real fixture zip
-	routes := &Routes{manager: m}
-	router := newTestRouter(routes)
 
-	zipPath := buildFixtureZipPath(t)
 	w := httptest.NewRecorder()
-	req := newMultipartUploadRequest(t, "/restore/upload", zipPath)
-	router.ServeHTTP(w, req)
+	req := newMultipartUploadRequest(t, "/restore/upload", buildFixtureZipPath(t))
+	newTestRouter(&Routes{manager: m}).ServeHTTP(w, req)
 
 	test_utils.AssertResponse(t, w, http.StatusRequestEntityTooLarge, uploadTooLargeBody)
 }
 
-// TestHandleTriggerUpload_MalformedMultipartBody_DistinctFromTooLarge is the
-// regression test for a review finding: every ParseMultipartForm error used
-// to be reported as ErrCodeRestoreUploadTooLarge (413), even when the body
-// wasn't too large at all — e.g. malformed multipart framing from a broken
-// client or a mangled proxy. That masked the real cause. A malformed-but-not-
-// oversized body should surface as ErrCodeRestoreUploadInvalid (400) instead.
-func TestHandleTriggerUpload_MalformedMultipartBody_DistinctFromTooLarge(t *testing.T) {
+func TestHandleTriggerUpload_MultipartWithoutParts_Returns400MissingFile(t *testing.T) {
 	m := newTestManager(t)
-	routes := &Routes{manager: m}
-	router := newTestRouter(routes)
-
-	req, _ := http.NewRequest(http.MethodPost, "/restore/upload", bytes.NewBufferString("not a multipart body"))
-	req.Header.Set("Content-Type", "multipart/form-data; boundary=broken")
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	test_utils.AssertResponse(t, w, http.StatusBadRequest, uploadInvalidBody)
-}
-
-func TestHandleTriggerUpload_MissingFile(t *testing.T) {
-	m := newTestManager(t)
-	routes := &Routes{manager: m}
-	router := newTestRouter(routes)
-
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	if err := mw.Close(); err != nil {
 		t.Fatalf("failed to close empty multipart writer: %v", err)
 	}
-	req, _ := http.NewRequest(http.MethodPost, "/restore/upload", &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
 
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
+	rec := triggerUpload(m, "/restore/upload", &body, mw.FormDataContentType())
 
-	test_utils.AssertResponse(t, w, http.StatusBadRequest, missingFileBody)
+	test_utils.AssertResponse(t, rec, http.StatusBadRequest, missingFileBody)
 }
 
 // TestHandleTriggerUpload_UnparseableBody_Returns400Invalid pins that a body
 // that cannot be parsed as multipart/form-data answers 400
 // restore_upload_invalid, also when it is larger than the upload cap: only a
 // multipart body over the cap answers 413.
+//
+// The "broken multipart body" row is the regression test for a review
+// finding: every ParseMultipartForm error used to be reported as
+// ErrCodeRestoreUploadTooLarge (413), even when the body wasn't too large at
+// all — e.g. malformed multipart framing from a broken client or a mangled
+// proxy. That masked the real cause.
 func TestHandleTriggerUpload_UnparseableBody_Returns400Invalid(t *testing.T) {
 	const limit = 1 << 10
 	filePart, filePartType := multipartBody(t, "file", "backup.zip", []byte("zip"))
@@ -415,7 +365,7 @@ func TestHandleTriggerUpload_UnparseableBody_Returns400Invalid(t *testing.T) {
 		{"no Content-Type", "", "file=x", ""},
 		{"multipart/mixed", "", "--x--\r\n", "multipart/mixed; boundary=x"},
 		{"multipart without boundary", "", "x", "multipart/form-data"},
-		{"broken multipart body", "", "not multipart", "multipart/form-data; boundary=x"},
+		{"broken multipart body", "", "not a multipart body", "multipart/form-data; boundary=broken"},
 		{"malformed query string", "?a=%zz", filePart, filePartType},
 	}
 	for _, tt := range tests {
