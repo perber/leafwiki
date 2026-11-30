@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -130,11 +129,8 @@ func TestHandleCreatePlan_UncreatableTargetBasePath_Returns400(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.targetBase, func(t *testing.T) {
-			importerDir := filepath.Join(t.TempDir(), ".importer")
 			slugs := tree.NewSlugService(httpinternal.ReservedTopLevelSegments())
-			planner := coreimporter.NewPlanner(newEmptyTreeWiki(t, slugs), slugs, "")
-			store := coreimporter.NewPlanStore(filepath.Join(importerDir, "current-plan.json"))
-			svc := coreimporter.NewImporterService(planner, store, filepath.Join(importerDir, "workspaces"), 0)
+			svc := newTestImporterService(t, newEmptyTreeWiki(t, slugs), slugs)
 			routes := &Routes{createPlan: NewCreateImportPlanUseCase(svc), log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
 			var body bytes.Buffer
