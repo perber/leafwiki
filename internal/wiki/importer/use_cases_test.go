@@ -15,6 +15,16 @@ import (
 	coreimporter "github.com/perber/wiki/internal/importer"
 )
 
+// newTestImporterService builds a real ImporterService (no mocks) on a temp
+// directory whose planner plans against w with the given slug rules.
+func newTestImporterService(t *testing.T, w coreimporter.ImporterWiki, slugs *tree.SlugService) *coreimporter.ImporterService {
+	t.Helper()
+	importerDir := filepath.Join(t.TempDir(), ".importer")
+	planner := coreimporter.NewPlanner(w, slugs, "")
+	store := coreimporter.NewPlanStore(filepath.Join(importerDir, "current-plan.json"))
+	return coreimporter.NewImporterService(planner, store, filepath.Join(importerDir, "workspaces"), 0)
+}
+
 // setupCreateImportPlanUseCase builds a real ImporterService (no mocks) with
 // deliberately tiny zip-extraction limits so the size/ratio caps trip on
 // small, fast test fixtures instead of the multi-hundred-MiB inputs
@@ -23,10 +33,7 @@ import (
 // CreateImportPlanFromZipUpload ever reaches the planner.
 func setupCreateImportPlanUseCase(t *testing.T, limits coreshared.ExtractionLimits) *CreateImportPlanUseCase {
 	t.Helper()
-	importerDir := filepath.Join(t.TempDir(), ".importer")
-	planner := coreimporter.NewPlanner(nil, tree.NewSlugService(nil), "")
-	store := coreimporter.NewPlanStore(filepath.Join(importerDir, "current-plan.json"))
-	svc := coreimporter.NewImporterService(planner, store, filepath.Join(importerDir, "workspaces"), 0)
+	svc := newTestImporterService(t, nil, tree.NewSlugService(nil))
 	svc.SetZipExtractionLimits(limits)
 	return NewCreateImportPlanUseCase(svc)
 }
@@ -55,61 +62,54 @@ func buildZipUpload(t *testing.T, entries map[string]string) *bytes.Buffer {
 // to its own distinct, localized error code instead of letting the plain
 // sentinel error (or an unwrapped bare error) escape.
 
-func TestCreateImportPlanUseCase_Execute_MapsEntryTooLargeError(t *testing.T) {
-	uc := setupCreateImportPlanUseCase(t, coreshared.ExtractionLimits{
-		MaxEntryBytes:   100,
-		MaxTotalBytes:   1 << 30,
-		MaxRatio:        1 << 30,
-		RatioFloorBytes: 1 << 30,
-	})
-	upload := buildZipUpload(t, map[string]string{"big.txt": strings.Repeat("A", 200)})
+func TestCreateImportPlanUseCase_Execute_MapsZipLimitErrors(t *testing.T) {
+	tooManyEntries := coreshared.DefaultZipExtractionLimits
+	tooManyEntries.MaxEntries = 2
+	tests := []struct {
+		name     string
+		limits   coreshared.ExtractionLimits
+		entries  map[string]string
+		wantCode string
+	}{
+		{
+			name:     "entry too large",
+			limits:   coreshared.ExtractionLimits{MaxEntryBytes: 100, MaxTotalBytes: 1 << 30, MaxRatio: 1 << 30, RatioFloorBytes: 1 << 30},
+			entries:  map[string]string{"big.txt": strings.Repeat("A", 200)},
+			wantCode: ErrCodeImporterZipEntryTooLarge,
+		},
+		{
+			name:   "cumulative size too large",
+			limits: coreshared.ExtractionLimits{MaxEntryBytes: 1 << 30, MaxTotalBytes: 100, MaxRatio: 1 << 30, RatioFloorBytes: 1 << 30},
+			entries: map[string]string{
+				"a.txt": strings.Repeat("A", 60),
+				"b.txt": strings.Repeat("B", 60),
+				"c.txt": strings.Repeat("C", 60),
+			},
+			wantCode: ErrCodeImporterZipExtractedTooLarge,
+		},
+		{
+			name:     "ratio too high",
+			limits:   coreshared.ExtractionLimits{MaxEntryBytes: 1 << 30, MaxTotalBytes: 1 << 30, MaxRatio: 3, RatioFloorBytes: 50},
+			entries:  map[string]string{"bomb.txt": strings.Repeat("A", 5000)},
+			wantCode: ErrCodeImporterZipRatioTooHigh,
+		},
+		{
+			name:     "too many entries",
+			limits:   tooManyEntries,
+			entries:  map[string]string{"a.md": "a", "b.md": "b", "c.md": "c"},
+			wantCode: ErrCodeImporterZipTooManyEntries,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := setupCreateImportPlanUseCase(t, tc.limits)
+			upload := buildZipUpload(t, tc.entries)
 
-	_, err := uc.Execute(context.Background(), CreateImportPlanInput{File: upload, TargetBasePath: ""})
-	localized := assertLocalizedZipError(t, err, ErrCodeImporterZipEntryTooLarge)
-	assertMessageDoesNotLeakInternalDetail(t, localized)
-}
-
-func TestCreateImportPlanUseCase_Execute_MapsCumulativeTooLargeError(t *testing.T) {
-	uc := setupCreateImportPlanUseCase(t, coreshared.ExtractionLimits{
-		MaxEntryBytes:   1 << 30,
-		MaxTotalBytes:   100,
-		MaxRatio:        1 << 30,
-		RatioFloorBytes: 1 << 30,
-	})
-	upload := buildZipUpload(t, map[string]string{
-		"a.txt": strings.Repeat("A", 60),
-		"b.txt": strings.Repeat("B", 60),
-		"c.txt": strings.Repeat("C", 60),
-	})
-
-	_, err := uc.Execute(context.Background(), CreateImportPlanInput{File: upload, TargetBasePath: ""})
-	localized := assertLocalizedZipError(t, err, ErrCodeImporterZipExtractedTooLarge)
-	assertMessageDoesNotLeakInternalDetail(t, localized)
-}
-
-func TestCreateImportPlanUseCase_Execute_MapsRatioTooHighError(t *testing.T) {
-	uc := setupCreateImportPlanUseCase(t, coreshared.ExtractionLimits{
-		MaxEntryBytes:   1 << 30,
-		MaxTotalBytes:   1 << 30,
-		MaxRatio:        3,
-		RatioFloorBytes: 50,
-	})
-	upload := buildZipUpload(t, map[string]string{"bomb.txt": strings.Repeat("A", 5000)})
-
-	_, err := uc.Execute(context.Background(), CreateImportPlanInput{File: upload, TargetBasePath: ""})
-	localized := assertLocalizedZipError(t, err, ErrCodeImporterZipRatioTooHigh)
-	assertMessageDoesNotLeakInternalDetail(t, localized)
-}
-
-func TestCreateImportPlanUseCase_Execute_MapsTooManyEntriesError(t *testing.T) {
-	limits := coreshared.DefaultZipExtractionLimits
-	limits.MaxEntries = 2
-	uc := setupCreateImportPlanUseCase(t, limits)
-	upload := buildZipUpload(t, map[string]string{"a.md": "a", "b.md": "b", "c.md": "c"})
-
-	_, err := uc.Execute(context.Background(), CreateImportPlanInput{File: upload, TargetBasePath: ""})
-	localized := assertLocalizedZipError(t, err, ErrCodeImporterZipTooManyEntries)
-	assertMessageDoesNotLeakInternalDetail(t, localized)
+			_, err := uc.Execute(context.Background(), CreateImportPlanInput{File: upload, TargetBasePath: ""})
+			localized := assertLocalizedZipError(t, err, tc.wantCode)
+			assertMessageDoesNotLeakInternalDetail(t, localized)
+		})
+	}
 }
 
 func assertLocalizedZipError(t *testing.T, err error, wantCode string) *sharederrors.LocalizedError {

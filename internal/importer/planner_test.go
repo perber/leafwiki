@@ -151,36 +151,42 @@ func TestPlanner_CreatePlan_CreateNewPage_NonIndex(t *testing.T) {
 	}
 }
 
+// index.md, in any case, maps to the section of its folder.
 func TestPlanner_CreatePlan_CreateNewSection_IndexMd(t *testing.T) {
-	tmp := t.TempDir()
-	test_utils.WriteFile(t, tmp, "Guides/index.md", "---\ntitle: Guides\n---\n\n# Ignored")
+	for _, filename := range []string{"index.md", "index.MD"} {
+		t.Run(filename, func(t *testing.T) {
+			sourcePath := "Guides/" + filename
+			tmp := t.TempDir()
+			test_utils.WriteFile(t, tmp, sourcePath, "---\ntitle: Guides\n---\n\n# Ignored")
 
-	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
-	p := newPlannerWithFake(wiki)
+			wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
+			p := newPlannerWithFake(wiki)
 
-	res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "Guides/index.md"}}, PlanOptions{
-		SourceBasePath: tmp,
-		TargetBasePath: "docs",
-	})
-	if err != nil {
-		t.Fatalf("CreatePlan err: %v", err)
-	}
-	it := res.Items[0]
+			res, err := p.CreatePlan([]ImportMDFile{{SourcePath: sourcePath}}, PlanOptions{
+				SourceBasePath: tmp,
+				TargetBasePath: "docs",
+			})
+			if err != nil {
+				t.Fatalf("CreatePlan err: %v", err)
+			}
+			it := res.Items[0]
 
-	if it.Kind != tree.NodeKindSection {
-		t.Fatalf("Kind = %v", it.Kind)
-	}
-	if it.Action != PlanActionCreate {
-		t.Fatalf("Action = %q", it.Action)
-	}
-	if it.TargetPath != "docs/guides" {
-		t.Fatalf("TargetPath = %q (want docs/guides)", it.TargetPath)
-	}
-	if it.DesiredSlug != "guides" {
-		t.Fatalf("DesiredSlug = %q (want guides)", it.DesiredSlug)
-	}
-	if it.Title != "Guides" {
-		t.Fatalf("Title = %q", it.Title)
+			if it.Kind != tree.NodeKindSection {
+				t.Fatalf("Kind = %v", it.Kind)
+			}
+			if it.Action != PlanActionCreate {
+				t.Fatalf("Action = %q", it.Action)
+			}
+			if it.TargetPath != "docs/guides" {
+				t.Fatalf("TargetPath = %q (want docs/guides)", it.TargetPath)
+			}
+			if it.DesiredSlug != "guides" {
+				t.Fatalf("DesiredSlug = %q (want guides)", it.DesiredSlug)
+			}
+			if it.Title != "Guides" {
+				t.Fatalf("Title = %q", it.Title)
+			}
+		})
 	}
 }
 
@@ -670,33 +676,6 @@ func TestPlanner_CreatePlan_FolderMarkdownWithoutIndex_RemainsNestedPage(t *test
 	}
 	if it.TargetPath != "wiki/ordner/ordner" {
 		t.Fatalf("TargetPath = %q (want wiki/ordner/ordner)", it.TargetPath)
-	}
-}
-
-func TestPlanner_CreatePlan_CreateNewSection_IndexUppercaseMD(t *testing.T) {
-	tmp := t.TempDir()
-	test_utils.WriteFile(t, tmp, "Guides/index.MD", `---
-title: Guides
----
-
-# Ignored`)
-
-	wiki := &fakeWiki{treeHash: "h", lookups: map[string]*tree.PathLookup{}}
-	p := newPlannerWithFake(wiki)
-
-	res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "Guides/index.MD"}}, PlanOptions{
-		SourceBasePath: tmp,
-		TargetBasePath: "docs",
-	})
-	if err != nil {
-		t.Fatalf("CreatePlan err: %v", err)
-	}
-	it := res.Items[0]
-	if it.Kind != tree.NodeKindSection {
-		t.Fatalf("Kind = %v", it.Kind)
-	}
-	if it.TargetPath != "docs/guides" {
-		t.Fatalf("TargetPath = %q (want docs/guides)", it.TargetPath)
 	}
 }
 
