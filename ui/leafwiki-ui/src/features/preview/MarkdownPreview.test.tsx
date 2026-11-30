@@ -85,6 +85,39 @@ if WinExist("Untitled - Notepad") {
     expect(autohotkeyCodeBlock?.querySelector('.hljs-string')).not.toBeNull()
   })
 
+  it('highlights Tcl, Batch and INI code fences', () => {
+    const content = `\`\`\`tcl
+proc greet {name} {
+  puts "Hello $name"
+}
+\`\`\`
+
+\`\`\`bat
+@echo off
+set NAME=world
+echo Hello %NAME%
+\`\`\`
+
+\`\`\`ini
+[server]
+port = 8080
+\`\`\``
+
+    const { container } = renderPreview(content)
+
+    const tclCodeBlock = container.querySelector('code.language-tcl.hljs')
+    expect(tclCodeBlock?.querySelector('.hljs-keyword')).not.toBeNull()
+    expect(tclCodeBlock?.querySelector('.hljs-string')).not.toBeNull()
+
+    const batCodeBlock = container.querySelector('code.language-bat.hljs')
+    expect(batCodeBlock?.querySelector('.hljs-built_in')).not.toBeNull()
+    expect(batCodeBlock?.querySelector('.hljs-variable')).not.toBeNull()
+
+    const iniCodeBlock = container.querySelector('code.language-ini.hljs')
+    expect(iniCodeBlock?.querySelector('.hljs-section')).not.toBeNull()
+    expect(iniCodeBlock?.querySelector('.hljs-attr')).not.toBeNull()
+  })
+
   it('shows line numbers when the fence language ends with =', () => {
     const content = `\`\`\`bash=
 echo one
