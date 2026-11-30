@@ -48,6 +48,19 @@ export function stripBasePath(pathname: string): string | null {
 }
 
 /**
+ * Reports whether a router path (base path already stripped) is the top-level
+ * route `/<segment>` or below it. Matches whole segments only, so a page slug
+ * that merely starts with the segment name (`/settings-1`) is not under it.
+ */
+export function isUnderRouteSegment(
+  pathname: string,
+  segment: string,
+): boolean {
+  const root = `/${segment}`
+  return pathname === root || pathname.startsWith(`${root}/`)
+}
+
+/**
  * Builds the internal editor route for a wiki page path.
  *
  * Input may already be a browser pathname or a wiki path. The result is always
