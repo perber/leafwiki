@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/perber/wiki/internal/branding"
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	"github.com/perber/wiki/internal/core/settings"
+	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/restore"
 	snapshotSvc "github.com/perber/wiki/internal/snapshot"
 	"github.com/perber/wiki/internal/test_utils"
@@ -162,6 +164,66 @@ func newMultipartUploadRequest(t *testing.T, url, zipPath string) *http.Request 
 	return req
 }
 
+// The upload rejections: 413 for a multipart body over the cap, 400 for a
+// body not parseable as multipart or without a "file" part.
+const (
+	uploadTooLargeBody = `{"error":{"code":"restore_upload_too_large","message":"Upload exceeds the maximum allowed size","template":"upload exceeds the maximum allowed size"}}`
+	uploadInvalidBody  = `{"error":{"code":"restore_upload_invalid","message":"Failed to parse the uploaded file","template":"failed to parse the uploaded file"}}`
+	missingFileBody    = `{"error":{"code":"restore_missing_file","message":"Missing file","template":"missing file"}}`
+)
+
+// triggerUpload sends body to handleTriggerUpload through the test router.
+func triggerUpload(m *restore.Manager, url string, body io.Reader, contentType string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, url, body)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	newTestRouter(&Routes{manager: m}).ServeHTTP(rec, req)
+	return rec
+}
+
+// multipartBody returns a multipart/form-data body with one file part and
+// its Content-Type.
+func multipartBody(t *testing.T, field, filename string, content []byte) (body, contentType string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile(field, filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile failed: %v", err)
+	}
+	if _, err := fw.Write(content); err != nil {
+		t.Fatalf("failed to write part: %v", err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("failed to close multipart writer: %v", err)
+	}
+	return buf.String(), mw.FormDataContentType()
+}
+
+// zeroReader yields zero bytes without end.
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// streamedMultipartBody returns a multipart/form-data body of exactly size
+// bytes with one zero-filled file part under field, and its Content-Type.
+// The part is generated while it is read, so a test holds no buffer of that
+// size.
+func streamedMultipartBody(field string, size int64) (io.Reader, string) {
+	const boundary = "b0undary"
+	head := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field + "\"; filename=\"big.zip\"\r\n" +
+		"Content-Type: application/octet-stream\r\n\r\n"
+	const tail = "\r\n--" + boundary + "--\r\n"
+	partSize := size - int64(len(head)+len(tail))
+	body := io.MultiReader(strings.NewReader(head), io.LimitReader(zeroReader{}, partSize), strings.NewReader(tail))
+	return body, "multipart/form-data; boundary=" + boundary
+}
+
 func TestHandleTrigger_NotEnabledWhenManagerNil(t *testing.T) {
 	router := newTestRouter(&Routes{})
 
@@ -294,16 +356,7 @@ func TestHandleTriggerUpload_ExceedsConfiguredMaxSize(t *testing.T) {
 	req := newMultipartUploadRequest(t, "/restore/upload", zipPath)
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("expected 413, got %d: %s", w.Code, w.Body.String())
-	}
-	var resp RestoreErrorResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	if resp.Error.Code != ErrCodeRestoreUploadTooLarge {
-		t.Errorf("expected code %q, got %q", ErrCodeRestoreUploadTooLarge, resp.Error.Code)
-	}
+	test_utils.AssertResponse(t, w, http.StatusRequestEntityTooLarge, uploadTooLargeBody)
 }
 
 // TestHandleTriggerUpload_MalformedMultipartBody_DistinctFromTooLarge is the
@@ -323,16 +376,7 @@ func TestHandleTriggerUpload_MalformedMultipartBody_DistinctFromTooLarge(t *test
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-	var resp RestoreErrorResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	if resp.Error.Code != ErrCodeRestoreUploadInvalid {
-		t.Errorf("expected code %q, got %q", ErrCodeRestoreUploadInvalid, resp.Error.Code)
-	}
+	test_utils.AssertResponse(t, w, http.StatusBadRequest, uploadInvalidBody)
 }
 
 func TestHandleTriggerUpload_MissingFile(t *testing.T) {
@@ -351,15 +395,82 @@ func TestHandleTriggerUpload_MissingFile(t *testing.T) {
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	test_utils.AssertResponse(t, w, http.StatusBadRequest, missingFileBody)
+}
+
+// TestHandleTriggerUpload_UnparseableBody_Returns400Invalid pins that a body
+// that cannot be parsed as multipart/form-data answers 400
+// restore_upload_invalid, also when it is larger than the upload cap: only a
+// multipart body over the cap answers 413.
+func TestHandleTriggerUpload_UnparseableBody_Returns400Invalid(t *testing.T) {
+	const limit = 1 << 10
+	filePart, filePartType := multipartBody(t, "file", "backup.zip", []byte("zip"))
+
+	tests := []struct {
+		name, query, body, contentType string
+	}{
+		{"URL-encoded body", "", "file=x", "application/x-www-form-urlencoded"},
+		{"URL-encoded body over the cap", "", "file=" + strings.Repeat("x", 2*limit), "application/x-www-form-urlencoded"},
+		{"JSON body", "", `{"file":"x"}`, "application/json"},
+		{"no Content-Type", "", "file=x", ""},
+		{"multipart/mixed", "", "--x--\r\n", "multipart/mixed; boundary=x"},
+		{"multipart without boundary", "", "x", "multipart/form-data"},
+		{"broken multipart body", "", "not multipart", "multipart/form-data; boundary=x"},
+		{"malformed query string", "?a=%zz", filePart, filePartType},
 	}
-	var resp RestoreErrorResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestManagerWithMaxUploadSize(t, limit)
+
+			rec := triggerUpload(m, "/restore/upload"+tt.query, strings.NewReader(tt.body), tt.contentType)
+
+			test_utils.AssertResponse(t, rec, http.StatusBadRequest, uploadInvalidBody)
+		})
 	}
-	if resp.Error.Code != ErrCodeRestoreMissingFile {
-		t.Errorf("expected code %q, got %q", ErrCodeRestoreMissingFile, resp.Error.Code)
+}
+
+// TestHandleTriggerUpload_DefaultUploadCap_Is500MiB pins the production cap
+// that the limit tests run with a small stand-in for.
+func TestHandleTriggerUpload_DefaultUploadCap_Is500MiB(t *testing.T) {
+	// Spelled out rather than restore.DefaultMaxUploadSizeBytes, so a changed
+	// cap fails here.
+	if got := newTestManager(t).MaxUploadSizeBytes(); got != 500<<20 {
+		t.Errorf("MaxUploadSizeBytes() = %d, want %d", got, 500<<20)
+	}
+}
+
+// TestHandleTriggerUpload_BodyAtLimit_IsParsedAndOverLimitIs413 pins the
+// boundary of the upload cap: a body of exactly the cap is parsed (its part
+// sits under another field, so the answer is 400 restore_missing_file), one
+// byte more is 413. Either way no spilled part is left behind.
+func TestHandleTriggerUpload_BodyAtLimit_IsParsedAndOverLimitIs413(t *testing.T) {
+	// A small cap above MultipartMaxMemory, so the part at the limit still
+	// spills to disk; the production cap is pinned by
+	// TestHandleTriggerUpload_DefaultUploadCap_Is500MiB.
+	const limit = httpinternal.MultipartMaxMemory + 1<<20
+
+	tests := []struct {
+		name     string
+		size     int64
+		wantCode int
+		wantBody string
+	}{
+		{"at the limit", limit, http.StatusBadRequest, missingFileBody},
+		{"one byte over the limit", limit + 1, http.StatusRequestEntityTooLarge, uploadTooLargeBody},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tempDir := test_utils.UseTempDir(t)
+			m := newTestManagerWithMaxUploadSize(t, limit)
+			body, contentType := streamedMultipartBody("attachment", tt.size)
+
+			rec := triggerUpload(m, "/restore/upload", body, contentType)
+
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
+			if names := test_utils.DirEntryNames(t, tempDir); len(names) != 0 {
+				t.Errorf("temp files left after the rejection: %v", names)
+			}
+		})
 	}
 }
 
