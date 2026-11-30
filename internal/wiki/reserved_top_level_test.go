@@ -1,13 +1,16 @@
 package wiki
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/perber/wiki/internal/core/tree"
 	coreimporter "github.com/perber/wiki/internal/importer"
@@ -19,10 +22,10 @@ import (
 // (httpinternal.ReservedTopLevelSegments) to the tree, the page use cases and
 // the importer (ADR-0027). Each entry path below goes through a different
 // holder of that instance, so a component that builds its own, structural-only
-// SlugService fails here. settings is an SPA route, static a server route,
-// edit a legacy reservation.
+// SlugService fails here. settings is an SPA route, static and avatars server
+// routes, edit a legacy reservation.
 func TestWiki_ReservedTopLevelSegments_RejectedAtRootAllowedBelow(t *testing.T) {
-	for _, slug := range []string{"settings", "static", "edit"} {
+	for _, slug := range []string{"settings", "static", "avatars", "edit"} {
 		t.Run(slug, func(t *testing.T) {
 			w := createWikiTestInstance(t)
 			t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
@@ -148,6 +151,62 @@ func TestWiki_SlugService_RootReservedSet(t *testing.T) {
 	for _, structural := range []string{"assets", "index"} {
 		if err := w.slug.IsValidSlug(structural); err == nil {
 			t.Errorf("IsValidSlug(%q) = nil, want the structural-name error", structural)
+		}
+	}
+}
+
+// A top-level avatars page written before the reservation still loads from
+// disk and stays reachable through the tree; reconstruct warns about it.
+// A nested docs/avatars page loads without a warning.
+func TestWiki_LegacyTopLevelAvatarsPage_LoadsAndWarns(t *testing.T) {
+	dir := t.TempDir()
+	for rel, content := range map[string]string{
+		filepath.Join("root", "avatars.md"):         "# Avatars\n",
+		filepath.Join("root", "docs", "index.md"):   "# Docs\n",
+		filepath.Join("root", "docs", "avatars.md"): "# Nested avatars\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	w, err := NewWiki(&WikiOptions{
+		StorageDir:          dir,
+		AdminPassword:       "adminpassword",
+		JWTSecret:           "secretkey",
+		AccessTokenTimeout:  15 * time.Minute,
+		RefreshTokenTimeout: 7 * 24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("NewWiki: %v", err)
+	}
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
+
+	for _, path := range []string{"avatars", "docs/avatars"} {
+		if _, err := w.tree.FindPageByRoutePath(path); err != nil {
+			t.Errorf("FindPageByRoutePath(%q): %v", path, err)
+		}
+	}
+	var warnings []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "level=WARN") && strings.Contains(line, "reserved at the top level") {
+			warnings = append(warnings, line)
+		}
+	}
+	// Startup reconstructs the tree more than once, so count is not asserted.
+	if len(warnings) == 0 {
+		t.Fatalf("no top-level reservation warning for root avatars:\n%s", logs.String())
+	}
+	for _, w := range warnings {
+		if !strings.Contains(w, "slug=avatars") || strings.Contains(w, "docs") {
+			t.Errorf("unexpected top-level reservation warning: %s", w)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	coreavatar "github.com/perber/wiki/internal/avatar"
+	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/test_utils"
 	"github.com/perber/wiki/internal/wiki"
 )
@@ -222,5 +223,51 @@ func TestAvatarRoutes_Serve_UnknownOrUnsafeID_Returns404(t *testing.T) {
 				t.Errorf("GET %s: got %d, want 404", tc.path, rec.Code)
 			}
 		})
+	}
+}
+
+// The avatar route answers under a base path for GET and HEAD, and reserving
+// the avatars segment does not hand any of its paths to the SPA shell: the
+// route's own 404 stays a bare 404, and paths outside the route shape 404 too.
+func TestAvatarRoutes_Serve_UnderBasePath_GetAndHead(t *testing.T) {
+	w, root, adminID := newAvatarRouterTest(t)
+	body, ct := multipartBody(t, "file", "me.png", avatarTestPNG(t))
+	if rec := sendAvatarRequest(t, root, true, http.MethodPost, "/api/user/avatar", body, ct); rec.Code != http.StatusOK {
+		t.Fatalf("upload: got %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+
+	for _, basePath := range []string{"", "/wiki", "/a/b"} {
+		router := newTestRouter(w, func(o *httpinternal.RouterOptions) { o.BasePath = basePath })
+		tests := []struct {
+			method string
+			path   string
+			want   int
+		}{
+			{http.MethodGet, basePath + "/avatars/" + adminID, http.StatusOK},
+			{http.MethodHead, basePath + "/avatars/" + adminID, http.StatusOK},
+			{http.MethodGet, basePath + "/avatars/no-such-user", http.StatusNotFound},
+			{http.MethodHead, basePath + "/avatars/no-such-user", http.StatusNotFound},
+			{http.MethodGet, basePath + "/avatars", http.StatusNotFound},
+			{http.MethodGet, basePath + "/avatars/", http.StatusNotFound},
+			{http.MethodGet, basePath + "/avatars/" + adminID + "/x", http.StatusNotFound},
+			{http.MethodHead, basePath + "/avatars/" + adminID + "/x", http.StatusNotFound},
+		}
+		for _, tc := range tests {
+			t.Run("base="+basePath+" "+tc.method+" "+tc.path, func(t *testing.T) {
+				rec := sendAvatarRequest(t, router, false, tc.method, tc.path, nil, "")
+				if rec.Code != tc.want {
+					t.Fatalf("got %d, want %d", rec.Code, tc.want)
+				}
+				if tc.want == http.StatusOK {
+					if got := rec.Header().Get("Content-Type"); got != "image/png" {
+						t.Errorf("Content-Type = %q, want image/png", got)
+					}
+					return
+				}
+				if strings.Contains(strings.ToLower(rec.Body.String()), "<!doctype html") {
+					t.Errorf("404 body is the SPA shell: %.120q", rec.Body.String())
+				}
+			})
+		}
 	}
 }
