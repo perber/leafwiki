@@ -345,6 +345,130 @@ func TestAssetRoutes_Upload_SizeLimit(t *testing.T) {
 	assertFileExists(t, f.onDisk("big.txt"), false)
 }
 
+// TestAssetRoutes_Upload_BodyAtTheLimit pins that the limit counts the whole
+// request body, multipart framing included: a body of exactly the limit is
+// stored in full (so the use case gets a MaxBytes no smaller than the file),
+// and one byte more is a 413.
+func TestAssetRoutes_Upload_BodyAtTheLimit(t *testing.T) {
+	const limit = 1024
+	f := newAssetsRouter(t, httpinternal.RouterOptions{MaxAssetUploadSizeBytes: limit})
+	// framing is the body size of an upload of an empty file named filename.
+	framing := func(filename string) int {
+		body, _ := multipartFile("file", filename, "")
+		return body.(*bytes.Buffer).Len()
+	}
+
+	tests := []struct {
+		name, filename string
+		fileSize       int
+		wantBodySize   int
+		wantCode       int
+		wantBody       string
+	}{
+		{"body at the limit", "at.txt", limit - framing("at.txt"), limit, http.StatusCreated, `{"file":"` + f.assetURL("at.txt") + `"}`},
+		{"body one byte over the limit", "over.txt", limit - framing("over.txt") + 1, limit + 1, http.StatusRequestEntityTooLarge, fileTooLargeBody},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := strings.Repeat("a", tt.fileSize)
+			body, contentType := multipartFile("file", tt.filename, content)
+			if got := body.(*bytes.Buffer).Len(); got != tt.wantBodySize {
+				t.Fatalf("body size = %d, want %d", got, tt.wantBodySize)
+			}
+
+			rec := f.send(http.MethodPost, f.assetsURL(f.pageID), f.editorToken, body, contentType)
+
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
+			if tt.wantCode != http.StatusCreated {
+				assertFileExists(t, f.onDisk(tt.filename), false)
+				return
+			}
+			if got, err := os.ReadFile(f.onDisk(tt.filename)); err != nil || string(got) != content {
+				t.Errorf("%s on disk: %d bytes (err %v), want the %d bytes sent", tt.filename, len(got), err, len(content))
+			}
+		})
+	}
+}
+
+// TestAssetRoutes_Upload_MultipartVariants pins that the handler adds no
+// Content-Type check of its own on top of ParseUploadedFile: a media type in
+// another case is accepted, an empty file is stored, and of two "file" parts
+// the first is stored.
+func TestAssetRoutes_Upload_MultipartVariants(t *testing.T) {
+	f := newAssetsRouter(t, noSession)
+	const contentType = "multipart/form-data; boundary=b0undary"
+	filePart := func(filename, content string) string {
+		return "--b0undary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n" +
+			"Content-Type: application/octet-stream\r\n\r\n" + content + "\r\n"
+	}
+	const end = "--b0undary--\r\n"
+	created := func(name string) string { return `{"file":"` + f.assetURL(name) + `"}` }
+
+	tests := []struct {
+		name, body, contentType string
+		wantCode                int
+		wantBody                string
+	}{
+		{"upper-case media type", filePart("upper.txt", "x") + end, "Multipart/Form-Data; boundary=b0undary", http.StatusCreated, created("upper.txt")},
+		{"empty file", filePart("empty.txt", "") + end, contentType, http.StatusCreated, created("empty.txt")},
+		{"two file parts", filePart("first.txt", "1") + filePart("second.txt", "2") + end, contentType, http.StatusCreated, created("first.txt")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := f.send(http.MethodPost, f.assetsURL(f.pageID), f.editorToken, strings.NewReader(tt.body), tt.contentType)
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
+		})
+	}
+	assertFileExists(t, f.onDisk("second.txt"), false)
+}
+
+// TestAssetRoutes_Upload_SpilledPartRemovedByTheServer pins a stored upload
+// over a real server whose part was spilled to a temp file: net/http removes
+// the temp file once the handler has returned, which on Windows only succeeds
+// because the handler closed the file before.
+func TestAssetRoutes_Upload_SpilledPartRemovedByTheServer(t *testing.T) {
+	f := newAssetsRouter(t, noSession)
+	tempDir := test_utils.UseTempDir(t)
+	srv := httptest.NewServer(f.router)
+	defer srv.Close()
+	content := strings.Repeat("a", httpinternal.MultipartMaxMemory+1<<20)
+	body, contentType := multipartFile("file", "served.txt", content)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+f.assetsURL(f.pageID), body)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("X-CSRF-Token", csrfToken)
+	req.AddCookie(&http.Cookie{Name: "leafwiki_at", Value: f.editorToken})
+	req.AddCookie(&http.Cookie{Name: "leafwiki_csrf", Value: csrfToken})
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	test_utils.WrapCloseWithErrorCheck(resp.Body.Close, t)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	if want := `{"file":"` + f.assetURL("served.txt") + `"}`; resp.StatusCode != http.StatusCreated || string(got) != want {
+		t.Fatalf("response = %d %s, want 201 %s", resp.StatusCode, got, want)
+	}
+
+	// net/http removes the form after it has sent the response, so wait for it.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		names := test_utils.DirEntryNames(t, tempDir)
+		if len(names) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("temp files left behind: %v", names)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // TestAssetRoutes_Upload_StoredName pins the name an upload is stored under:
 // slugged, numbered when taken, and without any path of the client's file name,
 // so nothing is written outside the page's asset folder.
@@ -499,6 +623,11 @@ func TestAssetRoutes_Access(t *testing.T) {
 			body, contentType := multipartFile("file", "notes.txt", "hello")
 			return send(http.MethodPost, f.assetsURL(f.pageID), token, body, contentType)
 		}, http.StatusCreated, func(f *assetsFixture) string { return `{"file":"` + f.assetURL("notes.txt") + `"}` }},
+		// A body the upload handler rejects: the gate answers first, so a
+		// caller without the right gets 401 or 403, never the handler's 413.
+		{"upload of a body that is not multipart", func(f *assetsFixture, token string, send func(string, string, string, io.Reader, string) *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+			return send(http.MethodPost, f.assetsURL(f.pageID), token, strings.NewReader(`{"file":"x"}`), "application/json")
+		}, http.StatusRequestEntityTooLarge, func(*assetsFixture) string { return fileTooLargeBody }},
 		{"rename", func(f *assetsFixture, token string, send func(string, string, string, io.Reader, string) *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 			return send(http.MethodPut, f.assetsURL(f.pageID)+"/rename", token, strings.NewReader(`{"old_filename":"existing.txt","new_filename":"renamed.txt"}`), "application/json")
 		}, http.StatusOK, func(f *assetsFixture) string { return `{"url":"` + f.assetURL("renamed.txt") + `"}` }},
