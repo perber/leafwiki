@@ -297,7 +297,8 @@ func TestAssetRoutes_Upload_NotMultipart(t *testing.T) {
 
 // TestAssetRoutes_Upload_PartAboveMultipartMaxMemory pins uploads whose file
 // part is too large to be kept in memory and is spilled to a temp file: it is
-// stored intact, and the rejections answer as for a small part.
+// stored intact, and a rejection answers as for a small part and removes the
+// spilled part right away.
 func TestAssetRoutes_Upload_PartAboveMultipartMaxMemory(t *testing.T) {
 	f := newAssetsRouter(t, noSession)
 	content := strings.Repeat("a", httpinternal.MultipartMaxMemory+4<<20)
@@ -313,7 +314,7 @@ func TestAssetRoutes_Upload_PartAboveMultipartMaxMemory(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			test_utils.UseTempDir(t)
+			tempDir := test_utils.UseTempDir(t)
 			body, contentType := multipartFile(tt.field, tt.filename, content)
 
 			rec := f.send(http.MethodPost, f.assetsURL(f.pageID)+tt.query, f.editorToken, body, contentType)
@@ -321,6 +322,9 @@ func TestAssetRoutes_Upload_PartAboveMultipartMaxMemory(t *testing.T) {
 			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
 			if tt.wantCode != http.StatusCreated {
 				assertFileExists(t, f.onDisk(tt.filename), false)
+				if names := test_utils.DirEntryNames(t, tempDir); len(names) != 0 {
+					t.Errorf("temp files left behind: %v", names)
+				}
 				return
 			}
 			got, err := os.ReadFile(f.onDisk(tt.filename))

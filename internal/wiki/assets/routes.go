@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -99,17 +100,20 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 //	@Router			/pages/{id}/assets [post]
 func (r *Routes) handleUpload(maxUploadSize int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadSize)
-
-		if err := c.Request.ParseMultipartForm(httpinternal.MultipartMaxMemory); err != nil {
+		pageID := c.Param("id")
+		file, header, err := httpinternal.ParseUploadedFile(c, maxUploadSize, "file")
+		if errors.Is(err, httpinternal.ErrUploadTooLarge) {
 			respondWithAssetStatusError(c, http.StatusRequestEntityTooLarge, ErrCodeAssetFileTooLarge, "File too large", "file too large")
 			return
 		}
-
-		pageID := c.Param("id")
-		file, header, err := c.Request.FormFile("file")
-		if err != nil {
+		if errors.Is(err, httpinternal.ErrUploadMissingFile) {
 			respondWithAssetStatusError(c, http.StatusBadRequest, ErrCodeAssetMissingFile, "Missing file", "missing file")
+			return
+		}
+		// Any other error is one ParseUploadedFile does not document yet; it
+		// must not pass for a client mistake.
+		if err != nil {
+			respondWithAssetError(c, err)
 			return
 		}
 		defer func() {
