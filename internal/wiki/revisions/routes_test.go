@@ -165,17 +165,6 @@ func (f *revisionsFixture) revisionsURL(pageID string) string {
 	return "/api/pages/" + pageID + "/revisions"
 }
 
-// assertResponse fails unless rec has the status code and exactly the body.
-func assertResponse(t *testing.T, rec *httptest.ResponseRecorder, wantCode int, wantBody string) {
-	t.Helper()
-	if rec.Code != wantCode {
-		t.Errorf("status code = %d, want %d; body=%s", rec.Code, wantCode, rec.Body.String())
-	}
-	if got := rec.Body.String(); got != wantBody {
-		t.Errorf("body = %s, want %s", got, wantBody)
-	}
-}
-
 // storeNotFoundBody is the 404 that respondWithRevisionError builds from the
 // store's os.ErrNotExist (unknown revision): no args, unlike the
 // handler-built "Revision not found".
@@ -280,8 +269,8 @@ func TestRevisionRoutes_List_Paging(t *testing.T) {
 	assertRevision(t, second.Revisions[0], f.rev1)
 
 	const empty = `{"nextCursor":"","revisions":[]}`
-	assertResponse(t, f.get(f.revisionsURL(f.pageID)+"?cursor=unknown", ""), http.StatusOK, empty)
-	assertResponse(t, f.get(f.revisionsURL(f.emptyPageID), ""), http.StatusOK, empty)
+	test_utils.AssertResponse(t, f.get(f.revisionsURL(f.pageID)+"?cursor=unknown", ""), http.StatusOK, empty)
+	test_utils.AssertResponse(t, f.get(f.revisionsURL(f.emptyPageID), ""), http.StatusOK, empty)
 }
 
 // TestRevisionRoutes_List_Limit pins the limit bounds: 1..200, blank means
@@ -309,7 +298,7 @@ func TestRevisionRoutes_List_Limit(t *testing.T) {
 				decodeList(t, rec)
 				return
 			}
-			assertResponse(t, rec, tt.wantCode, invalid)
+			test_utils.AssertResponse(t, rec, tt.wantCode, invalid)
 		})
 	}
 }
@@ -325,7 +314,7 @@ func TestRevisionRoutes_Latest(t *testing.T) {
 	}
 	assertRevision(t, rec.Body.Bytes(), f.rev2)
 
-	assertResponse(t, f.get(f.revisionsURL(f.emptyPageID)+"/latest", ""), http.StatusNotFound,
+	test_utils.AssertResponse(t, f.get(f.revisionsURL(f.emptyPageID)+"/latest", ""), http.StatusNotFound,
 		`{"error":{"code":"revision_not_found","message":"Revision not found","template":"revision for page %s not found","args":["`+f.emptyPageID+`"]}}`)
 }
 
@@ -372,7 +361,7 @@ func TestRevisionRoutes_Get(t *testing.T) {
 		test_utils.AssertJSONObjectShape(t, assets[0], map[string]string{"name": "string", "sha256": "string", "sizeBytes": "number", "mimeType": "string"})
 	})
 	t.Run("unknown revision", func(t *testing.T) {
-		assertResponse(t, f.get(f.revisionsURL(f.pageID)+"/unknown", ""), http.StatusNotFound, storeNotFoundBody)
+		test_utils.AssertResponse(t, f.get(f.revisionsURL(f.pageID)+"/unknown", ""), http.StatusNotFound, storeNotFoundBody)
 	})
 }
 
@@ -404,11 +393,11 @@ func TestRevisionRoutes_Compare(t *testing.T) {
 	}
 
 	t.Run("missing target", func(t *testing.T) {
-		assertResponse(t, f.get(f.revisionsURL(f.pageID)+"/compare?base="+f.rev1, ""), http.StatusBadRequest,
+		test_utils.AssertResponse(t, f.get(f.revisionsURL(f.pageID)+"/compare?base="+f.rev1, ""), http.StatusBadRequest,
 			`{"error":{"code":"revision_compare_invalid_request","message":"Revision compare request is invalid","template":"revision compare request for page %s is invalid","args":["`+f.pageID+`"]}}`)
 	})
 	t.Run("unknown base", func(t *testing.T) {
-		assertResponse(t, f.get(compareURL("unknown", f.rev2), ""), http.StatusNotFound, storeNotFoundBody)
+		test_utils.AssertResponse(t, f.get(compareURL("unknown", f.rev2), ""), http.StatusNotFound, storeNotFoundBody)
 	})
 }
 
@@ -420,18 +409,18 @@ func TestRevisionRoutes_Asset(t *testing.T) {
 	assetsURL := func(revID string) string { return f.revisionsURL(f.pageID) + "/" + revID + "/assets/" }
 
 	t.Run("asset", func(t *testing.T) {
-		assertResponse(t, f.get(assetsURL(f.rev2)+assetName, ""), http.StatusOK, assetBytes)
+		test_utils.AssertResponse(t, f.get(assetsURL(f.rev2)+assetName, ""), http.StatusOK, assetBytes)
 	})
 	t.Run("empty name", func(t *testing.T) {
-		assertResponse(t, f.get(assetsURL(f.rev2), ""), http.StatusBadRequest,
+		test_utils.AssertResponse(t, f.get(assetsURL(f.rev2), ""), http.StatusBadRequest,
 			`{"error":{"code":"revision_preview_asset_invalid_name","message":"Revision asset name is invalid","template":"revision asset name for page %s revision %s is invalid","args":["`+f.pageID+`","`+f.rev2+`"]}}`)
 	})
 	t.Run("unknown name", func(t *testing.T) {
-		assertResponse(t, f.get(assetsURL(f.rev2)+"missing.png", ""), http.StatusNotFound,
+		test_utils.AssertResponse(t, f.get(assetsURL(f.rev2)+"missing.png", ""), http.StatusNotFound,
 			`{"error":{"code":"revision_preview_asset_not_found","message":"Revision asset not found","template":"revision asset %s for page %s revision %s not found","args":["missing.png","`+f.pageID+`","`+f.rev2+`"]}}`)
 	})
 	t.Run("unknown revision", func(t *testing.T) {
-		assertResponse(t, f.get(assetsURL("unknown")+assetName, ""), http.StatusNotFound, storeNotFoundBody)
+		test_utils.AssertResponse(t, f.get(assetsURL("unknown")+assetName, ""), http.StatusNotFound, storeNotFoundBody)
 	})
 }
 
@@ -537,7 +526,7 @@ func TestRevisionRoutes_EmptyPathSegments(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := f.get(tt.url, "")
-			assertResponse(t, rec, tt.wantCode, tt.wantBody)
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
 			if got := rec.Header().Get("Location"); got != tt.wantLocation {
 				t.Errorf("Location = %q, want %q", got, tt.wantLocation)
 			}
@@ -556,7 +545,7 @@ func TestRevisionRoutes_MalformedPageID(t *testing.T) {
 	// gin.New matches on the decoded URL.Path, so %5C reaches :id as a backslash.
 	for _, pageID := range []string{"a%5Cb", "."} {
 		t.Run(pageID, func(t *testing.T) {
-			assertResponse(t, f.get(f.revisionsURL(pageID), ""), http.StatusInternalServerError, internalError)
+			test_utils.AssertResponse(t, f.get(f.revisionsURL(pageID), ""), http.StatusInternalServerError, internalError)
 		})
 	}
 }
