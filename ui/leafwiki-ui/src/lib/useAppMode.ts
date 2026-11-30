@@ -1,5 +1,5 @@
 // useAppMode returns the current application mode.
-import { stripBasePath } from '@/lib/routePath'
+import { isUnderRouteSegment, stripBasePath } from '@/lib/routePath'
 import { useLocation } from 'react-router'
 
 export type AppMode = 'edit' | 'history' | 'view' | 'dialog' | 'settings'
@@ -13,15 +13,11 @@ export function useAppMode(): AppMode {
     return 'edit'
   }
 
-  if (
-    pathname === '/history' ||
-    pathname === '/history/' ||
-    pathname.startsWith('/history/')
-  ) {
+  if (isUnderRouteSegment(pathname, 'history')) {
     return 'history'
   }
 
-  if (pathname.startsWith('/settings')) {
+  if (isUnderRouteSegment(pathname, 'settings')) {
     return 'settings'
   }
 
