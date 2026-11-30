@@ -2,7 +2,6 @@ package http_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -93,35 +92,36 @@ func sendAvatarRequest(t *testing.T, router http.Handler, withSession bool, meth
 	return rec
 }
 
-func avatarErrorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
-	t.Helper()
-	var resp struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode error body %q: %v", rec.Body.String(), err)
-	}
-	return resp.Error.Code
-}
-
-func TestAvatarRoutes_UploadRejections_ReturnStatusAndCode(t *testing.T) {
+func TestAvatarRoutes_UploadRejections_ReturnStatusAndBody(t *testing.T) {
 	tooLarge := make([]byte, coreavatar.MaxUploadSize+1024)
+	const (
+		missingFileBody = `{"error":{"code":"avatar_upload_failed","message":"Missing file","template":"missing file"}}`
+		tooLargeBody    = `{"error":{"code":"avatar_upload_failed","message":"File too large","template":"file too large"}}`
+		invalidTypeBody = `{"error":{"code":"avatar_invalid_type","message":"Invalid avatar file type","template":"invalid avatar file type %s (allowed: %s)","args":[".bmp",".gif, .jpeg, .jpg, .png, .webp"]}}`
+		decodeBody      = `{"error":{"code":"avatar_decode_failed","message":"Failed to decode avatar image","template":"failed to decode avatar image"}}`
+	)
 
 	tests := []struct {
 		name     string
 		field    string
 		filename string
 		content  []byte
-		want     int
-		wantCode string
+		// rawContentType, when set, replaces the multipart form with
+		// rawBody sent under this Content-Type.
+		rawContentType string
+		rawBody        string
+		want           int
+		wantBody       string
 	}{
-		{name: "form without a file part", field: "", want: http.StatusBadRequest, wantCode: "avatar_upload_failed"},
-		{name: "file under the wrong field name", field: "avatar", filename: "a.png", content: []byte("x"), want: http.StatusBadRequest, wantCode: "avatar_upload_failed"},
-		{name: "upload larger than MaxUploadSize", field: "file", filename: "a.png", content: tooLarge, want: http.StatusRequestEntityTooLarge, wantCode: "avatar_upload_failed"},
-		{name: "disallowed extension", field: "file", filename: "a.bmp", content: nil, want: http.StatusBadRequest, wantCode: "avatar_invalid_type"},
-		{name: "png extension with undecodable bytes", field: "file", filename: "a.png", content: []byte("not an image"), want: http.StatusBadRequest, wantCode: "avatar_decode_failed"},
+		{name: "urlencoded body", rawContentType: "application/x-www-form-urlencoded", rawBody: "file=x", want: http.StatusRequestEntityTooLarge, wantBody: tooLargeBody},
+		{name: "multipart/mixed body", rawContentType: "multipart/mixed; boundary=x", rawBody: "--x--\r\n", want: http.StatusRequestEntityTooLarge, wantBody: tooLargeBody},
+		{name: "multipart without boundary", rawContentType: "multipart/form-data", rawBody: "--x--\r\n", want: http.StatusRequestEntityTooLarge, wantBody: tooLargeBody},
+		{name: "empty multipart body", rawContentType: "multipart/form-data; boundary=x", rawBody: "", want: http.StatusRequestEntityTooLarge, wantBody: tooLargeBody},
+		{name: "form without a file part", field: "", want: http.StatusBadRequest, wantBody: missingFileBody},
+		{name: "file under the wrong field name", field: "avatar", filename: "a.png", content: []byte("x"), want: http.StatusBadRequest, wantBody: missingFileBody},
+		{name: "upload larger than MaxUploadSize", field: "file", filename: "a.png", content: tooLarge, want: http.StatusRequestEntityTooLarge, wantBody: tooLargeBody},
+		{name: "disallowed extension", field: "file", filename: "a.bmp", content: nil, want: http.StatusBadRequest, wantBody: invalidTypeBody},
+		{name: "png extension with undecodable bytes", field: "file", filename: "a.png", content: []byte("not an image"), want: http.StatusBadRequest, wantBody: decodeBody},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,15 +131,13 @@ func TestAvatarRoutes_UploadRejections_ReturnStatusAndCode(t *testing.T) {
 				content = avatarTestPNG(t)
 			}
 			body, ct := multipartBody(t, tc.field, tc.filename, content)
+			if tc.rawContentType != "" {
+				body, ct = bytes.NewBufferString(tc.rawBody), tc.rawContentType
+			}
 
 			rec := sendAvatarRequest(t, router, true, http.MethodPost, "/api/user/avatar", body, ct)
 
-			if rec.Code != tc.want {
-				t.Fatalf("POST /api/user/avatar: got %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())
-			}
-			if got := avatarErrorCode(t, rec); got != tc.wantCode {
-				t.Errorf("error code: got %q, want %q", got, tc.wantCode)
-			}
+			test_utils.AssertResponse(t, rec, tc.want, tc.wantBody)
 			if get := sendAvatarRequest(t, router, false, http.MethodGet, "/avatars/"+adminID, nil, ""); get.Code != http.StatusNotFound {
 				t.Errorf("GET avatar after rejected upload: got %d, want 404", get.Code)
 			}

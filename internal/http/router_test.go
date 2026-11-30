@@ -438,24 +438,7 @@ func uploadBrandingFaviconViaAPI(t *testing.T, router http.Handler, filename str
 	}
 }
 
-// brandingErrorCode extracts the {"error":{"code": "..."}} field asserted by
-// the regression tests below, so each test body only has to state the code
-// it expects rather than re-deriving the response shape.
-func brandingErrorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
-	t.Helper()
-
-	var resp struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to decode error response %q: %v", rec.Body.String(), err)
-	}
-	return resp.Error.Code
-}
-
-// The four tests below pin the pre-existing status code / error code
+// The four tests below pin the pre-existing status code / error body
 // contract for branding logo/favicon upload's too-large and missing-file
 // cases (413/"branding_*_too_large", 400/"branding_*_missing"). They exist
 // specifically as a regression guard around internal/wiki/branding/routes.go
@@ -500,12 +483,7 @@ func TestBrandingUploadLogo_TooLarge_Returns413(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("Expected 413, got %d - %s", rec.Code, rec.Body.String())
-	}
-	if code := brandingErrorCode(t, rec); code != "branding_logo_too_large" {
-		t.Fatalf("Expected error code %q, got %q", "branding_logo_too_large", code)
-	}
+	test_utils.AssertResponse(t, rec, http.StatusRequestEntityTooLarge, `{"error":{"code":"branding_logo_too_large","message":"File too large","template":"file too large"}}`)
 }
 
 func TestBrandingUploadLogo_MissingFile_Returns400(t *testing.T) {
@@ -533,12 +511,7 @@ func TestBrandingUploadLogo_MissingFile_Returns400(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("Expected 400, got %d - %s", rec.Code, rec.Body.String())
-	}
-	if code := brandingErrorCode(t, rec); code != "branding_logo_missing" {
-		t.Fatalf("Expected error code %q, got %q", "branding_logo_missing", code)
-	}
+	test_utils.AssertResponse(t, rec, http.StatusBadRequest, `{"error":{"code":"branding_logo_missing","message":"Missing file","template":"missing file"}}`)
 }
 
 func TestBrandingUploadFavicon_TooLarge_Returns413(t *testing.T) {
@@ -576,12 +549,7 @@ func TestBrandingUploadFavicon_TooLarge_Returns413(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("Expected 413, got %d - %s", rec.Code, rec.Body.String())
-	}
-	if code := brandingErrorCode(t, rec); code != "branding_favicon_too_large" {
-		t.Fatalf("Expected error code %q, got %q", "branding_favicon_too_large", code)
-	}
+	test_utils.AssertResponse(t, rec, http.StatusRequestEntityTooLarge, `{"error":{"code":"branding_favicon_too_large","message":"File too large","template":"file too large"}}`)
 }
 
 func TestBrandingUploadFavicon_MissingFile_Returns400(t *testing.T) {
@@ -609,12 +577,7 @@ func TestBrandingUploadFavicon_MissingFile_Returns400(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("Expected 400, got %d - %s", rec.Code, rec.Body.String())
-	}
-	if code := brandingErrorCode(t, rec); code != "branding_favicon_missing" {
-		t.Fatalf("Expected error code %q, got %q", "branding_favicon_missing", code)
-	}
+	test_utils.AssertResponse(t, rec, http.StatusBadRequest, `{"error":{"code":"branding_favicon_missing","message":"Missing file","template":"missing file"}}`)
 }
 
 func importerFixturePathForHTTPTests(t *testing.T, rel string) string {
