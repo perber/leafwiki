@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	coreshared "github.com/perber/wiki/internal/core/shared"
@@ -59,6 +60,13 @@ func (uc *CreateImportPlanUseCase) Execute(_ context.Context, in CreateImportPla
 			return nil, sharederrors.NewLocalizedError(
 				ErrCodeImporterZipRatioTooHigh, "The uploaded archive looks like a decompression bomb",
 				"zip entry's decompression ratio exceeds the allowed maximum", err,
+			)
+		}
+		var baseErr *coreimporter.TargetBasePathError
+		if errors.As(err, &baseErr) {
+			return nil, sharederrors.NewLocalizedError(
+				ErrCodeImporterInvalidTargetBasePath, fmt.Sprintf("Target path segment '%s' cannot be used for a new page", baseErr.Segment),
+				"target path segment %s cannot be used for a new page", err, baseErr.Segment,
 			)
 		}
 		return nil, err

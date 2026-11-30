@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"mime/multipart"
 	"os"
 	"path/filepath"
@@ -40,7 +41,8 @@ func (f *fakeWiki) LookupPagePath(p string) (*tree.PathLookup, error) {
 	if v, ok := f.lookups[p]; ok {
 		return v, nil
 	}
-	return &tree.PathLookup{Path: p, Exists: false, Segments: []tree.PathSegment{}}, nil
+	// Like the tree for a missing path with valid slugs.
+	return &tree.PathLookup{Path: p, Exists: false, CanCreate: true, Segments: []tree.PathSegment{}}, nil
 }
 
 func (f *fakeWiki) EnsurePath(userID string, targetPath string, title string, kind *tree.NodeKind) (*tree.Page, error) {
@@ -455,6 +457,74 @@ func TestPlanner_analyzeEntry_NormalizesPathSegmentsToSlugs(t *testing.T) {
 			}
 			if got := res.Items[0].DesiredSlug; got != tc.wantSlug {
 				t.Fatalf("DesiredSlug = %q, want %q", got, tc.wantSlug)
+			}
+		})
+	}
+}
+
+// The planner normalizes the target base path once and asks the tree whether
+// it can be created (PathLookup.CanCreate), instead of planning items that the
+// executor's EnsurePath then fails. The tree names the segment it refuses
+// (PathLookup.Blocked); the slug rules themselves are tested in core/tree and
+// against the real tree in importer_integration_test.go.
+func TestPlanner_CreatePlan_TargetBasePath(t *testing.T) {
+	settingsBlocked := map[string]*tree.PathLookup{
+		"settings": {Path: "settings", Segments: []tree.PathSegment{{Slug: "settings"}},
+			Blocked: &tree.BlockedSegment{Slug: "settings", Err: tree.ErrSlugReserved}},
+	}
+	legacyID := "legacy-settings"
+	legacySettings := map[string]*tree.PathLookup{
+		"settings/x": {Path: "settings/x", Segments: []tree.PathSegment{
+			{Slug: "settings", Exists: true, ID: &legacyID},
+			{Slug: "x"},
+		}, CanCreate: true},
+	}
+	tests := []struct {
+		name        string
+		targetBase  string
+		lookups     map[string]*tree.PathLookup
+		wantSegment string // "" means the plan is created
+	}{
+		{name: "segment the tree refuses", targetBase: "settings", lookups: settingsBlocked, wantSegment: "settings"},
+		{name: "refused segment reached by climbing back", targetBase: "a/../settings", lookups: settingsBlocked, wantSegment: "settings"},
+		{name: "refused segment behind a leading parent segment", targetBase: "../settings/", lookups: settingsBlocked, wantSegment: "settings"},
+		{
+			name:        "not creatable without a named segment",
+			targetBase:  "docs/x",
+			lookups:     map[string]*tree.PathLookup{"docs/x": {Path: "docs/x"}},
+			wantSegment: "docs/x",
+		},
+		{name: "empty base", targetBase: ""},
+		{name: "root base", targetBase: "/"},
+		{name: "base that climbs above the root", targetBase: "a/../.."},
+		{name: "creatable base", targetBase: "docs/settings"},
+		{name: "existing legacy section with a route name", targetBase: "settings/x", lookups: legacySettings},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			test_utils.WriteFile(t, tmp, "page.md", "# Page")
+			p := newPlannerWithFake(&fakeWiki{treeHash: "h", lookups: tc.lookups})
+
+			res, err := p.CreatePlan([]ImportMDFile{{SourcePath: "page.md"}}, PlanOptions{
+				SourceBasePath: tmp,
+				TargetBasePath: tc.targetBase,
+			})
+			if tc.wantSegment == "" {
+				if err != nil {
+					t.Fatalf("CreatePlan err: %v", err)
+				}
+				if len(res.Errors) != 0 || len(res.Items) != 1 {
+					t.Fatalf("Items = %#v, Errors = %#v; want one item", res.Items, res.Errors)
+				}
+				return
+			}
+			var baseErr *TargetBasePathError
+			if !errors.As(err, &baseErr) {
+				t.Fatalf("CreatePlan = %v, %v; want a TargetBasePathError", res, err)
+			}
+			if baseErr.Segment != tc.wantSegment {
+				t.Fatalf("Segment = %q, want %q", baseErr.Segment, tc.wantSegment)
 			}
 		})
 	}

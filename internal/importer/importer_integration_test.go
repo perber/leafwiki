@@ -1,6 +1,7 @@
 package importer_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,8 +69,14 @@ func integCopyFixtureToTemp(t *testing.T, rel string) string {
 
 func newTestWiki(t *testing.T) *wiki.Wiki {
 	t.Helper()
+	return newTestWikiIn(t, t.TempDir())
+}
+
+// newTestWikiIn opens a wiki on storageDir, which may already hold pages.
+func newTestWikiIn(t *testing.T, storageDir string) *wiki.Wiki {
+	t.Helper()
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
-		StorageDir:          t.TempDir(),
+		StorageDir:          storageDir,
 		AdminPassword:       "adminpassword",
 		JWTSecret:           "secretkey",
 		AccessTokenTimeout:  15 * time.Minute,
@@ -623,6 +630,55 @@ func TestImporterService_ExecuteCurrentPlan_RootReservedSlugsKeepLinksConsistent
 						t.Fatalf("%s content does not contain %q:\n%s", route, fragment, page.Content)
 					}
 				}
+			}
+		})
+	}
+}
+
+// The planner rejects a target base path the executor could not create, with
+// the real tree and route names, and accepts one below a top-level section
+// that predates the reservation, which the executor imports into.
+func TestImporterService_CreateImportPlanFromFolder_TargetBaseBelowRootReservedName(t *testing.T) {
+	tests := []struct {
+		name        string
+		targetBase  string
+		wantSegment string // "" means the import succeeds
+		wantRoute   string
+	}{
+		{name: "new route name section", targetBase: "history/imported", wantSegment: "history"},
+		{name: "existing legacy section", targetBase: "settings/imported", wantRoute: "settings/imported/page"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := t.TempDir()
+			integMustWrite(t, storage, "root/settings/index.md", "# Settings")
+			ws := t.TempDir()
+			integMustWrite(t, ws, "Page.md", "# Page")
+
+			w := newTestWikiIn(t, storage)
+			defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
+			is := newTestImporterService(t, w)
+
+			plan, err := is.CreateImportPlanFromFolder(ws, tc.targetBase)
+			if tc.wantSegment != "" {
+				var baseErr *importer.TargetBasePathError
+				if !errors.As(err, &baseErr) || baseErr.Segment != tc.wantSegment {
+					t.Fatalf("CreateImportPlanFromFolder = %v, %v; want a TargetBasePathError on %q", plan, err, tc.wantSegment)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("CreateImportPlanFromFolder err: %v", err)
+			}
+			res, err := is.ExecuteCurrentPlan("system")
+			if err != nil {
+				t.Fatalf("ExecuteCurrentPlan err: %v", err)
+			}
+			if res.ImportedCount != 1 {
+				t.Fatalf("imported %d pages, want 1: %#v", res.ImportedCount, res)
+			}
+			if _, err := newImporterProbe(w).FindByPath(tc.wantRoute); err != nil {
+				t.Fatalf("FindByPath(%q) err: %v", tc.wantRoute, err)
 			}
 		})
 	}

@@ -8,13 +8,14 @@ import (
 )
 
 const (
-	ErrCodeImporterNoPlan           = "importer_no_plan"
-	ErrCodeImporterExecutionRunning = "importer_execution_running"
-	ErrCodeImporterStateUnavailable = "importer_state_unavailable"
-	ErrCodeImporterInternalError    = "importer_internal_error"
-	ErrCodeImporterUploadTooLarge   = "importer_upload_too_large"
-	ErrCodeImporterMissingFile      = "importer_missing_file"
-	ErrCodeImporterFileOpenFailed   = "importer_file_open_failed"
+	ErrCodeImporterNoPlan                = "importer_no_plan"
+	ErrCodeImporterExecutionRunning      = "importer_execution_running"
+	ErrCodeImporterStateUnavailable      = "importer_state_unavailable"
+	ErrCodeImporterInternalError         = "importer_internal_error"
+	ErrCodeImporterUploadTooLarge        = "importer_upload_too_large"
+	ErrCodeImporterMissingFile           = "importer_missing_file"
+	ErrCodeImporterFileOpenFailed        = "importer_file_open_failed"
+	ErrCodeImporterInvalidTargetBasePath = "importer_invalid_target_base_path"
 
 	ErrCodeImporterZipEntryTooLarge     = "importer_zip_entry_too_large"
 	ErrCodeImporterZipExtractedTooLarge = "importer_zip_extracted_too_large"
@@ -66,7 +67,7 @@ func importerErrorStatus(code string) int {
 		return http.StatusInternalServerError
 	case ErrCodeImporterUploadTooLarge, ErrCodeImporterZipEntryTooLarge, ErrCodeImporterZipExtractedTooLarge, ErrCodeImporterZipRatioTooHigh, ErrCodeImporterZipTooManyEntries:
 		return http.StatusRequestEntityTooLarge
-	case ErrCodeImporterMissingFile, ErrCodeImporterFileOpenFailed:
+	case ErrCodeImporterMissingFile, ErrCodeImporterFileOpenFailed, ErrCodeImporterInvalidTargetBasePath:
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
