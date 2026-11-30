@@ -295,3 +295,41 @@ func TestUpdatePageUseCase_LegacyRootReservedPage_StaysEditable(t *testing.T) {
 		}
 	}
 }
+
+// index and assets are refused at every level with IsValidSlug's message as a
+// field error, not the top-level message: the use cases check IsValidSlug
+// before the tree's ValidateSlugChange, which now also refuses them.
+func TestPageUseCases_StructuralSlug_FieldErrorAtEveryLevel(t *testing.T) {
+	tests := []struct {
+		name  string
+		slug  string
+		field string
+		run   func(f *rootReservedFixture) error
+	}{
+		{name: "create index at root", slug: "index", field: "slug", run: func(f *rootReservedFixture) error { return f.create(nil, "index") }},
+		{name: "create Assets below root", slug: "Assets", field: "slug", run: func(f *rootReservedFixture) error { return f.create(&f.docs.ID, "Assets") }},
+		{name: "copy as assets below root", slug: "assets", field: "slug", run: func(f *rootReservedFixture) error { return f.copyTo(&f.docs.ID, "assets") }},
+		{name: "copy as INDEX to root", slug: "INDEX", field: "slug", run: func(f *rootReservedFixture) error { return f.copyTo(nil, "INDEX") }},
+		{name: "rename to index below root", slug: "index", field: "slug", run: func(f *rootReservedFixture) error { return f.rename(f.draft, "index") }},
+		{name: "rename to assets at root", slug: "assets", field: "slug", run: func(f *rootReservedFixture) error { return f.rename(f.notes, "assets") }},
+		{name: "refactor preview: rename to index below root", slug: "index", field: "slug", run: func(f *rootReservedFixture) error {
+			return f.previewRefactor(f.draft, pages.RefactorPreviewInput{Kind: pages.RefactorKindRename, Title: "Index", Slug: "index"})
+		}},
+		{name: "refactor apply: rename to assets below root", slug: "assets", field: "slug", run: func(f *rootReservedFixture) error {
+			return f.applyRefactor(f.draft, pages.RefactorPreviewInput{Kind: pages.RefactorKindRename, Title: "Assets", Slug: "assets", Content: &f.draft.Content})
+		}},
+		{name: "ensure path to nested index", slug: "index", field: "path", run: func(f *rootReservedFixture) error { return f.ensurePath("docs/index") }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run(newRootReservedFixture(t))
+			var ve *sharederrors.ValidationErrors
+			if !errors.As(err, &ve) {
+				t.Fatalf("got %T %v, want a validation error on %s", err, err, tc.field)
+			}
+			if len(ve.Errors) != 1 || ve.Errors[0].Field != tc.field || !strings.Contains(ve.Errors[0].Message, "slug '"+tc.slug+"' is reserved") || strings.Contains(ve.Errors[0].Message, "top level") {
+				t.Fatalf("field errors = %+v, want one on %s with IsValidSlug's message for %q", ve.Errors, tc.field, tc.slug)
+			}
+		})
+	}
+}

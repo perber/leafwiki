@@ -84,3 +84,55 @@ func TestTreeService_ExistingStructuralSlugNode_EditableButNotMovable(t *testing
 		})
 	}
 }
+
+// EnsurePagePath creates missing segments through the same write, so a
+// structural segment anywhere in the path is refused.
+func TestTreeService_EnsurePagePath_StructuralSegmentRejected(t *testing.T) {
+	for _, p := range []string{"index", "Assets", "docs/index", "docs/assets/page", "new/INDEX"} {
+		t.Run(p, func(t *testing.T) {
+			svc, _ := newLoadedService(t)
+			if _, err := svc.CreateNode("system", nil, "Docs", "docs", ptrKind(NodeKindSection)); err != nil {
+				t.Fatalf("CreateNode docs: %v", err)
+			}
+			if _, err := svc.EnsurePagePath("system", p, "Page", ptrKind(NodeKindPage)); !errors.Is(err, ErrSlugStructural) {
+				t.Fatalf("EnsurePagePath(%q): got %v, want ErrSlugStructural", p, err)
+			}
+		})
+	}
+}
+
+// A node that already carries a structural slug still converts and sorts in
+// place, and an ordinary node moves under a parent that holds such a node.
+func TestTreeService_ExistingStructuralSlugNode_ConvertSortAndSiblingMove(t *testing.T) {
+	svc, tmpDir := newLoadedService(t)
+	docsID, err := svc.CreateNode("system", nil, "Docs", "docs", ptrKind(NodeKindSection))
+	if err != nil {
+		t.Fatalf("CreateNode docs: %v", err)
+	}
+	legacyID, err := svc.CreateNode("system", docsID, "Legacy", "legacy", ptrKind(NodeKindPage))
+	if err != nil {
+		t.Fatalf("CreateNode legacy: %v", err)
+	}
+	otherID, err := svc.CreateNode("system", docsID, "Other", "other", ptrKind(NodeKindPage))
+	if err != nil {
+		t.Fatalf("CreateNode other: %v", err)
+	}
+	moverID, err := svc.CreateNode("system", nil, "Mover", "mover", ptrKind(NodeKindPage))
+	if err != nil {
+		t.Fatalf("CreateNode mover: %v", err)
+	}
+	if err := os.Rename(filepath.Join(tmpDir, "root", "docs", "legacy.md"), filepath.Join(tmpDir, "root", "docs", "assets.md")); err != nil {
+		t.Fatalf("rename file: %v", err)
+	}
+	svc.getNodeByIDLocked(*legacyID).Slug = "assets"
+
+	if err := svc.SortPages(*docsID, []string{*otherID, *legacyID}); err != nil {
+		t.Fatalf("SortPages with a structural sibling: %v", err)
+	}
+	if err := svc.MoveNode("system", *moverID, *docsID, VersionUnchecked); err != nil {
+		t.Fatalf("move an ordinary page next to a structural sibling: %v", err)
+	}
+	if err := svc.ConvertNode("system", *legacyID, NodeKindSection, VersionUnchecked); err != nil {
+		t.Fatalf("ConvertNode of a structural-slug page: %v", err)
+	}
+}
