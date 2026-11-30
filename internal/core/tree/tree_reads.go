@@ -538,15 +538,21 @@ func (t *TreeService) lookupPagePathLocked(p string) (*PathLookup, error) {
 
 		// If the segment does not exist, set the pathExists flag to false
 		if !lookup.Segments[i].Exists {
-			if lookup.CanCreate && t.slugs.ValidateChildSlug(parent, part) != nil {
-				lookup.CanCreate = false
+			if lookup.CanCreate {
+				if err := t.slugs.ValidateChildSlug(parent, part); err != nil {
+					lookup.CanCreate = false
+					lookup.Blocked = &BlockedSegment{Slug: part, Err: err}
+				}
 			}
 
 			// No need to check further segments
 			// Set all remaining segments to non-existing
 			for j := i + 1; j < len(pathParts); j++ {
-				if lookup.CanCreate && t.slugs.IsValidSlug(pathParts[j]) != nil {
-					lookup.CanCreate = false
+				if lookup.CanCreate {
+					if err := t.slugs.IsValidSlug(pathParts[j]); err != nil {
+						lookup.CanCreate = false
+						lookup.Blocked = &BlockedSegment{Slug: pathParts[j], Err: err}
+					}
 				}
 				lookup.Segments[j] = PathSegment{
 					Slug:   pathParts[j],

@@ -115,5 +115,6 @@
   "zip entry's decompression ratio exceeds the allowed maximum": "L'archive téléversée ressemble à une bombe de décompression",
   "invalid page content width": "Largeur de page non valide",
   "failed to update page display setting": "Impossible de mettre à jour le paramètre d'affichage",
-  "zip archive contains more entries than allowed": "L'archive téléversée contient trop de fichiers"
+  "zip archive contains more entries than allowed": "L'archive téléversée contient trop de fichiers",
+  "target path segment %s cannot be used for a new page": "Le segment de chemin cible %s ne peut pas être utilisé pour une nouvelle page"
 }

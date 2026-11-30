@@ -1,7 +1,10 @@
 package tree
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -483,4 +486,69 @@ func TestTreeService_SubtreeRoutes_ConcurrentWithMoves(t *testing.T) {
 		}
 	}
 	<-done
+}
+
+// LookupPagePath names the first missing segment it cannot create and why, so
+// callers report it without repeating the slug rules: the root rule for the
+// first segment under the root, the structural and pattern rules everywhere.
+// Existing segments, such as a top-level page that predates a reservation,
+// never block.
+func TestTreeService_LookupPagePath_ReportsBlockedSegment(t *testing.T) {
+	tests := []struct {
+		name         string
+		path         string
+		wantBlocked  string // "" means the path can be created
+		wantReserved bool   // the block is the root rule (ErrSlugReserved)
+	}{
+		{name: "route name at the root", path: "settings/x", wantBlocked: "settings", wantReserved: true},
+		{name: "route name in another case", path: "Settings", wantBlocked: "Settings", wantReserved: true},
+		{name: "structural name at the root", path: "assets", wantBlocked: "assets"},
+		{name: "structural name below a missing segment", path: "new/index", wantBlocked: "index"},
+		{name: "structural name below an existing section", path: "docs/index", wantBlocked: "index"},
+		{name: "invalid slug", path: "docs/My Page", wantBlocked: "My Page"},
+		{name: "route name below the root", path: "docs/settings"},
+		{name: "new top-level path", path: "new/page"},
+		{name: "below a legacy route name section", path: "history/x"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, dir := newLoadedService(t)
+			if _, err := svc.CreateNode("system", nil, "Docs", "docs", ptrKind(NodeKindSection)); err != nil {
+				t.Fatalf("CreateNode docs: %v", err)
+			}
+			if err := os.MkdirAll(filepath.Join(dir, "root", "history"), 0o755); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "root", "history", "index.md"), []byte("# History\n"), 0o644); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			if err := svc.ReconstructTreeFromFS(); err != nil {
+				t.Fatalf("ReconstructTreeFromFS: %v", err)
+			}
+
+			lookup, err := svc.LookupPagePath(tc.path)
+			if err != nil {
+				t.Fatalf("LookupPagePath(%q): %v", tc.path, err)
+			}
+			if tc.wantBlocked == "" {
+				if !lookup.CanCreate || lookup.Blocked != nil {
+					t.Fatalf("CanCreate = %v, Blocked = %+v; want creatable", lookup.CanCreate, lookup.Blocked)
+				}
+				return
+			}
+			if lookup.CanCreate || lookup.Blocked == nil || lookup.Blocked.Slug != tc.wantBlocked || lookup.Blocked.Err == nil {
+				t.Fatalf("CanCreate = %v, Blocked = %+v; want blocked on %q", lookup.CanCreate, lookup.Blocked, tc.wantBlocked)
+			}
+			if got := errors.Is(lookup.Blocked.Err, ErrSlugReserved); got != tc.wantReserved {
+				t.Fatalf("Blocked.Err = %v; errors.Is(ErrSlugReserved) = %v, want %v", lookup.Blocked.Err, got, tc.wantReserved)
+			}
+			raw, err := json.Marshal(lookup)
+			if err != nil {
+				t.Fatalf("marshal lookup: %v", err)
+			}
+			if strings.Contains(strings.ToLower(string(raw)), "blocked") {
+				t.Fatalf("lookup JSON %s exposes the blocked segment", raw)
+			}
+		})
+	}
 }

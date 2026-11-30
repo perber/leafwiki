@@ -115,5 +115,6 @@
   "zip entry's decompression ratio exceeds the allowed maximum": "Das hochgeladene Archiv sieht wie eine Dekompressionsbombe aus",
   "invalid page content width": "Ungültige Seitenbreite",
   "failed to update page display setting": "Darstellungseinstellung konnte nicht geändert werden",
-  "zip archive contains more entries than allowed": "Das hochgeladene Archiv enthält zu viele Dateien"
+  "zip archive contains more entries than allowed": "Das hochgeladene Archiv enthält zu viele Dateien",
+  "target path segment %s cannot be used for a new page": "Das Zielpfad-Segment %s kann nicht für eine neue Seite verwendet werden"
 }

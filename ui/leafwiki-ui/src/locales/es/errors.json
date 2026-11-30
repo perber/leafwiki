@@ -115,5 +115,6 @@
   "zip entry's decompression ratio exceeds the allowed maximum": "El archivo comprimido subido parece ser una bomba de descompresión",
   "invalid page content width": "Ancho de página no válido",
   "failed to update page display setting": "No se pudo actualizar la configuración de visualización",
-  "zip archive contains more entries than allowed": "El archivo comprimido subido contiene demasiados archivos"
+  "zip archive contains more entries than allowed": "El archivo comprimido subido contiene demasiados archivos",
+  "target path segment %s cannot be used for a new page": "El segmento de ruta de destino %s no se puede usar para una página nueva"
 }

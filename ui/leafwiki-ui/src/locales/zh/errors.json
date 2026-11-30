@@ -115,5 +115,6 @@
   "zip entry's decompression ratio exceeds the allowed maximum": "上传压缩包疑似解压炸弹",
   "invalid page content width": "无效的页面宽度",
   "failed to update page display setting": "无法更新显示设置",
-  "zip archive contains more entries than allowed": "上传压缩包包含的文件过多"
+  "zip archive contains more entries than allowed": "上传压缩包包含的文件过多",
+  "target path segment %s cannot be used for a new page": "目标路径段 %s 不能用于新页面"
 }

@@ -57,6 +57,19 @@ type PlanResult struct {
 	Errors   []string   `json:"errors"`
 }
 
+// TargetBasePathError reports a target base path segment the tree would refuse
+// to create, so every item of the plan would fail on execution.
+type TargetBasePathError struct {
+	Segment string // the offending segment as given
+	Err     error  // the slug rule it breaks
+}
+
+func (e *TargetBasePathError) Error() string {
+	return fmt.Sprintf("target base path segment %q cannot be created: %v", e.Segment, e.Err)
+}
+
+func (e *TargetBasePathError) Unwrap() error { return e.Err }
+
 // Planner is responsible for creating an import plan
 type Planner struct {
 	log         *slog.Logger
@@ -96,6 +109,12 @@ func (p *Planner) CreatePlan(entries []ImportMDFile, options PlanOptions) (*Plan
 	if err != nil {
 		return nil, fmt.Errorf("could not generate unique ID: %w", err)
 	}
+	// Normalize the base once: validation, the root check and every wiki path
+	// below use this one value.
+	options.TargetBasePath = normalizeTargetBasePath(options.TargetBasePath)
+	if err := p.validateTargetBasePath(options.TargetBasePath); err != nil {
+		return nil, err
+	}
 	result := &PlanResult{
 		ID:       id,
 		Items:    []PlanItem{},
@@ -126,6 +145,35 @@ func (p *Planner) CreatePlan(entries []ImportMDFile, options PlanOptions) (*Plan
 	return result, nil
 }
 
+// normalizeTargetBasePath cleans a target base path into slash-separated
+// segments without dot segments. It cannot climb above the root, so "." or
+// "a/.." mean the root ("") and "../x" means "x".
+func normalizeTargetBasePath(targetBasePath string) string {
+	return strings.Trim(path.Clean("/"+strings.Trim(strings.TrimSpace(targetBasePath), "/")), "/")
+}
+
+// validateTargetBasePath returns a *TargetBasePathError when the tree would
+// refuse to create the normalized target base path, so the executor's
+// EnsurePath would fail every item. The tree decides (PathLookup.CanCreate)
+// and names the segment it refuses; existing segments never block, so a
+// top-level section that predates a reservation stays a valid base.
+func (p *Planner) validateTargetBasePath(base string) error {
+	if base == "" {
+		return nil
+	}
+	lookup, err := p.wiki.LookupPagePath(base)
+	if err != nil {
+		return fmt.Errorf("lookup target base path: %w", err)
+	}
+	if lookup.Exists || lookup.CanCreate {
+		return nil
+	}
+	if lookup.Blocked == nil {
+		return &TargetBasePathError{Segment: base, Err: errors.New("path cannot be created")}
+	}
+	return &TargetBasePathError{Segment: lookup.Blocked.Slug, Err: lookup.Blocked.Err}
+}
+
 // analyzeEntry analyzes a entry (directory or file) to be imported
 func (p *Planner) analyzeEntry(mdFile ImportMDFile, options PlanOptions) (*PlanItem, error) {
 	// FS path for reading
@@ -151,11 +199,11 @@ func (p *Planner) analyzeEntry(mdFile ImportMDFile, options PlanOptions) (*PlanI
 	}
 
 	// compute wiki path (route)
-	targetBase := strings.Trim(strings.TrimSpace(options.TargetBasePath), "/")
-	// Without a target base the first source segment lands directly under the root,
-	// where route names (settings, api, ...) are reserved. The wiki path is joined
-	// with path.Join, so a base that cleans to the root ("." or "a/..") counts too.
-	atRoot := path.Clean("/"+targetBase) == "/"
+	// CreatePlan has normalized the base. Without one the first source segment
+	// lands directly under the root, where route names (settings, api, ...) are
+	// reserved.
+	targetBase := options.TargetBasePath
+	atRoot := targetBase == ""
 
 	// Normalize import path segments into valid route slugs before we look anything up in the wiki.
 	// At planning time we intentionally do not try to enforce sibling uniqueness in the tree.
