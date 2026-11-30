@@ -1,6 +1,8 @@
 package test_utils
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -27,5 +29,22 @@ func TestFileURL(t *testing.T) {
 				t.Errorf("FileURL(%q) = %q, want %q", tt.dir, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestUseTempDir_PointsOSTempDirAtAnEmptyDir(t *testing.T) {
+	dir := UseTempDir(t)
+
+	if names := DirEntryNames(t, dir); len(names) != 0 {
+		t.Errorf("DirEntryNames = %v, want none", names)
+	}
+
+	f, err := os.CreateTemp("", "x-*")
+	if err != nil {
+		t.Fatalf("CreateTemp: %v", err)
+	}
+	WrapCloseWithErrorCheck(f.Close, t)
+	if names := DirEntryNames(t, dir); len(names) != 1 || names[0] != filepath.Base(f.Name()) {
+		t.Errorf("DirEntryNames = %v, want [%s]", names, filepath.Base(f.Name()))
 	}
 }

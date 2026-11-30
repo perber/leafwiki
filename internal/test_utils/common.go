@@ -90,3 +90,32 @@ func FileURL(dir string) string {
 	}
 	return "file://" + p
 }
+
+// UseTempDir points os.TempDir, where mime/multipart spills large upload
+// parts, at a fresh directory and returns it. It sets the environment, so
+// the calling test must not run in parallel.
+func UseTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TEMP", dir)
+	if got := os.TempDir(); got != dir {
+		t.Fatalf("os.TempDir() = %q, want %q", got, dir)
+	}
+	return dir
+}
+
+// DirEntryNames returns the names of the entries in dir.
+func DirEntryNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s): %v", dir, err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}

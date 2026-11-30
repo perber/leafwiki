@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	httpinternal "github.com/perber/wiki/internal/http"
+	"github.com/perber/wiki/internal/test_utils"
 )
 
 // newUploadContext returns a gin context for a POST of body to target. It
@@ -290,33 +291,6 @@ func TestIsUploadBodyTooLarge_Errors_TrueOnlyForMaxBytesError(t *testing.T) {
 	}
 }
 
-// useTempDir points os.TempDir, where mime/multipart spills large parts, at a
-// fresh directory and returns it.
-func useTempDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
-	t.Setenv("TMP", dir)
-	t.Setenv("TEMP", dir)
-	if got := os.TempDir(); got != dir {
-		t.Fatalf("os.TempDir() = %q, want %q", got, dir)
-	}
-	return dir
-}
-
-func tempFiles(t *testing.T, dir string) []string {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("ReadDir(%s): %v", dir, err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	return names
-}
-
 func TestParseUploadedFile_TempFiles_AreGoneAfterRejectionOrRemoveAll(t *testing.T) {
 	const maxSize = httpinternal.MultipartMaxMemory + 8<<20
 	tests := []struct {
@@ -339,7 +313,7 @@ func TestParseUploadedFile_TempFiles_AreGoneAfterRejectionOrRemoveAll(t *testing
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := useTempDir(t)
+			dir := test_utils.UseTempDir(t)
 			form, contentType, _ := uploadForm(t, tc.field, tc.partSize)
 			var body io.Reader = form
 			if tc.abortAfter > 0 {
@@ -353,7 +327,7 @@ func TestParseUploadedFile_TempFiles_AreGoneAfterRejectionOrRemoveAll(t *testing
 				if err != nil {
 					t.Fatalf("ParseUploadedFile: %v", err)
 				}
-				if names := tempFiles(t, dir); len(names) == 0 {
+				if names := test_utils.DirEntryNames(t, dir); len(names) == 0 {
 					t.Fatal("no temp file while the upload is open, want the part spilled into the temp dir")
 				}
 				if err := file.Close(); err != nil {
@@ -370,7 +344,7 @@ func TestParseUploadedFile_TempFiles_AreGoneAfterRejectionOrRemoveAll(t *testing
 					t.Errorf("IsUploadBodyTooLarge(%v) = %v, want %v", err, got, tc.wantBodyTooLarge)
 				}
 			}
-			if names := tempFiles(t, dir); len(names) != 0 {
+			if names := test_utils.DirEntryNames(t, dir); len(names) != 0 {
 				t.Errorf("temp files left behind: %v", names)
 			}
 		})
