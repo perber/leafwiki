@@ -683,3 +683,82 @@ func TestImporterService_CreateImportPlanFromFolder_TargetBaseBelowRootReservedN
 		})
 	}
 }
+
+// Planner and executor agree on the target base path: a base the planner
+// accepts imports its item; a base the planner lets through must not plan
+// items that every execution then fails. Covers how the base is spelled
+// (slashes, dot segments, backslashes, case, length, Unicode).
+func TestImporterService_TargetBasePath_PlannerAndExecutorAgree(t *testing.T) {
+	tests := []struct {
+		name        string
+		targetBase  string
+		wantSegment string // planner rejects with this segment; "" means it imports
+		wantRoute   string
+	}{
+		{name: "dot prefix", targetBase: "./history", wantSegment: "history"},
+		{name: "trailing slash", targetBase: "history/", wantSegment: "history"},
+		{name: "double leading slash", targetBase: "//history", wantSegment: "history"},
+		{name: "legacy section spelled with slashes", targetBase: "//settings/", wantRoute: "settings/page"},
+		{name: "double inner slash", targetBase: "docs//new", wantRoute: "docs/new/page"},
+		{name: "dot segment inside", targetBase: "docs/./new", wantRoute: "docs/new/page"},
+		{name: "climbs out of a route name", targetBase: "settings/../docs", wantRoute: "docs/page"},
+		{name: "surrounding spaces", targetBase: "  docs  ", wantRoute: "docs/page"},
+		{name: "only a dot", targetBase: ".", wantRoute: "page"},
+		// A leading ".." cannot climb above the root; it cleans away like "." does.
+		{name: "leading parent segment", targetBase: "../x", wantRoute: "x/page"},
+		{name: "climbs above the root", targetBase: "a/../..", wantRoute: "page"},
+		{name: "backslash separated", targetBase: `docs\new`, wantSegment: `docs\new`},
+		{name: "windows drive path", targetBase: `C:\docs`, wantSegment: `C:\docs`},
+		{name: "unicode segment", targetBase: "café", wantSegment: "café"},
+		// A segment past the file system name limit (255 bytes) passes IsValidSlug
+		// and fails on execution; slugs have no length rule yet, so not covered here.
+		{name: "long segment", targetBase: strings.Repeat("a", 120), wantRoute: strings.Repeat("a", 120) + "/page"},
+		{name: "legacy section in another case", targetBase: "Settings/x", wantRoute: "settings/x/page"},
+		{name: "below legacy section", targetBase: "settings/x", wantRoute: "settings/x/page"},
+		{name: "structural name below legacy section", targetBase: "settings/assets", wantSegment: "assets"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := t.TempDir()
+			integMustWrite(t, storage, "root/settings/index.md", "# Settings")
+			integMustWrite(t, storage, "root/docs/index.md", "# Docs")
+			ws := t.TempDir()
+			integMustWrite(t, ws, "Page.md", "# Page")
+
+			w := newTestWikiIn(t, storage)
+			defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
+			is := newTestImporterService(t, w)
+
+			plan, err := is.CreateImportPlanFromFolder(ws, tc.targetBase)
+			if tc.wantSegment != "" {
+				var baseErr *importer.TargetBasePathError
+				if !errors.As(err, &baseErr) || baseErr.Segment != tc.wantSegment {
+					t.Fatalf("CreateImportPlanFromFolder = %+v, %v; want a TargetBasePathError on %q", plan, err, tc.wantSegment)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("CreateImportPlanFromFolder err: %v", err)
+			}
+			if len(plan.Items) != 1 || len(plan.Errors) != 0 {
+				t.Fatalf("plan items = %+v, errors = %q; want one item", plan.Items, plan.Errors)
+			}
+			res, err := is.ExecuteCurrentPlan("system")
+			if err != nil {
+				t.Fatalf("ExecuteCurrentPlan err: %v", err)
+			}
+			if res.ImportedCount != 1 {
+				var itemErrs []string
+				for _, item := range res.Items {
+					if item.Error != nil {
+						itemErrs = append(itemErrs, *item.Error)
+					}
+				}
+				t.Fatalf("imported %d pages, want 1; item errors: %q", res.ImportedCount, itemErrs)
+			}
+			if _, err := newImporterProbe(w).FindByPath(tc.wantRoute); err != nil {
+				t.Fatalf("FindByPath(%q) err: %v", tc.wantRoute, err)
+			}
+		})
+	}
+}
