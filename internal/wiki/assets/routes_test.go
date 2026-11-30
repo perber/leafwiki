@@ -181,17 +181,6 @@ func multipartFile(field, filename, content string) (io.Reader, string) {
 	return &buf, w.FormDataContentType()
 }
 
-// assertResponse fails unless rec has the status code and exactly the body.
-func assertResponse(t *testing.T, rec *httptest.ResponseRecorder, wantCode int, wantBody string) {
-	t.Helper()
-	if rec.Code != wantCode {
-		t.Errorf("status code = %d, want %d; body=%s", rec.Code, wantCode, rec.Body.String())
-	}
-	if got := rec.Body.String(); got != wantBody {
-		t.Errorf("body = %s, want %s", got, wantBody)
-	}
-}
-
 // pageNotFoundBody is the 404 of every route for an unknown page ID.
 func pageNotFoundBody(id string) string {
 	return `{"error":{"code":"asset_page_not_found","message":"Page not found","template":"page %s not found","args":["` + id + `"]}}`
@@ -247,10 +236,10 @@ func TestAssetRoutes_List_WireShape(t *testing.T) {
 
 	rec := f.send(http.MethodGet, f.assetsURL(f.pageID), f.editorToken, nil, "")
 	test_utils.AssertJSONObjectShape(t, rec.Body.Bytes(), map[string]string{"files": "array"})
-	assertResponse(t, rec, http.StatusOK, `{"files":["`+f.assetURL("existing.txt")+`","`+f.assetURL("other.txt")+`"]}`)
+	test_utils.AssertResponse(t, rec, http.StatusOK, `{"files":["`+f.assetURL("existing.txt")+`","`+f.assetURL("other.txt")+`"]}`)
 
-	assertResponse(t, f.send(http.MethodGet, f.assetsURL(f.emptyPageID), f.editorToken, nil, ""), http.StatusOK, `{"files":[]}`)
-	assertResponse(t, f.send(http.MethodGet, f.assetsURL("unknown"), f.editorToken, nil, ""), http.StatusNotFound, pageNotFoundBody("unknown"))
+	test_utils.AssertResponse(t, f.send(http.MethodGet, f.assetsURL(f.emptyPageID), f.editorToken, nil, ""), http.StatusOK, `{"files":[]}`)
+	test_utils.AssertResponse(t, f.send(http.MethodGet, f.assetsURL("unknown"), f.editorToken, nil, ""), http.StatusNotFound, pageNotFoundBody("unknown"))
 }
 
 // TestAssetRoutes_Upload pins POST /api/pages/{id}/assets: the 201 with the
@@ -258,7 +247,7 @@ func TestAssetRoutes_List_WireShape(t *testing.T) {
 func TestAssetRoutes_Upload(t *testing.T) {
 	f := newAssetsRouter(t, noSession)
 
-	assertResponse(t, f.upload(f.pageID, "file", "notes.txt", "hello"), http.StatusCreated, `{"file":"`+f.assetURL("notes.txt")+`"}`)
+	test_utils.AssertResponse(t, f.upload(f.pageID, "file", "notes.txt", "hello"), http.StatusCreated, `{"file":"`+f.assetURL("notes.txt")+`"}`)
 	got, err := os.ReadFile(f.onDisk("notes.txt"))
 	if err != nil || string(got) != "hello" {
 		t.Errorf("notes.txt on disk = %q (err %v), want hello", got, err)
@@ -268,11 +257,11 @@ func TestAssetRoutes_Upload(t *testing.T) {
 	}
 
 	t.Run("other field name", func(t *testing.T) {
-		assertResponse(t, f.upload(f.pageID, "attachment", "x.txt", "x"), http.StatusBadRequest,
+		test_utils.AssertResponse(t, f.upload(f.pageID, "attachment", "x.txt", "x"), http.StatusBadRequest,
 			`{"error":{"code":"asset_missing_file","message":"Missing file","template":"missing file"}}`)
 	})
 	t.Run("unknown page", func(t *testing.T) {
-		assertResponse(t, f.upload("unknown", "file", "x.txt", "x"), http.StatusNotFound, pageNotFoundBody("unknown"))
+		test_utils.AssertResponse(t, f.upload("unknown", "file", "x.txt", "x"), http.StatusNotFound, pageNotFoundBody("unknown"))
 	})
 }
 
@@ -293,7 +282,7 @@ func TestAssetRoutes_Upload_NotMultipart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := f.send(http.MethodPost, f.assetsURL(f.pageID), f.editorToken, strings.NewReader(tt.body), tt.contentType)
-			assertResponse(t, rec, http.StatusRequestEntityTooLarge, tooLarge)
+			test_utils.AssertResponse(t, rec, http.StatusRequestEntityTooLarge, tooLarge)
 		})
 	}
 }
@@ -303,8 +292,8 @@ func TestAssetRoutes_Upload_NotMultipart(t *testing.T) {
 func TestAssetRoutes_Upload_SizeLimit(t *testing.T) {
 	f := newAssetsRouter(t, httpinternal.RouterOptions{MaxAssetUploadSizeBytes: 1024})
 
-	assertResponse(t, f.upload(f.pageID, "file", "small.txt", strings.Repeat("a", 100)), http.StatusCreated, `{"file":"`+f.assetURL("small.txt")+`"}`)
-	assertResponse(t, f.upload(f.pageID, "file", "big.txt", strings.Repeat("a", 2048)), http.StatusRequestEntityTooLarge,
+	test_utils.AssertResponse(t, f.upload(f.pageID, "file", "small.txt", strings.Repeat("a", 100)), http.StatusCreated, `{"file":"`+f.assetURL("small.txt")+`"}`)
+	test_utils.AssertResponse(t, f.upload(f.pageID, "file", "big.txt", strings.Repeat("a", 2048)), http.StatusRequestEntityTooLarge,
 		`{"error":{"code":"asset_file_too_large","message":"File too large","template":"file too large"}}`)
 	assertFileExists(t, f.onDisk("big.txt"), false)
 }
@@ -324,7 +313,7 @@ func TestAssetRoutes_Upload_StoredName(t *testing.T) {
 		{"my file.txt", "my-file.txt"},
 	}
 	for _, tt := range tests {
-		assertResponse(t, f.upload(f.pageID, "file", tt.filename, "x"), http.StatusCreated, `{"file":"`+f.assetURL(tt.wantName)+`"}`)
+		test_utils.AssertResponse(t, f.upload(f.pageID, "file", tt.filename, "x"), http.StatusCreated, `{"file":"`+f.assetURL(tt.wantName)+`"}`)
 	}
 
 	assertFileExists(t, filepath.Join(f.dir, "evil.txt"), false)
@@ -372,12 +361,12 @@ func TestAssetRoutes_Rename(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertResponse(t, rename(tt.pageID, tt.body), tt.wantCode, tt.wantBody)
+			test_utils.AssertResponse(t, rename(tt.pageID, tt.body), tt.wantCode, tt.wantBody)
 		})
 	}
 	assertFileExists(t, f.onDisk("existing.txt"), true)
 
-	assertResponse(t, rename(f.pageID, `{"old_filename":"existing.txt","new_filename":"renamed.txt"}`), http.StatusOK, `{"url":"`+f.assetURL("renamed.txt")+`"}`)
+	test_utils.AssertResponse(t, rename(f.pageID, `{"old_filename":"existing.txt","new_filename":"renamed.txt"}`), http.StatusOK, `{"url":"`+f.assetURL("renamed.txt")+`"}`)
 	assertFileExists(t, f.onDisk("existing.txt"), false)
 	assertFileExists(t, f.onDisk("renamed.txt"), true)
 }
@@ -390,11 +379,11 @@ func TestAssetRoutes_Delete(t *testing.T) {
 		return f.send(http.MethodDelete, f.assetsURL(pageID)+"/"+name, f.editorToken, nil, "")
 	}
 
-	assertResponse(t, del("unknown", "existing.txt"), http.StatusNotFound, pageNotFoundBody("unknown"))
-	assertResponse(t, del(f.pageID, "nope.txt"), http.StatusNotFound, assetNotFoundBody("nope.txt"))
-	assertResponse(t, del(f.emptyPageID, "existing.txt"), http.StatusNotFound, assetNotFoundBody("existing.txt"))
+	test_utils.AssertResponse(t, del("unknown", "existing.txt"), http.StatusNotFound, pageNotFoundBody("unknown"))
+	test_utils.AssertResponse(t, del(f.pageID, "nope.txt"), http.StatusNotFound, assetNotFoundBody("nope.txt"))
+	test_utils.AssertResponse(t, del(f.emptyPageID, "existing.txt"), http.StatusNotFound, assetNotFoundBody("existing.txt"))
 
-	assertResponse(t, del(f.pageID, "existing.txt"), http.StatusOK, `{"message":"asset deleted"}`)
+	test_utils.AssertResponse(t, del(f.pageID, "existing.txt"), http.StatusOK, `{"message":"asset deleted"}`)
 	assertFileExists(t, f.onDisk("existing.txt"), false)
 	if got, want := f.list(t), []string{f.assetURL("other.txt")}; !reflect.DeepEqual(got, want) {
 		t.Errorf("list = %v, want %v", got, want)
@@ -428,7 +417,7 @@ func TestAssetRoutes_Delete_OddNames(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := f.send(http.MethodDelete, "/api/pages/"+f.pageID+tt.suffix, f.editorToken, nil, "")
-			assertResponse(t, rec, tt.wantCode, tt.wantBody)
+			test_utils.AssertResponse(t, rec, tt.wantCode, tt.wantBody)
 		})
 	}
 	assertFileExists(t, f.onDisk("existing.txt"), true)
@@ -516,7 +505,7 @@ func TestAssetRoutes_Access(t *testing.T) {
 				if ok {
 					wantCode, wantBody = r.okCode, r.okBody(f)
 				}
-				assertResponse(t, r.call(f, token, send), wantCode, wantBody)
+				test_utils.AssertResponse(t, r.call(f, token, send), wantCode, wantBody)
 			})
 		}
 	}
