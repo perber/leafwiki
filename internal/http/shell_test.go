@@ -373,6 +373,9 @@ func TestShellResponders_NonShellRequest_NotCalled(t *testing.T) {
 		{name: "static", method: http.MethodGet, path: "/wiki/static/missing.js"},
 		{name: "assets", method: http.MethodGet, path: "/wiki/assets/x.png"},
 		{name: "branding", method: http.MethodGet, path: "/wiki/branding/x.png"},
+		{name: "avatars", method: http.MethodGet, path: "/wiki/avatars/x"},
+		{name: "avatars without a trailing segment", method: http.MethodGet, path: "/wiki/avatars"},
+		{name: "avatars deeper than the avatar route", method: http.MethodGet, path: "/wiki/avatars/x/y"},
 		{name: "POST", method: http.MethodPost, path: "/wiki/page"},
 		{name: "HEAD api", method: http.MethodHead, path: "/wiki/api/unknown"},
 		{name: "HEAD outside base path", method: http.MethodHead, path: "/other/page"},
@@ -407,6 +410,8 @@ func TestShellResponders_SlugStartingWithReservedPrefix_IsShellRoute(t *testing.
 		"/wiki/assets-list",
 		"/wiki/static-ip",
 		"/wiki/branding-guide",
+		"/wiki/avatarsx",
+		"/wiki/avatars-guide/child",
 	} {
 		t.Run(path, func(t *testing.T) {
 			responder := &recordingResponder{handle: true, header: "X"}

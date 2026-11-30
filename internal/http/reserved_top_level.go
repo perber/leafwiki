@@ -18,10 +18,10 @@ import (
 // the SPA list against router.tsx.
 
 // serverTopLevelSegments are the first segments of routes the server answers
-// itself (API, assets, embedded frontend, branding). A slice that registers a
+// itself (API, assets, embedded frontend, branding, avatars). A slice that registers a
 // new top-level route adds its segment here. The shell never answers them
 // (shellReservedPrefixes).
-var serverTopLevelSegments = []string{"api", "assets", "static", "branding"}
+var serverTopLevelSegments = []string{"api", "assets", "static", "branding", "avatars"}
 
 // legacyReservedTopLevel have no route, but stay reserved. The asymmetry is
 // deliberate: removing a reservation later is free, adding one later hits the

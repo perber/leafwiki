@@ -7,10 +7,10 @@ Proposed (2026-11-29)
 ## Context
 
 A page directly under the root has the URL `/<slug>`. Every first path segment that a server
-route (`/api`, `/assets`, `/static`, `/branding`) or an SPA route (`/settings`, `/login`, `/p/:id`,
-…) answers must therefore be unavailable as a top-level slug, or the page is unreachable: a
-top-level page named `static` was shadowed by the embedded frontend's `/static` route, and the
-reservation that fixed it covered only that one name. The follow-up reserved every route name,
+route (`/api`, `/assets`, `/static`, `/branding`, `/avatars`) or an SPA route (`/settings`,
+`/login`, `/p/:id`, …) answers must therefore be unavailable as a top-level slug, or the page is
+unreachable: a top-level page named `static` was shadowed by the embedded frontend's `/static`
+route, and the reservation that fixed it covered only that one name. The follow-up reserved every route name,
 but only directly under the root ([#1887](https://github.com/perber/leafwiki/pull/1887)), and
 tests compared the list against `engine.Routes()` and the SPA router
 ([#1894](https://github.com/perber/leafwiki/pull/1894)).
@@ -50,8 +50,8 @@ in `NewWiki` before the router is built; which routes exist depends on the confi
   importer does not import `internal/http`.
 - Tests enforce completeness: `internal/http/reserved_slugs_test.go` compares the declaration
   with `engine.Routes()` over the route-gating router options (legacy entries must have no
-  route, known gaps are listed in the test), `reservedTopLevelRoutes.test.ts` compares the JSON
-  with `createLeafWikiRouter` under every flag combination, and
+  route), `reservedTopLevelRoutes.test.ts` compares the JSON with `createLeafWikiRouter` under
+  every flag combination, and
   `internal/wiki/reserved_top_level_test.go` checks through `NewWiki` that every entry path
   (create, path lookup, rename, move, import plan) rejects or suffixes a reserved name at the
   root and allows it below.
@@ -65,7 +65,7 @@ in `NewWiki` before the router is built; which routes exist depends on the confi
   become reserved or free by toggling a flag. A declared list plus a completeness test gives the
   same safety without either problem.
 - **Generate the list (Go and TS) from one source at build time**: a generator and a "generated
-  file is up to date" check for fifteen names (fourteen reserved only at the root once the
+  file is up to date" check for sixteen names (fifteen reserved only at the root once the
   structural `assets` is dropped); the embedded JSON with two tests does the same
   with less machinery.
 - **An optional parameter with the current list as default**: a component built without the

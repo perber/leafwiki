@@ -15,13 +15,6 @@ import (
 // is unreachable. These tests fail when a route is added without reserving its
 // name, and when a reservation outlives its route.
 
-// unreservedTopLevelRoutes are known gaps: routes whose name a top-level page
-// can still take, which shadows it. Each entry is not reserved yet; tracked as
-// a follow-up issue (reserve avatars, behaviour change).
-var unreservedTopLevelRoutes = map[string]bool{
-	"avatars": true, // /avatars/:userId, internal/wiki/avatar/routes.go
-}
-
 // routeOptionSets are the router configurations backendFirstSegments merges,
 // so a route registered only under one option still counts. Each set starts
 // from the API docs fixture (revision, link refactor, API keys, backup,
@@ -109,11 +102,6 @@ func TestReservedSlugs_TopLevelNames_MatchRoutes(t *testing.T) {
 	})
 
 	t.Run("top-level routes are reserved at the root", func(t *testing.T) {
-		for name := range unreservedTopLevelRoutes {
-			if !slices.Contains(backend, name) && !slices.Contains(spa, name) {
-				t.Errorf("unreservedTopLevelRoutes has %q, but no backend or SPA route starts with it; remove it", name)
-			}
-		}
 		sources := []struct {
 			name     string
 			segments []string
@@ -125,11 +113,7 @@ func TestReservedSlugs_TopLevelNames_MatchRoutes(t *testing.T) {
 		for _, source := range sources {
 			for _, segment := range source.segments {
 				t.Run(segment, func(t *testing.T) {
-					reserved := slices.Contains(reserved, segment)
-					switch {
-					case unreservedTopLevelRoutes[segment] && reserved:
-						t.Errorf("/%s is reserved now; remove it from unreservedTopLevelRoutes", segment)
-					case !unreservedTopLevelRoutes[segment] && !reserved:
+					if !slices.Contains(reserved, segment) {
 						t.Errorf("%s /%s is not reserved at the root; add %q to %s", source.name, segment, segment, source.fix)
 					}
 				})
