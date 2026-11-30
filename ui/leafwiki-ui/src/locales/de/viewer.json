@@ -263,5 +263,8 @@
         "action": "Suchsyntax-Hilfe schließen"
       }
     }
+  },
+  "movedPage": {
+    "redirected": "Seite verschoben: weitergeleitet von {{from}}"
   }
 }

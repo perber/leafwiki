@@ -14,7 +14,8 @@
     "heading": "Página No Encontrada",
     "body": "La página que buscas no existe.",
     "createPrompt": "Crea la página haciendo clic en el botón siguiente.",
-    "createButton": "Crear página"
+    "createButton": "Crear página",
+    "suggestionsHeading": "¿Quisiste decir una de estas páginas?"
   },
   "unsavedChangesDialog": {
     "title": "Cambios sin guardar",

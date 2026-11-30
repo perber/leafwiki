@@ -50,6 +50,7 @@ import Breadcrumbs from './Breadcrumbs'
 import EmptySectionChildrenList from './EmptySectionChildrenList'
 import { PageMetadata } from './PageMetadata'
 import { useHighlightsSection } from './useHighlightsSection'
+import { useMovedPageRedirect } from './useMovedPageRedirect'
 import { useScrollToHeadline } from './useScrollToHeadline'
 import { useScrollToSearchQuery } from './useScrollToSearchQuery'
 import { useSetPageTitle } from './useSetPageTitle'
@@ -134,6 +135,7 @@ export default function PageViewer() {
     const path = toWikiLookupPath(pathname)
     loadPageData?.(path)
   }, [pathname, loadPageData])
+  useMovedPageRedirect(!loading && notFound)
 
   useEffect(() => {
     if (!page?.id) return
