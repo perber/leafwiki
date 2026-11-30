@@ -1640,83 +1640,18 @@ func TestCancelImportPlanEndpoint(t *testing.T) {
 	defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
 	router := createRouterTestInstance(w, t)
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-
-	fileWriter, err := writer.CreateFormFile("file", "fixture-1.zip")
+	zipBytes, err := os.ReadFile("../importer/fixtures/fixture-1.zip")
 	if err != nil {
-		t.Fatalf("CreateFormFile failed: %v", err)
+		t.Fatalf("Read fixture zip failed: %v", err)
 	}
+	sess := loginSession(t, router, "admin", "adminpassword")
 
-	zipFile, err := os.Open("../importer/fixtures/fixture-1.zip")
-	if err != nil {
-		t.Fatalf("Open fixture zip failed: %v", err)
-	}
-	defer test_utils.WrapCloseWithErrorCheck(zipFile.Close, t)
-
-	if _, err := io.Copy(fileWriter, zipFile); err != nil {
-		t.Fatalf("Copy zip fixture failed: %v", err)
-	}
-
-	if err := writer.Close(); err != nil {
-		t.Fatalf("Close multipart writer failed: %v", err)
-	}
-
-	loginBody := `{"identifier": "admin", "password": "adminpassword"}`
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(loginBody))
-	loginReq.Header.Set("Content-Type", "application/json")
-	loginRec := httptest.NewRecorder()
-	router.ServeHTTP(loginRec, loginReq)
-
-	if loginRec.Code != http.StatusOK {
-		t.Fatalf("Failed to login: %d - %s", loginRec.Code, loginRec.Body.String())
-	}
-
-	loginRes := loginRec.Result()
-	defer test_utils.WrapCloseWithErrorCheck(loginRes.Body.Close, t)
-
-	cookies := loginRes.Cookies()
-	if len(cookies) == 0 {
-		t.Fatalf("Expected auth cookies on login response, got none")
-	}
-
-	csrfToken := loginRec.Header().Get("X-CSRF-Token")
-	if csrfToken == "" {
-		for _, c := range cookies {
-			if c.Name == "leafwiki_csrf" || c.Name == "__Host-leafwiki_csrf" {
-				csrfToken = c.Value
-				break
-			}
-		}
-	}
-
-	if csrfToken == "" {
-		t.Fatalf("Expected CSRF token after login, got none")
-	}
-
-	createReq := httptest.NewRequest(http.MethodPost, "/api/import/plan", &body)
-	createReq.Header.Set("Content-Type", writer.FormDataContentType())
-	createReq.Header.Set("X-CSRF-Token", csrfToken)
-	for _, cookie := range cookies {
-		createReq.AddCookie(cookie)
-	}
-
-	createRec := httptest.NewRecorder()
-	router.ServeHTTP(createRec, createReq)
-
+	createRec := createImportPlanViaAPI(t, router, sess, "fixture-1.zip", zipBytes, nil)
 	if createRec.Code != http.StatusOK {
 		t.Fatalf("Expected status 200 when creating import plan, got %d: %s", createRec.Code, createRec.Body.String())
 	}
 
-	cancelReq := httptest.NewRequest(http.MethodDelete, "/api/import/plan", nil)
-	cancelReq.Header.Set("Content-Type", "application/json")
-	cancelReq.Header.Set("X-CSRF-Token", csrfToken)
-	for _, cookie := range cookies {
-		cancelReq.AddCookie(cookie)
-	}
-
-	cancelRec := httptest.NewRecorder()
-	router.ServeHTTP(cancelRec, cancelReq)
+	cancelRec := sess.send(router, http.MethodDelete, "/api/import/plan", nil)
 
 	if cancelRec.Code != http.StatusOK {
 		t.Fatalf("Expected status 200 when canceling import plan, got %d: %s", cancelRec.Code, cancelRec.Body.String())
@@ -1795,60 +1730,9 @@ func TestImportExecuteEndpoint_WithZipUpload_ImportsPagesLinksAndAssets(t *testi
 	fixtureDir := importerFixturePathForHTTPTests(t, "link-assets-package")
 	zipBytes := createZipFromDir(t, fixtureDir)
 
-	loginBody := `{"identifier": "admin", "password": "adminpassword"}`
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(loginBody))
-	loginReq.Header.Set("Content-Type", "application/json")
-	loginRec := httptest.NewRecorder()
-	router.ServeHTTP(loginRec, loginReq)
+	sess := loginSession(t, router, "admin", "adminpassword")
 
-	if loginRec.Code != http.StatusOK {
-		t.Fatalf("Failed to login: %d - %s", loginRec.Code, loginRec.Body.String())
-	}
-
-	loginRes := loginRec.Result()
-	defer test_utils.WrapCloseWithErrorCheck(loginRes.Body.Close, t)
-
-	cookies := loginRes.Cookies()
-	if len(cookies) == 0 {
-		t.Fatalf("Expected auth cookies on login response, got none")
-	}
-
-	csrfToken := loginRec.Header().Get("X-CSRF-Token")
-	if csrfToken == "" {
-		for _, c := range cookies {
-			if c.Name == "leafwiki_csrf" || c.Name == "__Host-leafwiki_csrf" {
-				csrfToken = c.Value
-				break
-			}
-		}
-	}
-	if csrfToken == "" {
-		t.Fatalf("Expected CSRF token after login, got none")
-	}
-
-	var planBody bytes.Buffer
-	planWriter := multipart.NewWriter(&planBody)
-	fileWriter, err := planWriter.CreateFormFile("file", "link-assets-package.zip")
-	if err != nil {
-		t.Fatalf("CreateFormFile failed: %v", err)
-	}
-	if _, err := fileWriter.Write(zipBytes); err != nil {
-		t.Fatalf("Write zip bytes failed: %v", err)
-	}
-	if err := planWriter.Close(); err != nil {
-		t.Fatalf("Close multipart writer failed: %v", err)
-	}
-
-	planReq := httptest.NewRequest(http.MethodPost, "/api/import/plan", &planBody)
-	planReq.Header.Set("Content-Type", planWriter.FormDataContentType())
-	planReq.Header.Set("X-CSRF-Token", csrfToken)
-	for _, cookie := range cookies {
-		planReq.AddCookie(cookie)
-	}
-
-	planRec := httptest.NewRecorder()
-	router.ServeHTTP(planRec, planReq)
-
+	planRec := createImportPlanViaAPI(t, router, sess, "link-assets-package.zip", zipBytes, nil)
 	if planRec.Code != http.StatusOK {
 		t.Fatalf("Expected status 200 when creating import plan, got %d: %s", planRec.Code, planRec.Body.String())
 	}
@@ -1863,15 +1747,7 @@ func TestImportExecuteEndpoint_WithZipUpload_ImportsPagesLinksAndAssets(t *testi
 		t.Fatalf("expected 5 plan items, got %d", len(planResp.Items))
 	}
 
-	execReq := httptest.NewRequest(http.MethodPost, "/api/import/execute", strings.NewReader(""))
-	execReq.Header.Set("Content-Type", "application/json")
-	execReq.Header.Set("X-CSRF-Token", csrfToken)
-	for _, cookie := range cookies {
-		execReq.AddCookie(cookie)
-	}
-
-	execRec := httptest.NewRecorder()
-	router.ServeHTTP(execRec, execReq)
+	execRec := sess.send(router, http.MethodPost, "/api/import/execute", nil)
 
 	if execRec.Code != http.StatusAccepted {
 		t.Fatalf("Expected status 202 when starting import, got %d: %s", execRec.Code, execRec.Body.String())
@@ -1902,7 +1778,7 @@ func TestImportExecuteEndpoint_WithZipUpload_ImportsPagesLinksAndAssets(t *testi
 		} `json:"execution_result"`
 	}
 
-	waitForImportCompleted(t, router, cookies, &completedResp)
+	waitForImportCompleted(t, router, sess.cookies, &completedResp)
 
 	if completedResp.ExecutionStatus != "completed" || completedResp.ExecutionResult == nil {
 		t.Fatalf("expected completed execution result, got %#v", completedResp)
@@ -1955,73 +1831,14 @@ func TestImportExecuteEndpoint_UsesConfiguredAssetUploadLimit(t *testing.T) {
 
 	zipBytes := createZipFromDir(t, fixtureDir)
 
-	loginBody := `{"identifier": "admin", "password": "adminpassword"}`
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(loginBody))
-	loginReq.Header.Set("Content-Type", "application/json")
-	loginRec := httptest.NewRecorder()
-	router.ServeHTTP(loginRec, loginReq)
+	sess := loginSession(t, router, "admin", "adminpassword")
 
-	if loginRec.Code != http.StatusOK {
-		t.Fatalf("Failed to login: %d - %s", loginRec.Code, loginRec.Body.String())
-	}
-
-	loginRes := loginRec.Result()
-	defer test_utils.WrapCloseWithErrorCheck(loginRes.Body.Close, t)
-
-	cookies := loginRes.Cookies()
-	if len(cookies) == 0 {
-		t.Fatalf("Expected auth cookies on login response, got none")
-	}
-
-	csrfToken := loginRec.Header().Get("X-CSRF-Token")
-	if csrfToken == "" {
-		for _, c := range cookies {
-			if c.Name == "leafwiki_csrf" || c.Name == "__Host-leafwiki_csrf" {
-				csrfToken = c.Value
-				break
-			}
-		}
-	}
-	if csrfToken == "" {
-		t.Fatalf("Expected CSRF token after login, got none")
-	}
-
-	var planBody bytes.Buffer
-	planWriter := multipart.NewWriter(&planBody)
-	fileWriter, err := planWriter.CreateFormFile("file", "oversized-assets.zip")
-	if err != nil {
-		t.Fatalf("CreateFormFile failed: %v", err)
-	}
-	if _, err := fileWriter.Write(zipBytes); err != nil {
-		t.Fatalf("Write zip bytes failed: %v", err)
-	}
-	if err := planWriter.Close(); err != nil {
-		t.Fatalf("Close multipart writer failed: %v", err)
-	}
-
-	planReq := httptest.NewRequest(http.MethodPost, "/api/import/plan", &planBody)
-	planReq.Header.Set("Content-Type", planWriter.FormDataContentType())
-	planReq.Header.Set("X-CSRF-Token", csrfToken)
-	for _, cookie := range cookies {
-		planReq.AddCookie(cookie)
-	}
-
-	planRec := httptest.NewRecorder()
-	router.ServeHTTP(planRec, planReq)
-
+	planRec := createImportPlanViaAPI(t, router, sess, "oversized-assets.zip", zipBytes, nil)
 	if planRec.Code != http.StatusOK {
 		t.Fatalf("Expected status 200 when creating import plan, got %d: %s", planRec.Code, planRec.Body.String())
 	}
 
-	execReq := httptest.NewRequest(http.MethodPost, "/api/import/execute", strings.NewReader(""))
-	execReq.Header.Set("Content-Type", "application/json")
-	execReq.Header.Set("X-CSRF-Token", csrfToken)
-	for _, cookie := range cookies {
-		execReq.AddCookie(cookie)
-	}
-
-	execRec := httptest.NewRecorder()
-	router.ServeHTTP(execRec, execReq)
+	execRec := sess.send(router, http.MethodPost, "/api/import/execute", nil)
 
 	if execRec.Code != http.StatusAccepted {
 		t.Fatalf("Expected status 202 when starting import, got %d: %s", execRec.Code, execRec.Body.String())
@@ -2048,7 +1865,7 @@ func TestImportExecuteEndpoint_UsesConfiguredAssetUploadLimit(t *testing.T) {
 		} `json:"execution_result"`
 	}
 
-	waitForImportCompleted(t, router, cookies, &completedResp)
+	waitForImportCompleted(t, router, sess.cookies, &completedResp)
 
 	if completedResp.ExecutionStatus != "completed" || completedResp.ExecutionResult == nil {
 		t.Fatalf("expected completed execution result, got %#v", completedResp)
