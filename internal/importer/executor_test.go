@@ -428,6 +428,130 @@ func TestExecutor_Create_UploadsRelativeAndRootAssets(t *testing.T) {
 	}
 }
 
+func TestExecutor_Create_UploadsObsidianEmbedsResolvedFromVaultRootAndBasename(t *testing.T) {
+	tmp := t.TempDir()
+	writeTmp(t, tmp, "RootNote.md", strings.Join([]string{
+		"![[attachments/diagram.png]]",
+		"![[diagram.png]]",
+		"![d](attachments/diagram.png)",
+	}, "\n"))
+	writeTmp(t, tmp, "Notes/SubNote.md", strings.Join([]string{
+		"![[attachments/diagram.png]]",
+		"![[diagram.png]]",
+		"![d](../attachments/diagram.png)",
+	}, "\n"))
+	writeTmp(t, tmp, "attachments/diagram.png", "png-bytes")
+
+	pageIDsByTarget := map[string]string{"rootnote": "root", "notes/subnote": "sub"}
+	w := &fakeExecWiki{hash: "h1"}
+	w.ensureFn = func(userID, targetPath, title string, kind *tree.NodeKind) (*tree.Page, error) {
+		return &tree.Page{PageNode: &tree.PageNode{ID: pageIDsByTarget[targetPath], Title: title, Slug: "slug", Kind: *kind}}, nil
+	}
+	updatedContentByTitle := map[string]string{}
+	w.updateFn = func(userID, id, title, slug string, content *string, kind *tree.NodeKind) (*tree.Page, error) {
+		if content != nil {
+			updatedContentByTitle[title] = *content
+		}
+		w.hash += "-changed"
+		return &tree.Page{PageNode: &tree.PageNode{ID: id, Title: title, Slug: slug, Kind: *kind}}, nil
+	}
+
+	plan := &PlanResult{
+		TreeHash: "h1",
+		Items: []PlanItem{
+			{SourcePath: "RootNote.md", TargetPath: "rootnote", Title: "RootNote", Kind: tree.NodeKindPage, Action: PlanActionCreate},
+			{SourcePath: "Notes/SubNote.md", TargetPath: "notes/subnote", Title: "SubNote", Kind: tree.NodeKindPage, Action: PlanActionCreate},
+		},
+	}
+
+	ex := NewExecutor(plan, &PlanOptions{SourceBasePath: tmp}, 0, w, newTestSlugService(), slog.Default())
+	res, err := ex.Execute("user1")
+	if err != nil {
+		t.Fatalf("Execute err: %v", err)
+	}
+
+	wantByTitle := map[string]string{
+		"RootNote": strings.Join([]string{
+			"![diagram.png](/assets/root/diagram.png)",
+			"![diagram.png](/assets/root/diagram.png)",
+			"![d](/assets/root/diagram.png)",
+		}, "\n"),
+		"SubNote": strings.Join([]string{
+			"![diagram.png](/assets/sub/diagram.png)",
+			"![diagram.png](/assets/sub/diagram.png)",
+			"![d](/assets/sub/diagram.png)",
+		}, "\n"),
+	}
+	for title, want := range wantByTitle {
+		if got := updatedContentByTitle[title]; got != want {
+			t.Fatalf("%s content = %q, want %q", title, got, want)
+		}
+	}
+	if w.uploadCalls != 2 {
+		t.Fatalf("expected one upload per page, got %d (%v)", w.uploadCalls, w.uploadedAssets)
+	}
+	for _, item := range res.Items {
+		if len(item.Notes) != 0 {
+			t.Fatalf("expected no notes for resolved embeds on %s, got %v", item.SourcePath, item.Notes)
+		}
+	}
+}
+
+func TestExecutor_Create_PreservesUnresolvedAssetEmbedsAndRecordsNotes(t *testing.T) {
+	tmp := t.TempDir()
+	writeTmp(t, tmp, "Notes/SubNote.md", strings.Join([]string{
+		"![[attachments/missing.png]]",
+		"![[dup.png]]",
+	}, "\n"))
+	writeTmp(t, tmp, "a/dup.png", "png-bytes")
+	writeTmp(t, tmp, "b/dup.png", "png-bytes")
+
+	w := &fakeExecWiki{hash: "h1"}
+	plan := &PlanResult{
+		TreeHash: "h1",
+		Items: []PlanItem{
+			{
+				SourcePath: "Notes/SubNote.md",
+				TargetPath: "notes/subnote",
+				Title:      "SubNote",
+				Kind:       tree.NodeKindPage,
+				Action:     PlanActionCreate,
+				Notes:      []string{"existing plan note"},
+			},
+		},
+	}
+
+	ex := NewExecutor(plan, &PlanOptions{SourceBasePath: tmp}, 0, w, newTestSlugService(), slog.Default())
+	res, err := ex.Execute("user1")
+	if err != nil {
+		t.Fatalf("Execute err: %v", err)
+	}
+
+	wantContent := "![[attachments/missing.png]]\n![[dup.png]]"
+	if w.lastUpdatedContent == nil || *w.lastUpdatedContent != wantContent {
+		t.Fatalf("content = %v, want %q", w.lastUpdatedContent, wantContent)
+	}
+	if w.uploadCalls != 0 {
+		t.Fatalf("expected 0 asset uploads, got %d", w.uploadCalls)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("expected 1 execution item, got %d", len(res.Items))
+	}
+	wantNotes := []string{
+		"existing plan note",
+		"Unresolved asset embed: attachments/missing.png",
+		"Unresolved asset embed: dup.png",
+	}
+	if len(res.Items[0].Notes) != len(wantNotes) {
+		t.Fatalf("notes = %v, want %v", res.Items[0].Notes, wantNotes)
+	}
+	for i, want := range wantNotes {
+		if res.Items[0].Notes[i] != want {
+			t.Fatalf("notes[%d] = %q, want %q", i, res.Items[0].Notes[i], want)
+		}
+	}
+}
+
 func TestExecutor_Create_WikiLinkToNonImageAssetStaysNormalLink(t *testing.T) {
 	tmp := t.TempDir()
 	writeTmp(t, tmp, "Guides/Setup.md", strings.Join([]string{

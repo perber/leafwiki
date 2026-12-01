@@ -1,6 +1,8 @@
 package importer
 
 import (
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/perber/wiki/internal/core/tree"
@@ -181,15 +183,212 @@ func TestContentTransformer_TransformContent_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := transformer.TransformContent("editor", tt.sourcePath, page, tt.content, wiki)
+			got, notes, err := transformer.TransformContent("editor", tt.sourcePath, page, tt.content, wiki)
 			if err != nil {
 				t.Fatalf("TransformContent err: %v", err)
 			}
 			if got != tt.want {
 				t.Fatalf("TransformContent = %q, want %q", got, tt.want)
 			}
+			if len(notes) != 0 {
+				t.Fatalf("TransformContent notes = %v, want none", notes)
+			}
 		})
 	}
+}
+
+func TestContentTransformer_AssetResolutionOutsideNoteFolder(t *testing.T) {
+	tmp := t.TempDir()
+	vault := filepath.Join(tmp, "vault")
+	writeTmp(t, vault, "attachments/diagram.png", "png-bytes")
+	writeTmp(t, vault, "attachments/report.pdf", "pdf-bytes")
+	writeTmp(t, vault, "a/dup.png", "png-bytes")
+	writeTmp(t, vault, "b/dup.png", "png-bytes")
+	writeTmp(t, vault, "LICENSE", "license-text")
+	writeTmp(t, tmp, "outside.png", "png-bytes")
+
+	plan := &PlanResult{Items: []PlanItem{
+		{SourcePath: "Notes/SubNote.md", TargetPath: "notes/subnote", Kind: tree.NodeKindPage},
+		{SourcePath: "Notes/v1.0.md", TargetPath: "notes/v1-0", Kind: tree.NodeKindPage},
+	}}
+	page := &tree.Page{PageNode: &tree.PageNode{ID: "p1", Kind: tree.NodeKindPage}}
+
+	tests := []struct {
+		name        string
+		content     string
+		want        string
+		wantUploads []string
+		wantNotes   []string
+	}{
+		{
+			name:        "wiki embed with vault-root path",
+			content:     "![[attachments/diagram.png]]",
+			want:        "![diagram.png](/assets/p1/diagram.png)",
+			wantUploads: []string{"diagram.png"},
+		},
+		{
+			name:        "wiki embed with unique basename",
+			content:     "![[diagram.png]]",
+			want:        "![diagram.png](/assets/p1/diagram.png)",
+			wantUploads: []string{"diagram.png"},
+		},
+		{
+			name:        "wiki embed basename matches case-insensitively",
+			content:     "![[Diagram.PNG]]",
+			want:        "![Diagram.PNG](/assets/p1/diagram.png)",
+			wantUploads: []string{"diagram.png"},
+		},
+		{
+			name:        "markdown image with vault-root path",
+			content:     "![d](attachments/diagram.png)",
+			want:        "![d](/assets/p1/diagram.png)",
+			wantUploads: []string{"diagram.png"},
+		},
+		{
+			name:        "markdown image with unique basename",
+			content:     "![d](diagram.png)",
+			want:        "![d](/assets/p1/diagram.png)",
+			wantUploads: []string{"diagram.png"},
+		},
+		{
+			name:        "pdf wiki embed with vault-root path",
+			content:     "![[attachments/report.pdf]]",
+			want:        "![report.pdf](/assets/p1/report.pdf)",
+			wantUploads: []string{"report.pdf"},
+		},
+		{
+			name:        "pdf wiki embed with unique basename",
+			content:     "![[report.pdf]]",
+			want:        "![report.pdf](/assets/p1/report.pdf)",
+			wantUploads: []string{"report.pdf"},
+		},
+		{
+			name:        "pdf wiki link with unique basename stays normal link",
+			content:     "[[report.pdf]]",
+			want:        "[report.pdf](/assets/p1/report.pdf)",
+			wantUploads: []string{"report.pdf"},
+		},
+		{
+			name:    "explicitly relative miss does not fall back to vault root or basename",
+			content: "![d](./diagram.png)",
+			want:    "![d](./diagram.png)",
+		},
+		{
+			name:    "ambiguous basename is not guessed",
+			content: "![d](dup.png)",
+			want:    "![d](dup.png)",
+		},
+		{
+			name:      "unresolved wiki asset embed with path stays verbatim and records note",
+			content:   "![[attachments/missing.png]]",
+			want:      "![[attachments/missing.png]]",
+			wantNotes: []string{"Unresolved asset embed: attachments/missing.png"},
+		},
+		{
+			name:      "unresolved wiki asset embed with alias stays verbatim and records note",
+			content:   "![[attachments/missing.png|300]]",
+			want:      "![[attachments/missing.png|300]]",
+			wantNotes: []string{"Unresolved asset embed: attachments/missing.png"},
+		},
+		{
+			name:      "unresolved wiki pdf embed with anchor stays verbatim and records note",
+			content:   "![[attachments/missing.pdf#page=2]]",
+			want:      "![[attachments/missing.pdf#page=2]]",
+			wantNotes: []string{"Unresolved asset embed: attachments/missing.pdf"},
+		},
+		{
+			name:      "ambiguous basename wiki embed stays verbatim and records note",
+			content:   "![[dup.png]]",
+			want:      "![[dup.png]]",
+			wantNotes: []string{"Unresolved asset embed: dup.png"},
+		},
+		{
+			name:      "explicitly relative miss wiki embed stays verbatim and records note",
+			content:   "![[./diagram.png]]",
+			want:      "![[./diagram.png]]",
+			wantNotes: []string{"Unresolved asset embed: ./diagram.png"},
+		},
+		{
+			name:      "duplicate unresolved wiki embed records note once",
+			content:   "![[missing.png]]\n![[missing.png]]",
+			want:      "![[missing.png]]\n![[missing.png]]",
+			wantNotes: []string{"Unresolved asset embed: missing.png"},
+		},
+		{
+			name:    "unresolved wiki embed inside code is untouched without note",
+			content: "`![[missing.png]]`\n\n```md\n![[attachments/missing.png]]\n```",
+			want:    "`![[missing.png]]`\n\n```md\n![[attachments/missing.png]]\n```",
+		},
+		{
+			name:    "planned page embed with dot in name still converts to page link",
+			content: "![[v1.0]]",
+			want:    "[[v1.0]]",
+		},
+		{
+			name:    "external url wiki embed stays verbatim without note",
+			content: "![[https://example.com/pic.png]]",
+			want:    "![[https://example.com/pic.png]]",
+		},
+		{
+			name:    "wiki link without file extension stays a page link",
+			content: "[[LICENSE]]",
+			want:    "[[LICENSE]]",
+		},
+		{
+			name:    "file outside the import workspace is not resolved by path",
+			content: "![d](../../outside.png)",
+			want:    "![d](../../outside.png)",
+		},
+		{
+			name:    "file outside the import workspace is not resolved by basename",
+			content: "![d](outside.png)",
+			want:    "![d](outside.png)",
+		},
+		{
+			name:      "wiki embed outside the import workspace stays verbatim and records note",
+			content:   "![[../../outside.png]]",
+			want:      "![[../../outside.png]]",
+			wantNotes: []string{"Unresolved asset embed: ../../outside.png"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transformer := newContentTransformer(plan, vault, 1234, newTestSlugService())
+			wiki := &fakeExecWiki{}
+			got, notes, err := transformer.TransformContent("editor", "Notes/SubNote.md", page, tt.content, wiki)
+			if err != nil {
+				t.Fatalf("TransformContent err: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("TransformContent = %q, want %q", got, tt.want)
+			}
+			if !slices.Equal(wiki.uploadedAssets, tt.wantUploads) {
+				t.Fatalf("uploaded assets = %v, want %v", wiki.uploadedAssets, tt.wantUploads)
+			}
+			if !slices.Equal(notes, tt.wantNotes) {
+				t.Fatalf("notes = %v, want %v", notes, tt.wantNotes)
+			}
+		})
+	}
+
+	t.Run("empty source base path does not error on bare asset", func(t *testing.T) {
+		transformer := newContentTransformer(plan, "", 1234, newTestSlugService())
+		wiki := &fakeExecWiki{}
+		got, notes, err := transformer.TransformContent("editor", "Notes/SubNote.md", page, "![[diagram.png]]", wiki)
+		if err != nil {
+			t.Fatalf("TransformContent err: %v", err)
+		}
+		if got != "![[diagram.png]]" {
+			t.Fatalf("TransformContent = %q, want %q", got, "![[diagram.png]]")
+		}
+		if len(wiki.uploadedAssets) != 0 {
+			t.Fatalf("uploaded assets = %v, want none", wiki.uploadedAssets)
+		}
+		if !slices.Equal(notes, []string{"Unresolved asset embed: diagram.png"}) {
+			t.Fatalf("notes = %v, want unresolved embed note", notes)
+		}
+	})
 }
 
 // Links to imported pages must point where the planner puts them: a route name
@@ -230,7 +429,7 @@ func TestContentTransformer_RootReservedSlugs_LinksMatchPlannedPaths(t *testing.
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := transformer.TransformContent("editor", "current.md", page, tc.content, &fakeExecWiki{})
+			got, _, err := transformer.TransformContent("editor", "current.md", page, tc.content, &fakeExecWiki{})
 			if err != nil {
 				t.Fatalf("TransformContent err: %v", err)
 			}
