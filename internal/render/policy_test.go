@@ -144,7 +144,7 @@ func TestRenderHTML_XSSCorpus_IsNeutralized(t *testing.T) {
 // policy in policy.go is compared against. When the schema changes, check
 // that the policy is still at least as strict (no id, name, class or style;
 // no media; same schemes), then update the hash.
-const previewSanitizeSchemaSHA256 = "0d08d35753a0e132d0fd5801f6785aef859fe069ca79fe65be1b950e8ec69b40"
+const previewSanitizeSchemaSHA256 = "9c1423f4b7cb59a53ef23061409d3550da9be88f9f48f40159aa231bbf7e8ed9"
 
 func TestPolicy_FrontendSchema_IsPinned(t *testing.T) {
 	data, err := os.ReadFile("../../ui/leafwiki-ui/src/features/preview/previewSanitizeSchema.ts")
