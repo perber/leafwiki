@@ -18,6 +18,7 @@ import (
 	httpinternal "github.com/perber/wiki/internal/http"
 	authmw "github.com/perber/wiki/internal/http/middleware/auth"
 	"github.com/perber/wiki/internal/publicaccess"
+	"github.com/perber/wiki/internal/restore"
 	"github.com/perber/wiki/internal/sharing"
 	"github.com/perber/wiki/internal/test_utils"
 	"github.com/perber/wiki/internal/wiki"
@@ -372,6 +373,33 @@ func TestShareLinks_CreateWhileStoreSuspended_Is503(t *testing.T) {
 	rec := session.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkStoreUnavailable+`"`) {
 		t.Fatalf("got %d %s, want 503 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkStoreUnavailable)
+	}
+}
+
+// While a restore holds the write gate, create is refused before the handler
+// runs (503 restore_writes_disabled, as documented) and stores nothing; once
+// the gate opens again the same request succeeds.
+func TestShareLinks_CreateWhileWriteGateEngaged_Is503AndStoresNothing(t *testing.T) {
+	f := newShareLinksFixture(t)
+	gate := restore.NewWriteGate()
+	router := newTestRouter(f.w, func(o *httpinternal.RouterOptions) { o.WriteGate = gate })
+	session := loginSession(t, router, "editor", "editorpassword")
+
+	gate.Engage()
+	rec := session.send(router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"restore_writes_disabled"`) {
+		t.Fatalf("got %d %s, want 503 restore_writes_disabled", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "lws_") {
+		t.Errorf("refusal carries a token: %s", rec.Body.String())
+	}
+	if n := f.storedLinks(t); n != 0 {
+		t.Errorf("stored links = %d, want none while the gate is engaged", n)
+	}
+
+	gate.Disengage()
+	if rec := session.send(router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`)); rec.Code != http.StatusCreated {
+		t.Fatalf("create after the gate opened = %d %s, want 201", rec.Code, rec.Body.String())
 	}
 }
 
