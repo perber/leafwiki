@@ -380,3 +380,26 @@ func TestShareLinkService_NeverLogsOrReportsTheToken(t *testing.T) {
 		}
 	}
 }
+
+func TestShareLink_Expired_TrueAtAndAfterTheExpiry(t *testing.T) {
+	expires := testNow
+	tests := []struct {
+		name      string
+		expiresAt *time.Time
+		now       time.Time
+		want      bool
+	}{
+		{name: "never expires", expiresAt: nil, now: testNow.AddDate(100, 0, 0), want: false},
+		{name: "before the expiry", expiresAt: &expires, now: testNow.Add(-time.Nanosecond), want: false},
+		{name: "exactly at the expiry", expiresAt: &expires, now: testNow, want: true},
+		{name: "after the expiry", expiresAt: &expires, now: testNow.Add(time.Second), want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			link := &ShareLink{ExpiresAt: tc.expiresAt}
+			if got := link.Expired(tc.now); got != tc.want {
+				t.Errorf("Expired(%v) = %v, want %v", tc.now, got, tc.want)
+			}
+		})
+	}
+}

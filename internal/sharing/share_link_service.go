@@ -33,8 +33,8 @@ type ShareLink struct {
 	tokenHash string
 }
 
-// expired reports whether the link has an expiry at or before now.
-func (l *ShareLink) expired(now time.Time) bool {
+// Expired reports whether the link has an expiry at or before now.
+func (l *ShareLink) Expired(now time.Time) bool {
 	return l.ExpiresAt != nil && !now.Before(*l.ExpiresAt)
 }
 
@@ -151,7 +151,7 @@ func (s *ShareLinkService) Resolve(ctx context.Context, token string) (*Grant, e
 	if err != nil {
 		return nil, err
 	}
-	if link.expired(s.now()) || link.PageID == "" || link.PageID == treeRootID { // e.g. from a hostile restored snapshot
+	if link.Expired(s.now()) || link.PageID == "" || link.PageID == treeRootID { // e.g. from a hostile restored snapshot
 		return nil, errShareLinkNotFound()
 	}
 	return &Grant{ShareID: link.ID, PageID: link.PageID, IncludeDescendants: link.IncludeDescendants}, nil

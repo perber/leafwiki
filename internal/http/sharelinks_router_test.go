@@ -1,0 +1,518 @@
+package http_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	coreauth "github.com/perber/wiki/internal/core/auth"
+	"github.com/perber/wiki/internal/core/tree"
+	httpinternal "github.com/perber/wiki/internal/http"
+	authmw "github.com/perber/wiki/internal/http/middleware/auth"
+	"github.com/perber/wiki/internal/publicaccess"
+	"github.com/perber/wiki/internal/sharing"
+	"github.com/perber/wiki/internal/test_utils"
+	"github.com/perber/wiki/internal/wiki"
+	_ "modernc.org/sqlite"
+)
+
+// shareLinksFixture is a wiki with share links and API keys on, one page, and
+// an editor and a viewer next to the admin.
+type shareLinksFixture struct {
+	w          *wiki.Wiki
+	router     *httpinternal.Router
+	storageDir string
+	pageID     string
+	editor     *coreauth.User
+}
+
+func newShareLinksFixture(t *testing.T) *shareLinksFixture {
+	t.Helper()
+	storageDir := t.TempDir()
+	w, err := wiki.NewWiki(&wiki.WikiOptions{
+		StorageDir:             storageDir,
+		AdminPassword:          "adminpassword",
+		JWTSecret:              "secretkey",
+		AccessTokenTimeout:     15 * time.Minute,
+		RefreshTokenTimeout:    7 * 24 * time.Hour,
+		EnableAPIKeyManagement: true,
+		EnableShareLinks:       true,
+	})
+	if err != nil {
+		t.Fatalf("NewWiki: %v", err)
+	}
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
+	router := newTestRouter(w, func(o *httpinternal.RouterOptions) {
+		o.APIKeyService = w.APIKeyService()
+		o.EnableAPIKeyManagement = true
+	})
+	editor, err := w.UserService().CreateUser("editor", "editor@example.com", "editorpassword", coreauth.RoleEditor)
+	if err != nil {
+		t.Fatalf("CreateUser editor: %v", err)
+	}
+	if _, err := w.UserService().CreateUser("viewer", "viewer@example.com", "viewerpassword", coreauth.RoleViewer); err != nil {
+		t.Fatalf("CreateUser viewer: %v", err)
+	}
+	page := createPageViaAPI(t, router, "Customer", "customer", nil, nil)
+	return &shareLinksFixture{w: w, router: router, storageDir: storageDir, pageID: page.ID, editor: editor}
+}
+
+func (f *shareLinksFixture) serve(req *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	return rec
+}
+
+func (f *shareLinksFixture) linksURL() string { return "/api/pages/" + f.pageID + "/share-links" }
+
+// storedLinks counts the rows of share_links.db, read beside the running
+// store (WAL mode allows a second reader). The "file:" prefix is required:
+// modernc.org/sqlite ignores "?mode=ro" on a plain path and would open the
+// database read-write.
+func (f *shareLinksFixture) storedLinks(t *testing.T) int {
+	t.Helper()
+	dsn := "file:" + filepath.ToSlash(filepath.Join(f.storageDir, "share_links.db")) + "?mode=ro"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open share_links.db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	var n int
+	if err := db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM share_links").Scan(&n); err != nil {
+		t.Fatalf("count share links: %v", err)
+	}
+	return n
+}
+
+func TestShareLinks_CreateByRole_AllowsEditorsAndAdmins(t *testing.T) {
+	f := newShareLinksFixture(t)
+	callers := []struct {
+		name, username, password string
+		want                     int
+	}{
+		{name: "anonymous", want: http.StatusUnauthorized},
+		{name: "viewer", username: "viewer", password: "viewerpassword", want: http.StatusForbidden},
+		{name: "editor", username: "editor", password: "editorpassword", want: http.StatusCreated},
+		{name: "admin", username: "admin", password: "adminpassword", want: http.StatusCreated},
+	}
+	for _, caller := range callers {
+		t.Run(caller.name, func(t *testing.T) {
+			var rec *httptest.ResponseRecorder
+			if caller.username == "" {
+				req := httptest.NewRequest(http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+				req.Header.Set("Content-Type", "application/json")
+				rec = f.serve(req)
+			} else {
+				rec = loginSession(t, f.router, caller.username, caller.password).send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+			}
+			if rec.Code != caller.want {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, caller.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+// Managing share links is browser-session only: an API key, even an admin's,
+// is refused, and a write without the CSRF token is refused too.
+func TestShareLinks_CreateWithAPIKeyOrWithoutCSRF_Is403(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin, err := f.w.UserService().GetUserByIdentifier("admin")
+	if err != nil {
+		t.Fatalf("admin: %v", err)
+	}
+	_, apiKey, err := f.w.APIKeyService().CreateAPIKey(coreauth.CreateAPIKeyParams{
+		Name: "k", UserID: admin.ID, Role: coreauth.RoleAdmin, CreatedBy: admin.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	withoutCSRF := httptest.NewRequest(http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	withoutCSRF.Header.Set("Content-Type", "application/json")
+	for _, c := range session.cookies {
+		withoutCSRF.AddCookie(c)
+	}
+
+	for _, tc := range []struct {
+		name string
+		req  *http.Request
+	}{
+		{name: "admin API key", req: bearerJSONRequest(http.MethodPost, f.linksURL(), apiKey, `{}`)},
+		{name: "session without CSRF token", req: withoutCSRF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := f.serve(tc.req); rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+	if n := f.storedLinks(t); n != 0 {
+		t.Errorf("stored links = %d, want none", n)
+	}
+}
+
+func TestShareLinks_CreateWithShareLinksOff_Is404(t *testing.T) {
+	w := createWikiTestInstance(t)
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
+	router := newTestRouter(w, nil)
+	page := createPageViaAPI(t, router, "Customer", "customer", nil, nil)
+	session := loginSession(t, router, "admin", "adminpassword")
+
+	url := "/api/pages/" + page.ID + "/share-links"
+	if rec := session.send(router, http.MethodPost, url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
+		t.Errorf("POST %s = %d, want 404 with share links off", url, rec.Code)
+	}
+}
+
+// sortedKeys returns the keys of a JSON object.
+func sortedKeys(m map[string]any) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, ",")
+}
+
+// The create answer is the link and its token, nothing but the allow-listed
+// fields, and it is never cached.
+func TestShareLinks_Create_AnswersTheLinkAndTokenUncached(t *testing.T) {
+	f := newShareLinksFixture(t)
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	expires := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second).Format(time.RFC3339)
+
+	rec := session.send(f.router, http.MethodPost, f.linksURL(),
+		strings.NewReader(`{"includeChildren":true,"confirmSubtree":true,"expiresAt":"`+expires+`"}`))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", rec.Code, rec.Body.String())
+	}
+	if cc, pragma := rec.Header().Get("Cache-Control"), rec.Header().Get("Pragma"); cc != "no-store" || pragma != "no-cache" {
+		t.Errorf("Cache-Control = %q, Pragma = %q, want no-store and no-cache", cc, pragma)
+	}
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got := sortedKeys(created); got != "link,token" {
+		t.Fatalf("create keys = %s, want link,token", got)
+	}
+	token, _ := created["token"].(string)
+	if !strings.HasPrefix(token, "lws_") {
+		t.Fatalf("token = %q, want an lws_ token", token)
+	}
+	link, _ := created["link"].(map[string]any)
+	if got := sortedKeys(link); got != "createdAt,createdBy,expiresAt,id,includeChildren,pageId,status" {
+		t.Errorf("link keys = %s", got)
+	}
+	if link["pageId"] != f.pageID || link["includeChildren"] != true || link["status"] != "active" || link["expiresAt"] != expires {
+		t.Errorf("link = %v", link)
+	}
+	if creator, _ := link["createdBy"].(map[string]any); creator["id"] != f.editor.ID || creator["username"] != "editor" {
+		t.Errorf("createdBy = %v, want the editor's label", link["createdBy"])
+	}
+	if strings.Contains(strings.ToLower(rec.Body.String()), "hash") {
+		t.Errorf("create answer mentions a hash: %s", rec.Body.String())
+	}
+}
+
+// A link created through the API opens the page for anyone holding it.
+func TestShareLinks_CreatedToken_OpensTheSharedPage(t *testing.T) {
+	f := newShareLinksFixture(t)
+	editor := loginSession(t, f.router, "editor", "editorpassword")
+
+	rec := editor.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	var created struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s (err %v)", rec.Code, rec.Body.String(), err)
+	}
+	if code := f.serve(httptest.NewRequest(http.MethodGet, "/api/shared/"+created.Token+"/page", nil)).Code; code != http.StatusOK {
+		t.Fatalf("shared read = %d, want 200", code)
+	}
+}
+
+func TestShareLinks_CreateInvalidRequest_Is400(t *testing.T) {
+	f := newShareLinksFixture(t)
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	tests := []struct {
+		name     string
+		url      string
+		body     string
+		wantCode int
+		wantErr  string
+	}{
+		{name: "malformed JSON", url: f.linksURL(), body: `{"includeChildren":`, wantCode: http.StatusBadRequest, wantErr: "share_link_invalid_request"},
+		{name: "malformed expiry", url: f.linksURL(), body: `{"expiresAt":"tomorrow"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "expiry in the past", url: f.linksURL(), body: `{"expiresAt":"2000-01-01T00:00:00Z"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "subpages without confirmation", url: f.linksURL(), body: `{"includeChildren":true}`, wantCode: http.StatusBadRequest, wantErr: "share_link_missing_subtree_confirmation"},
+		{name: "unknown page", url: "/api/pages/missing/share-links", body: `{}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidPage},
+		{name: "tree root", url: "/api/pages/root/share-links", body: `{}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidPage},
+		{name: "no body", url: f.linksURL(), body: ``, wantCode: http.StatusBadRequest, wantErr: "share_link_invalid_request"},
+		{name: "JSON array", url: f.linksURL(), body: `[]`, wantCode: http.StatusBadRequest, wantErr: "share_link_invalid_request"},
+		{name: "includeChildren as a string", url: f.linksURL(), body: `{"includeChildren":"true","confirmSubtree":true}`, wantCode: http.StatusBadRequest, wantErr: "share_link_invalid_request"},
+		{name: "confirmSubtree as a number", url: f.linksURL(), body: `{"includeChildren":true,"confirmSubtree":1}`, wantCode: http.StatusBadRequest, wantErr: "share_link_invalid_request"},
+		{name: "expiry as a number", url: f.linksURL(), body: `{"expiresAt":4102444800}`, wantCode: http.StatusBadRequest, wantErr: "share_link_invalid_request"},
+		{name: "subpages with confirmSubtree false", url: f.linksURL(), body: `{"includeChildren":true,"confirmSubtree":false}`, wantCode: http.StatusBadRequest, wantErr: "share_link_missing_subtree_confirmation"},
+		{name: "subpages with confirmSubtree null", url: f.linksURL(), body: `{"includeChildren":true,"confirmSubtree":null}`, wantCode: http.StatusBadRequest, wantErr: "share_link_missing_subtree_confirmation"},
+		{name: "date-only expiry", url: f.linksURL(), body: `{"expiresAt":"2099-12-31"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "expiry without a zone", url: f.linksURL(), body: `{"expiresAt":"2099-12-31T23:59:59"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "expiry with a space separator", url: f.linksURL(), body: `{"expiresAt":"2099-12-31 23:59:59Z"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "expiry as a unix timestamp string", url: f.linksURL(), body: `{"expiresAt":"4102444800"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "expiry a second ago with an offset", url: f.linksURL(), body: `{"expiresAt":"` + time.Now().Add(-time.Second).In(time.FixedZone("x", 14*3600)).Format(time.RFC3339) + `"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "expiry now", url: f.linksURL(), body: `{"expiresAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "page id with dots", url: "/api/pages/..%2E/share-links", body: `{}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidPage},
+		{name: "page id with a backslash", url: "/api/pages/..%5C..%5Cetc/share-links", body: `{}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidPage},
+		{name: "unicode page id", url: "/api/pages/%C3%BC%E2%9C%93/share-links", body: `{}`, wantCode: http.StatusBadRequest, wantErr: sharing.ErrCodeShareLinkInvalidPage},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := session.send(f.router, http.MethodPost, tc.url, strings.NewReader(tc.body))
+			if rec.Code != tc.wantCode || !strings.Contains(rec.Body.String(), `"code":"`+tc.wantErr+`"`) {
+				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tc.wantCode, tc.wantErr)
+			}
+		})
+	}
+	if n := f.storedLinks(t); n != 0 {
+		t.Errorf("stored links = %d, want none", n)
+	}
+}
+
+// Bodies that are valid even though they are unusual: the confirmation alone,
+// null and blank fields, unknown fields (never trusted for the creator, page or
+// token), offset expiries (answered in UTC) and the farthest RFC 3339 year.
+func TestShareLinks_CreateUnusualValidBody_Is201(t *testing.T) {
+	f := newShareLinksFixture(t)
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	tests := []struct {
+		name          string
+		body          string
+		wantChildren  bool
+		wantExpiresAt string // "" = omitted
+	}{
+		{name: "confirmSubtree without includeChildren", body: `{"includeChildren":false,"confirmSubtree":true}`},
+		{name: "null fields", body: `{"includeChildren":null,"confirmSubtree":null,"expiresAt":null}`},
+		{name: "blank expiry", body: `{"expiresAt":"   "}`},
+		{name: "unknown fields are ignored", body: `{"token":"lws_mine","pageId":"other","createdBy":"admin","includeDescendants":true}`},
+		{name: "expiry with an offset", body: `{"expiresAt":"2099-06-01T12:00:00+02:00"}`, wantExpiresAt: "2099-06-01T10:00:00Z"},
+		{name: "expiry with a negative offset", body: `{"expiresAt":"2099-06-01T12:00:00-05:30"}`, wantExpiresAt: "2099-06-01T17:30:00Z"},
+		{name: "expiry in year 9999", body: `{"expiresAt":"9999-12-31T23:59:59Z"}`, wantExpiresAt: "9999-12-31T23:59:59Z"},
+		{name: "subpages confirmed", body: `{"includeChildren":true,"confirmSubtree":true}`, wantChildren: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := session.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(tc.body))
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("create = %d %s, want 201", rec.Code, rec.Body.String())
+			}
+			var created struct {
+				Link  map[string]any `json:"link"`
+				Token string         `json:"token"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if created.Token == "lws_mine" || created.Link["pageId"] != f.pageID || created.Link["includeChildren"] != tc.wantChildren {
+				t.Errorf("link = %v token %q", created.Link, created.Token)
+			}
+			if creator, _ := created.Link["createdBy"].(map[string]any); creator["id"] != f.editor.ID {
+				t.Errorf("createdBy = %v, want the session user, never the body", created.Link["createdBy"])
+			}
+			got, present := created.Link["expiresAt"]
+			if tc.wantExpiresAt == "" && present {
+				t.Errorf("expiresAt = %v, want omitted", got)
+			}
+			if tc.wantExpiresAt != "" && got != tc.wantExpiresAt {
+				t.Errorf("expiresAt = %v, want %s", got, tc.wantExpiresAt)
+			}
+		})
+	}
+}
+
+// A section and a nested page with Unicode titles can be shared; a deleted
+// page cannot get a new link.
+func TestShareLinks_CreateForSectionsNestedAndDeletedPages_FollowsTheTree(t *testing.T) {
+	f := newShareLinksFixture(t)
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	sectionKind := tree.NodeKindSection
+	section := createPageViaAPI(t, f.router, "Bereich Ü", "bereich-u", nil, &sectionKind)
+	child := createPageViaAPI(t, f.router, "日本語 page", "child", &section.ID, pageNodeKind())
+
+	for _, id := range []string{section.ID, child.ID} {
+		if rec := session.send(f.router, http.MethodPost, "/api/pages/"+id+"/share-links", strings.NewReader(`{}`)); rec.Code != http.StatusCreated {
+			t.Fatalf("create for %s = %d %s, want 201", id, rec.Code, rec.Body.String())
+		}
+	}
+
+	if rec := session.send(f.router, http.MethodDelete, "/api/pages/"+child.ID+"?version="+child.Version, nil); rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
+		t.Fatalf("delete page = %d %s", rec.Code, rec.Body.String())
+	}
+	rec := session.send(f.router, http.MethodPost, "/api/pages/"+child.ID+"/share-links", strings.NewReader(`{}`))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), sharing.ErrCodeShareLinkInvalidPage) {
+		t.Fatalf("create for a deleted page = %d %s, want 400 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkInvalidPage)
+	}
+}
+
+// While a restore swaps the store, create answers 503 with the store code,
+// not a generic 500.
+func TestShareLinks_CreateWhileStoreSuspended_Is503(t *testing.T) {
+	f := newShareLinksFixture(t)
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	if err := f.w.ShareLinkService().PauseForSwap(); err != nil {
+		t.Fatalf("PauseForSwap: %v", err)
+	}
+	rec := session.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkStoreUnavailable+`"`) {
+		t.Fatalf("got %d %s, want 503 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkStoreUnavailable)
+	}
+}
+
+// Parallel creates from two sessions all succeed, every link is stored and
+// every token is distinct.
+func TestShareLinks_ConcurrentCreates_AllPersistWithDistinctTokens(t *testing.T) {
+	f := newShareLinksFixture(t)
+	sessions := []testSession{loginSession(t, f.router, "editor", "editorpassword"), loginSession(t, f.router, "admin", "adminpassword")}
+	const n = 20
+	var wg sync.WaitGroup
+	tokens := make([]string, n)
+	codes := make([]int, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			rec := sessions[i%2].send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+			codes[i] = rec.Code
+			var created struct{ Token string }
+			_ = json.Unmarshal(rec.Body.Bytes(), &created)
+			tokens[i] = created.Token
+		}(i)
+	}
+	wg.Wait()
+
+	seen := map[string]bool{}
+	for i, code := range codes {
+		if code != http.StatusCreated || tokens[i] == "" || seen[tokens[i]] {
+			t.Errorf("create %d = %d token %q (duplicate %v)", i, code, tokens[i], seen[tokens[i]])
+		}
+		seen[tokens[i]] = true
+	}
+	if got := f.storedLinks(t); got != n {
+		t.Errorf("stored links = %d, want the %d created", got, n)
+	}
+}
+
+// anonymousCSRF fetches a CSRF cookie and token without logging in, as the
+// SPA does with --disable-auth.
+func anonymousCSRF(t *testing.T, router http.Handler, remoteAddr string, headers map[string]string) ([]*http.Cookie, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	req.RemoteAddr = remoteAddr
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	cookies := rec.Result().Cookies()
+	token := rec.Header().Get("X-CSRF-Token")
+	for _, c := range cookies {
+		if token == "" && (c.Name == "leafwiki_csrf" || c.Name == "__Host-leafwiki_csrf") {
+			token = c.Value
+		}
+	}
+	if token == "" {
+		t.Fatalf("no CSRF token from /api/config")
+	}
+	return cookies, token
+}
+
+// Create follows the standard guards in every auth mode: the public editor
+// of --disable-auth may create links (with CSRF), public read access opens
+// nothing, and a reverse-proxy identity counts like a session for editors and
+// admins only, and only from a trusted proxy.
+func TestShareLinks_CreateInEveryAuthMode_FollowsTheStandardGuards(t *testing.T) {
+	const trustedAddr, untrustedAddr = "10.0.0.1:1000", "192.0.2.50:1000"
+	proxy := func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
+		trusted, err := authmw.ParseTrustedProxies("10.0.0.0/8")
+		if err != nil {
+			t.Fatalf("ParseTrustedProxies: %v", err)
+		}
+		o.HTTPRemoteUser = httpinternal.HTTPRemoteUserConfig{
+			Enabled: true, HeaderName: "Remote-User", AutoCreate: true,
+			DefaultRole: coreauth.RoleViewer, TrustedProxies: trusted, UserService: w.UserService,
+		}
+	}
+	type caller struct {
+		name    string
+		addr    string
+		headers map[string]string
+		csrf    bool
+		want    int
+	}
+	modes := []struct {
+		name     string
+		override func(*httpinternal.RouterOptions, *wiki.Wiki)
+		callers  []caller
+	}{
+		{name: "auth disabled", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.AuthDisabled = true }, callers: []caller{
+			{name: "public editor", addr: untrustedAddr, csrf: true, want: http.StatusCreated},
+			{name: "public editor without CSRF", addr: untrustedAddr, want: http.StatusForbidden},
+		}},
+		{name: "public read access", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.PublicAccess = publicaccess.Fixed(true) }, callers: []caller{
+			{name: "anonymous", addr: untrustedAddr, csrf: true, want: http.StatusUnauthorized},
+		}},
+		{name: "proxy auth", override: proxy, callers: []caller{
+			{name: "proxy editor", addr: trustedAddr, headers: map[string]string{"Remote-User": "editor"}, csrf: true, want: http.StatusCreated},
+			{name: "proxy admin", addr: trustedAddr, headers: map[string]string{"Remote-User": "admin"}, csrf: true, want: http.StatusCreated},
+			{name: "proxy viewer", addr: trustedAddr, headers: map[string]string{"Remote-User": "viewer"}, csrf: true, want: http.StatusForbidden},
+			{name: "auto-created proxy user", addr: trustedAddr, headers: map[string]string{"Remote-User": "new-person"}, csrf: true, want: http.StatusForbidden},
+			{name: "proxy editor header from an untrusted address", addr: untrustedAddr, headers: map[string]string{"Remote-User": "editor"}, csrf: true, want: http.StatusUnauthorized},
+		}},
+	}
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
+			w, router := newAPIDocsRouterWith(t, func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
+				o.DisableRequestLog = true
+				mode.override(o, w)
+			})
+			for _, u := range []struct {
+				name string
+				role string
+			}{{"editor", coreauth.RoleEditor}, {"viewer", coreauth.RoleViewer}} {
+				if _, err := w.UserService().CreateUser(u.name, u.name+"@example.com", u.name+"password", u.role); err != nil {
+					t.Fatalf("CreateUser %s: %v", u.name, err)
+				}
+			}
+			page := createPageViaAPI(t, router, "Customer", "customer", nil, nil)
+			for _, c := range mode.callers {
+				t.Run(c.name, func(t *testing.T) {
+					req := httptest.NewRequest(http.MethodPost, "/api/pages/"+page.ID+"/share-links", strings.NewReader(`{}`))
+					req.RemoteAddr = c.addr
+					req.Header.Set("Content-Type", "application/json")
+					for k, v := range c.headers {
+						req.Header.Set(k, v)
+					}
+					if c.csrf {
+						cookies, token := anonymousCSRF(t, router, c.addr, c.headers)
+						for _, ck := range cookies {
+							req.AddCookie(ck)
+						}
+						req.Header.Set("X-CSRF-Token", token)
+					}
+					rec := httptest.NewRecorder()
+					router.ServeHTTP(rec, req)
+					if rec.Code != c.want {
+						t.Fatalf("status = %d, want %d: %s", rec.Code, c.want, rec.Body.String())
+					}
+				})
+			}
+		})
+	}
+}
