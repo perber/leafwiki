@@ -1,0 +1,119 @@
+// Package sharelinks is the API for managing share links (#1252): editors and
+// admins create the links of a page, in a browser session only. Reading
+// through a link, with no identity, is internal/wiki/shares.
+package sharelinks
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	coreauth "github.com/perber/wiki/internal/core/auth"
+	httpinternal "github.com/perber/wiki/internal/http"
+	authmw "github.com/perber/wiki/internal/http/middleware/auth"
+)
+
+type shareLinkCreateExecutor interface {
+	Execute(ctx context.Context, in CreateShareLinkInput) (*CreateShareLinkOutput, error)
+}
+
+// Routes is the RouteRegistrar for managing share links.
+type Routes struct {
+	create       shareLinkCreateExecutor
+	userResolver *coreauth.UserResolver
+	authService  *coreauth.AuthService
+	log          *slog.Logger
+}
+
+// RoutesConfig holds the dependencies required to build a Routes instance.
+type RoutesConfig struct {
+	Create       *CreateShareLinkUseCase
+	UserResolver *coreauth.UserResolver
+	AuthService  *coreauth.AuthService
+	Log          *slog.Logger
+}
+
+// NewRoutes constructs the share link management RouteRegistrar.
+func NewRoutes(cfg RoutesConfig) *Routes {
+	log := cfg.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Routes{
+		create:       cfg.Create,
+		userResolver: cfg.UserResolver,
+		authService:  cfg.AuthService,
+		log:          log.With("component", "sharelinks"),
+	}
+}
+
+// RegisterRoutes implements RouteRegistrar. Every route is for editors and
+// admins in a browser session: RequireCookieSession keeps API keys from
+// minting links that open pages to anyone.
+func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
+	g := ctx.APIAuthGroup(r.authService)
+	g.POST("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleCreateShareLink)
+}
+
+// ─── Handlers ───────────────────────────────────────────────────────────────
+
+// handleCreateShareLink handles POST /api/pages/:id/share-links
+//
+//	@Summary		Create a share link
+//	@Description	Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
+//	@Tags			share-links
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string						true	"Page ID"
+//	@Param			body	body		CreateShareLinkRequest		true	"Scope and expiry of the link; {} creates a single-page link that never expires"
+//	@Success		201		{object}	CreatedShareLinkResponse	"The link and its token"
+//	@Failure		400		{object}	dto.ErrorResponse			"Malformed body (code share_link_invalid_request), an expiry that is not an RFC 3339 timestamp in the future (code share_link_invalid_expiry), includeChildren without confirmSubtree (code share_link_missing_subtree_confirmation), or an unknown page or the tree root (code share_link_invalid_page)"
+//	@Failure		401		{object}	dto.LegacyError				"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
+//	@Failure		403		{object}	dto.LegacyError				"Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer"
+//	@Failure		429		{object}	dto.LegacyError				"API-key attempts throttled"
+//	@Failure		500		{object}	object						"Creating the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Failure		503		{object}	object						"A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Router			/pages/{id}/share-links [post]
+func (r *Routes) handleCreateShareLink(c *gin.Context) {
+	user := authmw.MustGetUser(c)
+	if user == nil {
+		return
+	}
+	var req CreateShareLinkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		r.respondWithError(c, errInvalidRequest())
+		return
+	}
+	var expiresAt *time.Time
+	if strings.TrimSpace(req.ExpiresAt) != "" {
+		parsed, err := time.Parse(time.RFC3339, req.ExpiresAt)
+		if err != nil {
+			r.respondWithError(c, errInvalidExpiryFormat())
+			return
+		}
+		expiresAt = &parsed
+	}
+
+	out, err := r.create.Execute(c.Request.Context(), CreateShareLinkInput{
+		PageID:          c.Param("id"),
+		IncludeChildren: req.IncludeChildren,
+		ConfirmSubtree:  req.ConfirmSubtree,
+		ExpiresAt:       expiresAt,
+		CreatedBy:       user.ID,
+	})
+	if err != nil {
+		r.respondWithError(c, err)
+		return
+	}
+	// The token is shown once; no browser or proxy cache may keep it.
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	c.JSON(http.StatusCreated, CreatedShareLinkResponse{
+		Link:  toShareLinkResponse(out.Link, r.userResolver),
+		Token: out.Token,
+	})
+}
