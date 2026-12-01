@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -26,6 +27,10 @@ type Routes struct {
 	authService *coreauth.AuthService
 	svc         *coreimporter.ImporterService
 	log         *slog.Logger
+	// maxUploadSize caps the plan upload body; NewRoutes sets it to
+	// importMaxUploadSize. A field rather than the constant so tests can
+	// exercise the limit without streaming 500 MiB.
+	maxUploadSize int64
 }
 
 // RoutesConfig holds the dependencies required to build a Routes instance.
@@ -42,13 +47,14 @@ type RoutesConfig struct {
 // NewRoutes constructs the importer RouteRegistrar.
 func NewRoutes(cfg RoutesConfig) *Routes {
 	return &Routes{
-		createPlan:  cfg.CreatePlan,
-		getPlan:     cfg.GetPlan,
-		execute:     cfg.Execute,
-		clearPlan:   cfg.ClearPlan,
-		authService: cfg.AuthService,
-		svc:         cfg.Svc,
-		log:         cfg.Log,
+		createPlan:    cfg.CreatePlan,
+		getPlan:       cfg.GetPlan,
+		execute:       cfg.Execute,
+		clearPlan:     cfg.ClearPlan,
+		authService:   cfg.AuthService,
+		svc:           cfg.Svc,
+		log:           cfg.Log,
+		maxUploadSize: importMaxUploadSize,
 	}
 }
 
@@ -77,20 +83,19 @@ func (r *Routes) handleCreatePlan(c *gin.Context) {
 		return
 	}
 
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, importMaxUploadSize)
-	if err := c.Request.ParseMultipartForm(httpinternal.MultipartMaxMemory); err != nil {
+	file, _, err := httpinternal.ParseUploadedFile(c, r.maxUploadSize, "file")
+	if errors.Is(err, httpinternal.ErrUploadTooLarge) {
 		respondWithImporterStatusError(c, http.StatusRequestEntityTooLarge, ErrCodeImporterUploadTooLarge, "Upload exceeds maximum size limit of 500 MiB", "upload exceeds maximum size limit")
 		return
 	}
-
-	fh, err := c.FormFile("file")
-	if err != nil {
+	if errors.Is(err, httpinternal.ErrUploadMissingFile) {
 		respondWithImporterStatusError(c, http.StatusBadRequest, ErrCodeImporterMissingFile, "Missing file", "missing file")
 		return
 	}
-	file, err := fh.Open()
+	// Any other error is one ParseUploadedFile does not document yet; it
+	// must not pass for a client mistake.
 	if err != nil {
-		respondWithImporterStatusError(c, http.StatusBadRequest, ErrCodeImporterFileOpenFailed, "Failed to open uploaded file", "failed to open uploaded file")
+		respondWithImporterError(c, err)
 		return
 	}
 	defer func() {
