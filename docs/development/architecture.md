@@ -242,12 +242,6 @@ Key facts:
   the same spec-compliant HTML5 tree-construction algorithm browsers use. Unclosed tags get
   auto-closed exactly like a browser would; the result is always a well-formed tree. No
   `dangerouslySetInnerHTML` anywhere in the frontend.
-- Author HTML can't pick class names: the page shares the app's stylesheet, so a free `class`
-  would reach Tailwind utilities such as `fixed inset-0 z-50`. The schema allows class names
-  only per element and only those the markdown plugins emit before sanitizing (task lists,
-  footnotes, `language-*` on `code`, `flexible-marker*` on `mark`) or `normalizeMarkdownBlocks`
-  writes into the source (`markdown-collapsible` on `details`). Classes added by React
-  components after sanitizing (callouts, code blocks, headline anchors) are not affected.
 - Sanitize order is correct: `rehypeSanitize` runs *after* `rehypeRaw`, so raw HTML is never left
   unsanitized (this is the safe order — reversed, it would be an XSS hole).
 - `rehypeKatex` and `rehypeHighlight` run *after* `rehypeSanitize`. They generate markup from
@@ -257,6 +251,12 @@ Key facts:
 - `rehypeWhitelistStyles.ts` allows layout/typography properties (margin, padding, width/height,
   color, border, display, …) but **not** `position`, `z-index`, or `top/left/right/bottom` — so
   inline styles can't be used to escape the content container via `position: fixed` etc.
+- `class` is free on every element so pages can be styled with `custom.css` (#1908). The page
+  shares the app's stylesheet, so author HTML can reach Tailwind utilities such as
+  `fixed inset-0 z-50` and cover the app's header and sidebar. This is accepted: editors are
+  trusted with it (GHSA-wqx4-cxxw-57x2 lists it; v0.15.0 restricted classes, v0.15.1 reverted
+  that). Elements with their own class rule in the default schema (`li`, `ul`, `ol`, `code`,
+  `h2`, `section`, `a`) keep only the names markdown emits.
 - Mermaid diagrams don't go through this pipeline: `useMermaidInjector.ts` inserts the SVG from
   `mermaid.render`, whose HTML labels mermaid runs through DOMPurify (`securityLevel:
   'antiscript'` plus `labelSanitizeConfig`). Labels may format text and link, but form controls,
@@ -274,7 +274,5 @@ Key facts:
   header, or other pages.
 
 **Worth a periodic audit:** the custom `rehypeSanitize` schema extends `defaultSchema` to allow
-`style`, per-element class names, `audio`/`video` `src`, and custom `wikilink-*` protocols.
-Check that these additions don't reopen a CSS-injection or protocol-based vector when the
-schema changes; a plugin that starts emitting a new class before sanitizing needs its own
-allowlist entry.
+`style`, `class`, `audio`/`video` `src`, and custom `wikilink-*` protocols. Check that these
+additions don't reopen a CSS-injection or protocol-based vector when the schema changes.
