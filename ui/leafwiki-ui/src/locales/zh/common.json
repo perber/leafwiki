@@ -14,7 +14,8 @@
     "heading": "页面不存在",
     "body": "你要找的页面不存在。",
     "createPrompt": "点击下方按钮创建该页面。",
-    "createButton": "创建页面"
+    "createButton": "创建页面",
+    "suggestionsHeading": "你是否在找以下页面？"
   },
   "unsavedChangesDialog": {
     "title": "有未保存的修改",

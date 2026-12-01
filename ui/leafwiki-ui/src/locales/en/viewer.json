@@ -263,5 +263,8 @@
         "action": "Close search syntax help"
       }
     }
+  },
+  "movedPage": {
+    "redirected": "Page moved: redirected from {{from}}"
   }
 }

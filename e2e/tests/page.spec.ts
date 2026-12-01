@@ -3198,6 +3198,41 @@ Paragraph outside the list.
     await notfoundPage.expectCreatePageButtonVisible();
   });
 
+  test('not-found-redirects-old-path-of-moved-page', async ({ page }) => {
+    const stamp = Date.now();
+    const sectionSlug = `moved-target-${stamp}`;
+    const pageSlug = `moved-page-${stamp}`;
+
+    await new ViewPage(page).goto('/welcome-to-leafwiki');
+    await createTopLevelNode(page, { title: sectionSlug, slug: sectionSlug, kind: 'section' });
+    await createTopLevelNode(page, { title: pageSlug, slug: pageSlug, kind: 'page' });
+    await movePageByPath(page, { path: pageSlug, targetParentPath: sectionSlug });
+
+    await page.goto(toAppPath(`/${pageSlug}`));
+    await expect
+      .poll(() => new URL(page.url()).pathname)
+      .toBe(toAppPath(`/${sectionSlug}/${pageSlug}`));
+    await page.locator('article').waitFor({ state: 'visible' });
+  });
+
+  test('not-found-lists-pages-sharing-the-slug', async ({ page }) => {
+    const stamp = Date.now();
+    const slug = `shared-${stamp}`;
+    const parents = [`shared-a-${stamp}`, `shared-b-${stamp}`];
+
+    await new ViewPage(page).goto('/welcome-to-leafwiki');
+    for (const parent of parents) {
+      await createTopLevelNode(page, { title: parent, slug: parent, kind: 'section' });
+      await createChildPagesByPath(page, { parentPath: parent, titles: [slug] });
+    }
+
+    const notfoundPage = new NotFoundPage(page);
+    await notfoundPage.goto(`/gone-${stamp}/${slug}`);
+    await notfoundPage.expectVisible();
+    await expect(page.getByTestId('page404-suggestions').getByRole('link')).toHaveCount(2);
+    await notfoundPage.expectCreatePageButtonVisible();
+  });
+
   // test move
   test('move-page-subpage-to-root-level', async ({ page }) => {
     const stamp = Date.now();
