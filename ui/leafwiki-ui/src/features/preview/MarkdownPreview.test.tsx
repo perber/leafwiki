@@ -757,67 +757,58 @@ describe('MarkdownPreview sanitizes raw HTML', () => {
     )
   }
 
+  // Free class names on raw HTML, so pages can be styled with custom.css
+  // (#1908). Utility classes of the app stylesheet are kept too; editors are
+  // trusted with that (GHSA-wqx4-cxxw-57x2).
   it.each([
-    ['div', '<div class="fixed inset-0 z-50 bg-background">x</div>'],
-    ['span', '<span class="fixed inset-0 z-50 opacity-0">x</span>'],
-    ['p', '<p class="absolute top-0 left-0">x</p>'],
-    ['img', '<img class="fixed inset-0" src="https://x.example/a.png">'],
-    ['mark', '<mark class="fixed inset-0">x</mark>'],
+    ['div', '<div class="fixed inset-0 z-50 bg-background">x</div>', 'z-50'],
+    ['span', '<span class="my-badge">x</span>', 'my-badge'],
+    ['p', '<p class="absolute top-0 left-0">x</p>', 'top-0'],
+    [
+      'img',
+      '<img class="float-right" src="https://x.example/a.png">',
+      'float-right',
+    ],
+    ['mark', '<mark class="fixed inset-0">x</mark>', 'inset-0'],
     [
       'KaTeX classes',
       '<span class="katex"><span class="brace-left">x</span></span>',
+      'brace-left',
     ],
-    ['upper-case attribute', '<div CLASS="fixed inset-0">x</div>'],
-    ['mixed-case attribute', '<div ClAsS="fixed inset-0">x</div>'],
-    ['tab and newline separators', '<div class="fixed\tinset-0\nz-50">x</div>'],
-    ['className attribute', '<div className="fixed inset-0">x</div>'],
-    ['unquoted attribute', '<div class=fixed>x</div>'],
+    ['upper-case attribute', '<div CLASS="fixed inset-0">x</div>', 'fixed'],
+    ['mixed-case attribute', '<div ClAsS="fixed inset-0">x</div>', 'fixed'],
+    [
+      'tab and newline separators',
+      '<div class="fixed\tinset-0\nz-50">x</div>',
+      'inset-0',
+    ],
+    ['className attribute', '<div className="fixed inset-0">x</div>', 'fixed'],
+    ['unquoted attribute', '<div class=fixed>x</div>', 'fixed'],
     [
       'table cells',
-      '<table class="fixed"><tr class="fixed"><td class="fixed inset-0">x</td></tr></table>',
+      '<table class="fixed"><tr class="fixed"><td class="cell-x">x</td></tr></table>',
+      'cell-x',
     ],
     [
       'details',
-      '<details class="fixed inset-0"><summary>s</summary>x</details>',
+      '<details class="note-box"><summary>s</summary>x</details>',
+      'note-box',
     ],
-    ['input in a task list', '<input type="checkbox" class="fixed" disabled>'],
-    ['math-inline span', '<span class="math-inline fixed">x</span>'],
-  ])('drops class names that the app styles: %s', (_name, content) => {
+    [
+      'math-inline span',
+      '<span class="math-inline my-math">x</span>',
+      // KaTeX renders it after the sanitizer, with trust off.
+      'katex',
+    ],
+  ])('keeps author class names: %s', (_name, content, kept) => {
     const { container } = renderRouted(content)
 
-    const tokens = classTokens(container)
-    for (const token of [
-      'fixed',
-      'absolute',
-      'inset-0',
-      'top-0',
-      'left-0',
-      'z-50',
-      'opacity-0',
-      'bg-background',
-      'katex',
-      'brace-left',
-    ]) {
-      expect(tokens).not.toContain(token)
-    }
+    expect(classTokens(container)).toContain(kept)
   })
 
-  // The li, code, h2 and ul rows were already filtered by the default schema's
-  // per-element rules; they guard that an element's own rule never falls back
-  // to a free class.
+  // An element's own rule in the default schema wins over the free class on
+  // '*': li, code, h2 and ul keep only the names markdown emits.
   it.each([
-    [
-      'mark',
-      '<mark class="flexible-marker fixed">x</mark>',
-      'mark',
-      'flexible-marker',
-    ],
-    [
-      'details',
-      '<details class="markdown-collapsible fixed"><summary>s</summary>x</details>',
-      'details',
-      'markdown-collapsible',
-    ],
     [
       'li',
       '<ul><li class="fixed task-list-item">x</li></ul>',
@@ -845,6 +836,24 @@ describe('MarkdownPreview sanitizes raw HTML', () => {
       const el = container.querySelector(selector)
       expect(el?.classList.contains(kept)).toBe(true)
       expect(el?.classList.contains('fixed')).toBe(false)
+    },
+  )
+
+  it.each([
+    ['mark', '<mark class="flexible-marker fixed">x</mark>', 'flexible-marker'],
+    [
+      'details',
+      '<details class="markdown-collapsible fixed"><summary>s</summary>x</details>',
+      'markdown-collapsible',
+    ],
+  ])(
+    'keeps every name of a mixed class list on %s',
+    (selector, content, own) => {
+      const { container } = renderRouted(content)
+
+      const el = container.querySelector(selector)
+      expect(el?.classList.contains(own)).toBe(true)
+      expect(el?.classList.contains('fixed')).toBe(true)
     },
   )
 
@@ -884,11 +893,11 @@ const a = 1
     ['flexible-marker-default', true],
     ['flexible-marker-empty', true],
     ['flexible-marker-red', true],
-    ['flexible-marker-', false],
-    ['flexible-marker-red-fixed', false],
-    ['flexible-marker-RED', false],
-    ['flexible-marker-1', false],
-    ['xflexible-marker', false],
+    ['flexible-marker-', true],
+    ['flexible-marker-red-fixed', true],
+    ['flexible-marker-RED', true],
+    ['flexible-marker-1', true],
+    ['xflexible-marker', true],
   ])('marker class %s is kept: %s', (name, kept) => {
     const { container } = renderRouted(`<mark class="${name}">x</mark>`)
 
