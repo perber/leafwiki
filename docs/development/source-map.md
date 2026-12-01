@@ -14,7 +14,7 @@ derived-index packages (`internal/links`, `internal/tags`, `internal/properties`
 `internal/favorites`, `internal/usersettings`, `internal/avatar`, `internal/publicaccess`,
 `internal/pagedisplay`, `internal/snapshot`, `internal/restore`, `internal/backup`,
 `internal/branding`, `internal/importer`), then into the `internal/wiki/<domain>` slices (`pages`,
-`pagesave`, `auth`, `resync`, `revisions`, `search`, `links`, `tags`, `properties`, `apikeys`, `shares`,
+`pagesave`, `auth`, `resync`, `revisions`, `search`, `links`, `tags`, `properties`, `apikeys`, `shares`, `sharelinks`,
 `assets`, `avatar`, `backup`, `branding`, `health`, `importer`, `instancesettings`, `restore`,
 `seo`, `snapshot`, `usersettings`) that each expose HTTP routes (or, for `seo`, SPA shell
 responders) via `internal/http`. See [ADR-0001: Filesystem as Source of Truth](./adr/0001-filesystem-source-of-truth.md) for why the split between
@@ -331,6 +331,12 @@ shape for that domain.
   and failed lookups on any of the routes count towards one per-client limit. The slice is
   registered at boot only when share links are enabled; a runtime admin switch would move that
   decision into a provider checked per request.
+- **`internal/wiki/sharelinks`** — managing share links (#1252, `--enable-share-links`):
+  `POST /api/pages/{id}/share-links` for editors and admins in a browser session
+  (`RequireCookieSession`, API keys get 403). The create use case refuses a subtree link without
+  `confirmSubtree`; the answer is an allow-listed DTO (`api_types.go`) with the token, the only
+  time it is returned, and is never cached. Registered next to `shares`, only when share links
+  are enabled.
 - **`internal/wiki/apikeys`** — API key CRUD HTTP surface over `core/auth`'s `APIKeyService`.
 - **`internal/wiki/assets`** — per-page asset upload/list/delete HTTP surface over
   `core/assets`.
