@@ -1,6 +1,6 @@
 // Package sharing owns share links (#1252): a random token that lets someone
 // without an account read one page, or a page and its subtree. This package
-// creates, revokes and resolves links. What a resolved link may read is
+// creates, lists, revokes and resolves links. What a resolved link may read is
 // decided by internal/scopedread (ADR-0015); the token never leaves this
 // package and the HTTP layer above it.
 package sharing
@@ -123,6 +123,12 @@ func (s *ShareLinkService) Create(ctx context.Context, in CreateShareLinkInput) 
 	s.log.Info("share link created", "shareID", link.ID, "pageID", link.PageID,
 		"includeDescendants", link.IncludeDescendants, "createdBy", link.CreatedBy)
 	return link, token, nil
+}
+
+// ListByPage returns the links of pageID, newest first, expired ones
+// included. Tokens are never returned again.
+func (s *ShareLinkService) ListByPage(ctx context.Context, pageID string) ([]*ShareLink, error) {
+	return s.store.ListByPage(ctx, pageID)
 }
 
 // Revoke deletes the link id. The next Resolve of its token fails.
