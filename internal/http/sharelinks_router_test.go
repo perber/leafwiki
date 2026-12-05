@@ -16,6 +16,7 @@ import (
 	"time"
 
 	coreauth "github.com/perber/wiki/internal/core/auth"
+	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
 	authmw "github.com/perber/wiki/internal/http/middleware/auth"
@@ -27,11 +28,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// shareLinksFixture is a wiki with share links and API keys on, one page, and
-// an editor and a viewer next to the admin.
+// shareLinksFixture is a wiki with API keys on and the share links switch on,
+// one page, and an editor and a viewer next to the admin.
 type shareLinksFixture struct {
 	w          *wiki.Wiki
 	router     *httpinternal.Router
+	shareLinks *settings.Toggle
 	storageDir string
 	pageID     string
 	editor     *coreauth.User
@@ -40,6 +42,13 @@ type shareLinksFixture struct {
 func newShareLinksFixture(t *testing.T) *shareLinksFixture {
 	t.Helper()
 	storageDir := t.TempDir()
+	sw, err := settings.NewToggle(storageDir, "share-links.json")
+	if err != nil {
+		t.Fatalf("NewToggle: %v", err)
+	}
+	if err := sw.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
 		StorageDir:             storageDir,
 		AdminPassword:          "adminpassword",
@@ -47,7 +56,7 @@ func newShareLinksFixture(t *testing.T) *shareLinksFixture {
 		AccessTokenTimeout:     15 * time.Minute,
 		RefreshTokenTimeout:    7 * 24 * time.Hour,
 		EnableAPIKeyManagement: true,
-		EnableShareLinks:       true,
+		ShareLinks:             sw,
 	})
 	if err != nil {
 		t.Fatalf("NewWiki: %v", err)
@@ -65,7 +74,7 @@ func newShareLinksFixture(t *testing.T) *shareLinksFixture {
 		t.Fatalf("CreateUser viewer: %v", err)
 	}
 	page := createPageViaAPI(t, router, "Customer", "customer", nil, nil)
-	return &shareLinksFixture{w: w, router: router, storageDir: storageDir, pageID: page.ID, editor: editor}
+	return &shareLinksFixture{w: w, router: router, shareLinks: sw, storageDir: storageDir, pageID: page.ID, editor: editor}
 }
 
 // link creates a link to the fixture page directly through the service.
@@ -230,6 +239,33 @@ func TestShareLinks_RoutesWithShareLinksOff_Are404(t *testing.T) {
 		if rec := session.send(router, target.method, target.url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404 with share links off", target.method, target.url, rec.Code)
 		}
+	}
+}
+
+// Switched off, no link can be created; the existing links stay listed and
+// revocable, so an admin can clean up before switching back on.
+func TestShareLinks_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing.T) {
+	f := newShareLinksFixture(t)
+	link, _ := f.link(t)
+	if err := f.shareLinks.Set(false); err != nil {
+		t.Fatalf("switch share links off: %v", err)
+	}
+	session := loginSession(t, f.router, "admin", "adminpassword")
+
+	rec := session.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkDisabled+`"`) {
+		t.Fatalf("create = %d %s, want 403 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkDisabled)
+	}
+	for _, url := range []string{f.linksURL(), "/api/share-links"} {
+		if rec := session.send(f.router, http.MethodGet, url, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), link.ID) {
+			t.Errorf("GET %s = %d %s, want 200 with %s", url, rec.Code, rec.Body.String(), link.ID)
+		}
+	}
+	if rec := session.send(f.router, http.MethodDelete, "/api/share-links/"+link.ID, nil); rec.Code != http.StatusNoContent {
+		t.Errorf("revoke = %d %s, want 204", rec.Code, rec.Body.String())
+	}
+	if n := f.storedLinks(t); n != 0 {
+		t.Errorf("stored links = %d, want none", n)
 	}
 }
 

@@ -37,6 +37,8 @@ func shareLinkErrorStatus(code string) (int, bool) {
 	switch code {
 	case sharing.ErrCodeShareLinkNotFound:
 		return http.StatusNotFound, true
+	case sharing.ErrCodeShareLinkDisabled:
+		return http.StatusForbidden, true
 	case sharing.ErrCodeShareLinkInvalidPage, sharing.ErrCodeShareLinkInvalidExpiry,
 		ErrCodeShareLinkInvalidRequest, ErrCodeShareLinkMissingSubtreeConfirmation:
 		return http.StatusBadRequest, true
