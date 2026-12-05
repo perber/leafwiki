@@ -120,6 +120,11 @@ var shareLinkRoutes = []shareLinkRoute{
 		url: func(_ *testing.T, f *shareLinksFixture) string { return f.linksURL() }},
 	{method: http.MethodGet, name: "list a page's links", okStatus: http.StatusOK,
 		url: func(_ *testing.T, f *shareLinksFixture) string { return f.linksURL() }},
+	{method: http.MethodDelete, name: "revoke", okStatus: http.StatusNoContent,
+		url: func(t *testing.T, f *shareLinksFixture) string {
+			link, _ := f.link(t)
+			return "/api/share-links/" + link.ID
+		}},
 }
 
 func TestShareLinks_RoutesByRole_AllowEditorsAndAdmins(t *testing.T) {
@@ -169,7 +174,6 @@ func TestShareLinks_RoutesWithAPIKeyOrWithoutCSRF_Are403(t *testing.T) {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
 	session := loginSession(t, f.router, "editor", "editorpassword")
-	before := f.storedLinks(t)
 
 	for _, route := range shareLinkRoutes {
 		t.Run(route.name+" with an admin API key", func(t *testing.T) {
@@ -191,8 +195,9 @@ func TestShareLinks_RoutesWithAPIKeyOrWithoutCSRF_Are403(t *testing.T) {
 			}
 		})
 	}
-	if n := f.storedLinks(t); n != before {
-		t.Errorf("stored links = %d, want the %d there before", n, before)
+	// Only the links created as targets of the two refused revokes exist.
+	if n := f.storedLinks(t); n != 2 {
+		t.Errorf("stored links = %d, want the 2 created for the refused revokes", n)
 	}
 }
 
@@ -206,6 +211,7 @@ func TestShareLinks_RoutesWithShareLinksOff_Are404(t *testing.T) {
 	for _, target := range []struct{ method, url string }{
 		{http.MethodPost, "/api/pages/" + page.ID + "/share-links"},
 		{http.MethodGet, "/api/pages/" + page.ID + "/share-links"},
+		{http.MethodDelete, "/api/share-links/some-id"},
 	} {
 		if rec := session.send(router, target.method, target.url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404 with share links off", target.method, target.url, rec.Code)
@@ -309,20 +315,63 @@ func TestShareLinks_ListEmptyOrUnknownPagesAndDeletedCreator_Is200(t *testing.T)
 	}
 }
 
-// A link created through the API opens the page for anyone holding it.
-func TestShareLinks_CreatedToken_OpensTheSharedPage(t *testing.T) {
+// A link created through the API opens the page for anyone holding it, and
+// stops working as soon as an editor or admin revokes it (AC-L3).
+func TestShareLinks_RoundTrip_CreateReadRevoke(t *testing.T) {
 	f := newShareLinksFixture(t)
 	editor := loginSession(t, f.router, "editor", "editorpassword")
+	admin := loginSession(t, f.router, "admin", "adminpassword")
 
 	rec := editor.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
 	var created struct {
-		Token string `json:"token"`
+		Link  struct{ ID string } `json:"link"`
+		Token string              `json:"token"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s (err %v)", rec.Code, rec.Body.String(), err)
 	}
-	if code := f.serve(httptest.NewRequest(http.MethodGet, "/api/shared/"+created.Token+"/page", nil)).Code; code != http.StatusOK {
+	shared := func() int {
+		return f.serve(httptest.NewRequest(http.MethodGet, "/api/shared/"+created.Token+"/page", nil)).Code
+	}
+	if code := shared(); code != http.StatusOK {
 		t.Fatalf("shared read = %d, want 200", code)
+	}
+
+	// Any editor or admin may revoke any link: the admin revokes the editor's.
+	if rec := admin.send(f.router, http.MethodDelete, "/api/share-links/"+created.Link.ID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke = %d %s, want 204", rec.Code, rec.Body.String())
+	}
+	if code := shared(); code != http.StatusNotFound {
+		t.Fatalf("shared read after revoke = %d, want 404", code)
+	}
+	if rec := editor.send(f.router, http.MethodGet, f.linksURL(), nil); rec.Body.String() != "[]" {
+		t.Errorf("list after revoke = %s, want []", rec.Body.String())
+	}
+	rec = editor.send(f.router, http.MethodDelete, "/api/share-links/"+created.Link.ID, nil)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkNotFound+`"`) {
+		t.Fatalf("second revoke = %d %s, want 404 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkNotFound)
+	}
+}
+
+// Revoking an unknown or odd ID is 404, the answer never echoes a token, and
+// nothing else is removed.
+func TestShareLinks_RevokeUnknownOrOddIDs_Is404(t *testing.T) {
+	f := newShareLinksFixture(t)
+	session := loginSession(t, f.router, "editor", "editorpassword")
+	kept, keptToken := f.link(t)
+
+	ids := []string{"missing", "%20", "..%5C" + kept.ID, kept.ID + "%00", "%27%20OR%201=1--", strings.Repeat("x", 4000), keptToken}
+	for _, id := range ids {
+		rec := session.send(f.router, http.MethodDelete, "/api/share-links/"+id, nil)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkNotFound+`"`) {
+			t.Errorf("revoke %.20q = %d %s, want 404 %s", id, rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkNotFound)
+		}
+		if strings.Contains(rec.Body.String(), keptToken) {
+			t.Errorf("revoke %.20q echoes the token: %s", id, rec.Body.String())
+		}
+	}
+	if n := f.storedLinks(t); n != 1 {
+		t.Errorf("stored links = %d, want only %s", n, kept.ID)
 	}
 }
 
@@ -493,34 +542,83 @@ func TestShareLinks_CreateWhileWriteGateEngaged_Is503AndStoresNothing(t *testing
 	}
 }
 
-// Parallel creates from two sessions all succeed, every link is stored and
-// every token is distinct.
-func TestShareLinks_ConcurrentCreates_AllPersistWithDistinctTokens(t *testing.T) {
+// While a restore holds the write gate, revoke is refused before the handler
+// runs and the link keeps working; once the gate opens it can be revoked.
+func TestShareLinks_RevokeWhileWriteGateEngaged_Is503AndKeepsTheLink(t *testing.T) {
 	f := newShareLinksFixture(t)
-	sessions := []testSession{loginSession(t, f.router, "editor", "editorpassword"), loginSession(t, f.router, "admin", "adminpassword")}
+	gate := restore.NewWriteGate()
+	router := newTestRouter(f.w, func(o *httpinternal.RouterOptions) { o.WriteGate = gate })
+	session := loginSession(t, router, "editor", "editorpassword")
+	link, _ := f.link(t)
+	url := "/api/share-links/" + link.ID
+
+	gate.Engage()
+	rec := session.send(router, http.MethodDelete, url, nil)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"restore_writes_disabled"`) {
+		t.Fatalf("got %d %s, want 503 restore_writes_disabled", rec.Code, rec.Body.String())
+	}
+	if n := f.storedLinks(t); n != 1 {
+		t.Errorf("stored links = %d, want the link kept while the gate is engaged", n)
+	}
+
+	gate.Disengage()
+	if rec := session.send(router, http.MethodDelete, url, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke after the gate opened = %d %s, want 204", rec.Code, rec.Body.String())
+	}
+}
+
+// Parallel creates and revokes from two sessions all succeed, no link is
+// lost or revoked twice, and every token is distinct.
+func TestShareLinks_ConcurrentCreatesAndRevokes_StayConsistent(t *testing.T) {
+	f := newShareLinksFixture(t)
+	editor := loginSession(t, f.router, "editor", "editorpassword")
+	admin := loginSession(t, f.router, "admin", "adminpassword")
 	const n = 20
+	toRevoke := make([]string, n)
+	for i := range toRevoke {
+		link, _ := f.link(t)
+		toRevoke[i] = link.ID
+	}
+
 	var wg sync.WaitGroup
 	tokens := make([]string, n)
-	codes := make([]int, n)
+	createCodes := make([]int, n)
+	revokeCodes := make([]int, 2*n)
 	for i := 0; i < n; i++ {
-		wg.Add(1)
+		wg.Add(3)
 		go func(i int) {
 			defer wg.Done()
+			sessions := []testSession{editor, admin}
 			rec := sessions[i%2].send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
-			codes[i] = rec.Code
+			createCodes[i] = rec.Code
 			var created struct{ Token string }
 			_ = json.Unmarshal(rec.Body.Bytes(), &created)
 			tokens[i] = created.Token
+		}(i)
+		// Both sessions revoke the same link: exactly one wins.
+		go func(i int) {
+			defer wg.Done()
+			revokeCodes[2*i] = editor.send(f.router, http.MethodDelete, "/api/share-links/"+toRevoke[i], nil).Code
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			revokeCodes[2*i+1] = admin.send(f.router, http.MethodDelete, "/api/share-links/"+toRevoke[i], nil).Code
 		}(i)
 	}
 	wg.Wait()
 
 	seen := map[string]bool{}
-	for i, code := range codes {
+	for i, code := range createCodes {
 		if code != http.StatusCreated || tokens[i] == "" || seen[tokens[i]] {
 			t.Errorf("create %d = %d token %q (duplicate %v)", i, code, tokens[i], seen[tokens[i]])
 		}
 		seen[tokens[i]] = true
+	}
+	for i := 0; i < n; i++ {
+		a, b := revokeCodes[2*i], revokeCodes[2*i+1]
+		if (a != http.StatusNoContent || b != http.StatusNotFound) && (a != http.StatusNotFound || b != http.StatusNoContent) {
+			t.Errorf("revokes of %s = %d and %d, want one 204 and one 404", toRevoke[i], a, b)
+		}
 	}
 	if got := f.storedLinks(t); got != n {
 		t.Errorf("stored links = %d, want the %d created", got, n)
@@ -616,16 +714,15 @@ func TestShareLinks_RoutesInEveryAuthMode_FollowTheStandardGuards(t *testing.T) 
 				o.DisableRequestLog = true
 				mode.override(o, w)
 			})
-			for _, u := range []struct {
-				name string
-				role string
-			}{{"editor", coreauth.RoleEditor}, {"viewer", coreauth.RoleViewer}} {
-				if _, err := w.UserService().CreateUser(u.name, u.name+"@example.com", u.name+"password", u.role); err != nil {
-					t.Fatalf("CreateUser %s: %v", u.name, err)
-				}
+			editor, err := w.UserService().CreateUser("editor", "editor@example.com", "editorpassword", coreauth.RoleEditor)
+			if err != nil {
+				t.Fatalf("CreateUser editor: %v", err)
+			}
+			if _, err := w.UserService().CreateUser("viewer", "viewer@example.com", "viewerpassword", coreauth.RoleViewer); err != nil {
+				t.Fatalf("CreateUser viewer: %v", err)
 			}
 			page := createPageViaAPI(t, router, "Customer", "customer", nil, nil)
-			f := &shareLinksFixture{w: w, router: router, pageID: page.ID}
+			f := &shareLinksFixture{w: w, router: router, pageID: page.ID, editor: editor}
 			for _, c := range mode.callers {
 				for _, route := range shareLinkRoutes {
 					t.Run(c.name+" "+route.name, func(t *testing.T) {
