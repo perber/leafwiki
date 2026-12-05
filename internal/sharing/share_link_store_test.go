@@ -251,6 +251,12 @@ func TestShareLinkStore_ListByPage_ReturnsLinksNewestFirstWithoutHash(t *testing
 		{id: "middle", pageID: "page-1", createdAt: base.Add(time.Hour)},
 		{id: "tie-b", pageID: "page-2", createdAt: base.Add(3 * time.Hour)},
 		{id: "tie-a", pageID: "page-2", createdAt: base.Add(3 * time.Hour)},
+		// created_at is stored as text with trailing zero digits trimmed, so
+		// these differ in length; the order must still follow the time.
+		{id: "a-whole-second", pageID: "page-4", createdAt: base},
+		{id: "b-half-second", pageID: "page-4", createdAt: base.Add(500 * time.Millisecond)},
+		{id: "c-0.45s", pageID: "page-4", createdAt: base.Add(450 * time.Millisecond)},
+		{id: "d-1ns", pageID: "page-4", createdAt: base.Add(time.Nanosecond)},
 	} {
 		link := testLink(l.id, l.pageID, "hash-"+l.id)
 		link.CreatedAt = l.createdAt
@@ -271,6 +277,7 @@ func TestShareLinkStore_ListByPage_ReturnsLinksNewestFirstWithoutHash(t *testing
 		{name: "a page's links", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-1") }, wantIDs: []string{"new", "middle", "old"}},
 		{name: "same time, ordered by id", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-2") }, wantIDs: []string{"tie-a", "tie-b"}},
 		{name: "a page without links", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-3") }, wantIDs: nil},
+		{name: "sub-second times of different lengths", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-4") }, wantIDs: []string{"b-half-second", "c-0.45s", "d-1ns", "a-whole-second"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
