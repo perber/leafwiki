@@ -256,10 +256,11 @@ func TestShareLinks_Create_AnswersTheLinkAndTokenUncached(t *testing.T) {
 		t.Fatalf("token = %q, want an lws_ token", token)
 	}
 	link, _ := created["link"].(map[string]any)
-	if got := sortedKeys(link); got != "createdAt,createdBy,expiresAt,id,includeChildren,pageId,status" {
+	if got := sortedKeys(link); got != "createdAt,createdBy,creatorKind,expiresAt,id,includeChildren,pageId,status" {
 		t.Errorf("link keys = %s", got)
 	}
-	if link["pageId"] != f.pageID || link["includeChildren"] != true || link["status"] != "active" || link["expiresAt"] != expires {
+	if link["pageId"] != f.pageID || link["includeChildren"] != true || link["status"] != "active" || link["expiresAt"] != expires ||
+		link["creatorKind"] != "user" {
 		t.Errorf("link = %v", link)
 	}
 	if creator, _ := link["createdBy"].(map[string]any); creator["id"] != f.editor.ID || creator["username"] != "editor" {
@@ -310,8 +311,39 @@ func TestShareLinks_ListEmptyOrUnknownPagesAndDeletedCreator_Is200(t *testing.T)
 	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || len(listed) != 1 {
 		t.Fatalf("list = %d %s (err %v), want one link", rec.Code, rec.Body.String(), err)
 	}
-	if _, ok := listed[0]["createdBy"]; ok {
-		t.Errorf("createdBy = %v, want it omitted for a deleted user", listed[0]["createdBy"])
+	if _, ok := listed[0]["createdBy"]; ok || listed[0]["creatorKind"] != "deletedUser" {
+		t.Errorf("createdBy = %v, creatorKind = %v; want createdBy omitted for a deleted user", listed[0]["createdBy"], listed[0]["creatorKind"])
+	}
+}
+
+// A link the public editor created while authentication was disabled keeps
+// working once authentication is enabled; the list marks its creator so an
+// admin can find it.
+func TestShareLinks_ListLinkOfThePublicEditor_MarksItsCreator(t *testing.T) {
+	f := newShareLinksFixture(t)
+	authDisabled := newTestRouter(f.w, func(o *httpinternal.RouterOptions) { o.AuthDisabled = true })
+	const addr = "192.0.2.50:1000"
+	cookies, csrf := anonymousCSRF(t, authDisabled, addr, nil)
+	req := httptest.NewRequest(http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	req.RemoteAddr = addr
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", csrf)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	created := httptest.NewRecorder()
+	authDisabled.ServeHTTP(created, req)
+	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), `"creatorKind":"publicEditor"`) {
+		t.Fatalf("create with auth disabled = %d %s, want 201 by the public editor", created.Code, created.Body.String())
+	}
+
+	rec := loginSession(t, f.router, "admin", "adminpassword").send(f.router, http.MethodGet, f.linksURL(), nil)
+	var listed []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || len(listed) != 1 {
+		t.Fatalf("list = %d %s (err %v), want one link", rec.Code, rec.Body.String(), err)
+	}
+	if _, ok := listed[0]["createdBy"]; ok || listed[0]["creatorKind"] != "publicEditor" {
+		t.Errorf("createdBy = %v, creatorKind = %v; want only creatorKind publicEditor", listed[0]["createdBy"], listed[0]["creatorKind"])
 	}
 }
 
