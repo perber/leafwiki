@@ -42,6 +42,7 @@ import (
 	wikiresync "github.com/perber/wiki/internal/wiki/resync"
 	wikirevisions "github.com/perber/wiki/internal/wiki/revisions"
 	wikisearch "github.com/perber/wiki/internal/wiki/search"
+	wikisharelinks "github.com/perber/wiki/internal/wiki/sharelinks"
 	wikishares "github.com/perber/wiki/internal/wiki/shares"
 	wikisnapshot "github.com/perber/wiki/internal/wiki/snapshot"
 	wikitags "github.com/perber/wiki/internal/wiki/tags"
@@ -81,6 +82,7 @@ type Wiki struct {
 	avatarRoutes           *wikiavatar.Routes
 	apiKeysRoutes          *wikiapikeys.Routes
 	sharesRoutes           *wikishares.Routes
+	shareLinksRoutes       *wikisharelinks.Routes
 	importerRoutes         *wikiimporter.Routes
 	healthRoutes           *wikihealth.Routes
 	revision               *revision.Service

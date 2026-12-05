@@ -32,6 +32,7 @@ import (
 	wikiinstancesettings "github.com/perber/wiki/internal/wiki/instancesettings"
 	wikirestore "github.com/perber/wiki/internal/wiki/restore"
 	"github.com/perber/wiki/internal/wiki/revisions"
+	"github.com/perber/wiki/internal/wiki/sharelinks"
 	wikisnapshot "github.com/perber/wiki/internal/wiki/snapshot"
 	"gopkg.in/yaml.v3"
 )
@@ -775,6 +776,38 @@ func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
 	}
 }
 
+// Creating a share link is a session-only editor write behind APIAuthGroup:
+// no BearerAuth, flat 401/403/429 from the middleware, and 500/503 that are
+// localized from the handler (or the restore write gate) or flat from the
+// middleware.
+func TestAPIDocs_ShareLinks_DescribeCreate(t *testing.T) {
+	create := opSpec{
+		method:              "post",
+		path:                "/pages/{id}/share-links",
+		tag:                 "share-links",
+		onlyOperation:       true,
+		descriptionMentions: []string{"editors and admins", "browser-session only", "--enable-share-links", "csrf", "confirmsubtree", "no-store"},
+		pathParams:          map[string]queryParam{"id": {"string", true}},
+		bodyRef:             "sharelinks.CreateShareLinkRequest",
+		okStatus:            "201",
+		okRef:               "sharelinks.CreatedShareLinkResponse",
+		okProps:             map[string]string{"link": "", "token": "string"},
+		refs:                map[string]string{"400": "ErrorResponse", "401": "LegacyError", "403": "LegacyError", "429": "LegacyError"},
+		broad:               map[string][]string{"500": {"ErrorResponse", "LegacyError"}, "503": {"ErrorResponse", "LegacyError"}},
+		absent:              []string{"200", "404"},
+	}
+	doc := readAPIDocument(t, "swagger.json")
+	assertOperation(t, doc, create)
+
+	assertProperties(t, docObject(t, doc, "definitions", "sharelinks.CreateShareLinkRequest"), map[string]string{
+		"includeChildren": "boolean", "confirmSubtree": "boolean", "expiresAt": "string",
+	})
+	assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse"), map[string]string{
+		"id": "string", "pageId": "string", "includeChildren": "boolean", "createdBy": "",
+		"createdAt": "string", "expiresAt": "string", "status": "string",
+	})
+}
+
 // documentedModels maps every definition in the spec to the Go type swag
 // generated it from. A new documented model must be added here, so its
 // required list is checked against the code.
@@ -813,6 +846,9 @@ var documentedModels = map[string]reflect.Type{
 	"scopedread.LinkView":                  reflect.TypeFor[scopedread.LinkView](),
 	"scopedread.PageView":                  reflect.TypeFor[scopedread.PageView](),
 	"scopedread.TreeNodeView":              reflect.TypeFor[scopedread.TreeNodeView](),
+	"sharelinks.CreateShareLinkRequest":    reflect.TypeFor[sharelinks.CreateShareLinkRequest](),
+	"sharelinks.CreatedShareLinkResponse":  reflect.TypeFor[sharelinks.CreatedShareLinkResponse](),
+	"sharelinks.ShareLinkResponse":         reflect.TypeFor[sharelinks.ShareLinkResponse](),
 }
 
 // alwaysPresentJSONFields lists the JSON keys of a struct's fields without
@@ -1175,6 +1211,7 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 
 	for _, want := range []apiRoute{
 		{"GET", "/api/pages/{id}/revisions"},
+		{"POST", "/api/pages/{id}/share-links"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},
