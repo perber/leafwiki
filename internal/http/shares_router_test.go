@@ -6,40 +6,51 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/sharing"
 	"github.com/perber/wiki/internal/wiki"
 )
 
-// sharesFixture is a wiki with share links on and this tree:
+// sharesFixture is a wiki with the share links switch on and this tree:
 //
 //	customer (section)
 //	└── contract
 //	internal
 type sharesFixture struct {
-	w        *wiki.Wiki
-	router   *httpinternal.Router
-	customer string
-	contract string
-	internal string
+	w          *wiki.Wiki
+	router     *httpinternal.Router
+	shareLinks *settings.Toggle
+	customer   string
+	contract   string
+	internal   string
 }
 
 func newSharesFixture(t *testing.T) *sharesFixture {
 	t.Helper()
+	storageDir := t.TempDir()
+	sw, err := settings.NewToggle(storageDir, "share-links.json")
+	if err != nil {
+		t.Fatalf("NewToggle: %v", err)
+	}
+	if err := sw.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
-		StorageDir:          t.TempDir(),
+		StorageDir:          storageDir,
 		AdminPassword:       "adminpassword",
 		JWTSecret:           "secretkey",
 		AccessTokenTimeout:  15 * time.Minute,
 		RefreshTokenTimeout: 7 * 24 * time.Hour,
-		EnableShareLinks:    true,
+		ShareLinks:          sw,
 	})
 	if err != nil {
 		t.Fatalf("NewWiki: %v", err)
@@ -51,7 +62,7 @@ func newSharesFixture(t *testing.T) *sharesFixture {
 	customer := createPageViaAPI(t, router, "Customer", "customer", nil, &section)
 	contract := createPageViaAPI(t, router, "Contract", "contract", &customer.ID, nil)
 	internal := createPageViaAPI(t, router, "Internal", "internal", nil, nil)
-	return &sharesFixture{w: w, router: router, customer: customer.ID, contract: contract.ID, internal: internal.ID}
+	return &sharesFixture{w: w, router: router, shareLinks: sw, customer: customer.ID, contract: contract.ID, internal: internal.ID}
 }
 
 func (f *sharesFixture) link(t *testing.T, pageID string, includeDescendants bool) string {
@@ -215,6 +226,52 @@ func TestShares_Routes_AbsentWhenShareLinksAreOff(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404 with share links off", rec.Code)
+	}
+}
+
+// Switched off, a valid link answers every shared read exactly like an
+// unknown token: same status, body and headers, so the switch is no oracle
+// for which links exist (AC-L5). Switched back on, it works again.
+func TestShares_Routes_SwitchedOffAnswerLikeAnUnknownToken(t *testing.T) {
+	f := newSharesFixture(t)
+	uploadAssetViaAPI(t, f.router, f.customer, "logo.png", "shared logo")
+	valid := f.link(t, f.customer, true)
+	unknown := "lws_" + strings.Repeat("A", 43)
+	paths := map[string]string{
+		"root page":    "/page",
+		"page by id":   "/pages/" + f.customer,
+		"tree":         "/tree",
+		"page's asset": "/assets/" + f.customer + "/logo.png",
+	}
+
+	if err := f.shareLinks.Set(false); err != nil {
+		t.Fatalf("switch share links off: %v", err)
+	}
+	client := 0
+	get := func(token, path string) *httptest.ResponseRecorder {
+		client++
+		return f.get("/api/shared/"+token+path, fmt.Sprintf("192.0.2.%d:1000", client))
+	}
+	for name, path := range paths {
+		t.Run(name, func(t *testing.T) {
+			got, want := get(valid, path), get(unknown, path)
+			if got.Code != http.StatusNotFound || got.Code != want.Code || got.Body.String() != want.Body.String() {
+				t.Fatalf("switched off = %d %s, want the unknown token's 404 %s", got.Code, got.Body.String(), want.Body.String())
+			}
+			if !reflect.DeepEqual(got.Header(), want.Header()) {
+				t.Errorf("headers = %v, want the unknown token's %v", got.Header(), want.Header())
+			}
+			assertCapabilityHeaders(t, got)
+		})
+	}
+
+	if err := f.shareLinks.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
+	for name, path := range paths {
+		if rec := get(valid, path); rec.Code != http.StatusOK {
+			t.Errorf("%s switched back on = %d, want 200: %s", name, rec.Code, rec.Body.String())
+		}
 	}
 }
 

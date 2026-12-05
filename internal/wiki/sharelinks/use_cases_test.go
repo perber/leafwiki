@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/perber/wiki/internal/core/settings"
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
 	"github.com/perber/wiki/internal/core/tree"
 	"github.com/perber/wiki/internal/sharing"
@@ -74,7 +75,7 @@ func newTestDeps(t *testing.T) *testDeps {
 		t.Fatalf("NewShareLinkStore: %v", err)
 	}
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
-	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, nil)
+	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, settings.NewFixedToggle(true), nil)
 	links := &countingCreator{links: svc}
 	routes := &fakeRoutes{entries: map[string]tree.RouteEntry{
 		"page-1": {ID: "page-1", Title: "Page 1", RoutePath: "docs/page-1"},
