@@ -245,6 +245,10 @@ func TestShareLinkService_SuspendedStore_AnswersStoreUnavailable(t *testing.T) {
 			_, err := svc.Resolve(ctx, token)
 			return err
 		}},
+		{name: "list a page's links", call: func(ctx context.Context, svc *ShareLinkService, link *ShareLink, _ string) error {
+			_, err := svc.ListByPage(ctx, link.PageID)
+			return err
+		}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -415,5 +419,47 @@ func TestShareLink_Expired_TrueAtAndAfterTheExpiry(t *testing.T) {
 				t.Errorf("Expired(%v) = %v, want %v", tc.now, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestShareLinkService_ListByPage_ReturnsThePagesLinksNewestFirst(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	first, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	svc.now = func() time.Time { return testNow.Add(time.Minute) }
+	second, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", IncludeDescendants: true, CreatedBy: "editor-2"})
+	svc.now = func() time.Time { return testNow.Add(2 * time.Minute) }
+	other, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-2", CreatedBy: "editor-1"})
+
+	tests := []struct {
+		name    string
+		list    func() ([]*ShareLink, error)
+		wantIDs []string
+	}{
+		{name: "a page's links", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-1") }, wantIDs: []string{second.ID, first.ID}},
+		{name: "another page", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-2") }, wantIDs: []string{other.ID}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			links, err := tc.list()
+			if err != nil {
+				t.Fatalf("list: %v", err)
+			}
+			var ids []string
+			for _, l := range links {
+				ids = append(ids, l.ID)
+			}
+			if strings.Join(ids, ",") != strings.Join(tc.wantIDs, ",") {
+				t.Fatalf("ids = %v, want %v", ids, tc.wantIDs)
+			}
+		})
+	}
+
+	links, err := svc.ListByPage(ctx, "page-1")
+	if err != nil {
+		t.Fatalf("ListByPage: %v", err)
+	}
+	if got := links[0]; got.ID != second.ID || !got.IncludeDescendants || got.CreatedBy != "editor-2" {
+		t.Errorf("listed link = %+v, want the second link's fields", got)
 	}
 }

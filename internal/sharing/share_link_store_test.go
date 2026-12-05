@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func newTestStore(t *testing.T) *ShareLinkStore {
 }
 
 // storedLinkIDs returns the IDs of every stored link, newest first. Listing
-// links is not part of the store's API yet; it arrives with its first caller.
+// every link is not part of the store's API yet; it arrives with its first caller.
 func storedLinkIDs(t *testing.T, store *ShareLinkStore) []string {
 	t.Helper()
 	var ids []string
@@ -161,6 +162,7 @@ func TestShareLinkStore_PauseForSwap_ClosesDBAndBlocksQueries(t *testing.T) {
 		query func() error
 	}{
 		{name: "find by token hash", query: func() error { _, err := store.FindByTokenHash(ctx, "hash-1"); return err }},
+		{name: "list a page's links", query: func() error { _, err := store.ListByPage(ctx, "page-1"); return err }},
 	}
 	for _, tc := range queries {
 		t.Run(tc.name, func(t *testing.T) {
@@ -232,4 +234,70 @@ func TestNewShareLinkStore_CorruptFileIsQuarantined(t *testing.T) {
 		t.Fatalf("Insert: %v", err)
 	}
 	test_utils.AssertSQLiteQuarantined(t, dbPath, files)
+}
+
+// A page's links are newest first (ties by ID) and never carry the token hash.
+func TestShareLinkStore_ListByPage_ReturnsLinksNewestFirstWithoutHash(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	expires := base.Add(48 * time.Hour)
+	for _, l := range []struct {
+		id, pageID string
+		createdAt  time.Time
+	}{
+		{id: "old", pageID: "page-1", createdAt: base},
+		{id: "new", pageID: "page-1", createdAt: base.Add(2 * time.Hour)},
+		{id: "middle", pageID: "page-1", createdAt: base.Add(time.Hour)},
+		{id: "tie-b", pageID: "page-2", createdAt: base.Add(3 * time.Hour)},
+		{id: "tie-a", pageID: "page-2", createdAt: base.Add(3 * time.Hour)},
+	} {
+		link := testLink(l.id, l.pageID, "hash-"+l.id)
+		link.CreatedAt = l.createdAt
+		if l.id == "new" {
+			link.IncludeDescendants = true
+			link.ExpiresAt = &expires
+		}
+		if err := store.Insert(ctx, link); err != nil {
+			t.Fatalf("Insert %s: %v", l.id, err)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		list    func() ([]*ShareLink, error)
+		wantIDs []string
+	}{
+		{name: "a page's links", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-1") }, wantIDs: []string{"new", "middle", "old"}},
+		{name: "same time, ordered by id", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-2") }, wantIDs: []string{"tie-a", "tie-b"}},
+		{name: "a page without links", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-3") }, wantIDs: nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			links, err := tc.list()
+			if err != nil {
+				t.Fatalf("list: %v", err)
+			}
+			var ids []string
+			for _, l := range links {
+				ids = append(ids, l.ID)
+				if l.tokenHash != "" {
+					t.Errorf("link %s carries its token hash", l.ID)
+				}
+			}
+			if strings.Join(ids, ",") != strings.Join(tc.wantIDs, ",") {
+				t.Errorf("ids = %v, want %v", ids, tc.wantIDs)
+			}
+		})
+	}
+
+	links, err := store.ListByPage(ctx, "page-1")
+	if err != nil {
+		t.Fatalf("ListByPage: %v", err)
+	}
+	got := links[0]
+	if got.PageID != "page-1" || !got.IncludeDescendants || got.CreatedBy != "editor-1" ||
+		!got.CreatedAt.Equal(base.Add(2*time.Hour)) || got.ExpiresAt == nil || !got.ExpiresAt.Equal(expires) {
+		t.Errorf("listed link = %+v, want every stored field but the hash", got)
+	}
 }
