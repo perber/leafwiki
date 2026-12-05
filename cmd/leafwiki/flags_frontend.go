@@ -93,7 +93,7 @@ func (o *frontendOptions) Flags() []cli.Flag {
 			Name:        "enable-share-links",
 			Destination: &o.enableShareLinks,
 			Category:    catFeatures,
-			Usage:       "enable the experimental share links feature (read-only links to a page for people without an account; not usable yet)",
+			Usage:       "pin share links on or off (experimental): read-only links to a page for people without an account, not usable yet. Unset, an admin switches them at runtime, off by default",
 			Sources:     envBoolVars("LEAFWIKI_ENABLE_SHARE_LINKS"),
 		},
 		&cli.IntFlag{
