@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -832,8 +833,17 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	revoke.refs["404"] = "ErrorResponse"
 	revoke.absent = []string{"200", "400"}
 
+	listAll := managedShareLinkOp("get", "/share-links")
+	listAll.onlyOperation = true
+	listAll.pathParams = nil
+	listAll.descriptionMentions = []string{"admins only", "browser-session only", "--enable-share-links", "dangling", "--disable-auth"}
+	listAll.arrayOf = "sharelinks.AdminShareLinkResponse"
+	listAll.arrayOfProps = maps.Clone(shareLinkProps)
+	listAll.arrayOfProps["page"] = ""
+	listAll.absent = []string{"400", "404"}
+
 	doc := readAPIDocument(t, "swagger.json")
-	for _, spec := range []opSpec{create, list, revoke} {
+	for _, spec := range []opSpec{create, list, revoke, listAll} {
 		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
 	}
 
@@ -845,6 +855,13 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "creatorKind"),
 			"user", "publicEditor", "deletedUser", "unknown")
 		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "status"), "active", "expired")
+		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.AdminShareLinkResponse", "properties", "status"), "active", "expired", "dangling")
+		page := docObject(t, doc, "definitions", "sharelinks.AdminShareLinkResponse", "properties", "page")
+		if name, model := resolveDefinition(t, doc, page); !strings.HasSuffix(name, "sharelinks.ShareLinkPage") {
+			t.Errorf("page references %q, want sharelinks.ShareLinkPage", name)
+		} else {
+			assertProperties(t, model, map[string]string{"title": "string", "path": "string"})
+		}
 	})
 }
 
@@ -899,8 +916,10 @@ var documentedModels = map[string]reflect.Type{
 	"scopedread.LinkView":                  reflect.TypeFor[scopedread.LinkView](),
 	"scopedread.PageView":                  reflect.TypeFor[scopedread.PageView](),
 	"scopedread.TreeNodeView":              reflect.TypeFor[scopedread.TreeNodeView](),
+	"sharelinks.AdminShareLinkResponse":    reflect.TypeFor[sharelinks.AdminShareLinkResponse](),
 	"sharelinks.CreateShareLinkRequest":    reflect.TypeFor[sharelinks.CreateShareLinkRequest](),
 	"sharelinks.CreatedShareLinkResponse":  reflect.TypeFor[sharelinks.CreatedShareLinkResponse](),
+	"sharelinks.ShareLinkPage":             reflect.TypeFor[sharelinks.ShareLinkPage](),
 	"sharelinks.ShareLinkResponse":         reflect.TypeFor[sharelinks.ShareLinkResponse](),
 }
 
@@ -1267,6 +1286,7 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 		{"POST", "/api/pages/{id}/share-links"},
 		{"GET", "/api/pages/{id}/share-links"},
 		{"DELETE", "/api/share-links/{id}"},
+		{"GET", "/api/share-links"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},

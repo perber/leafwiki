@@ -1,6 +1,7 @@
 // Package sharelinks is the API for managing share links (#1252): editors and
-// admins create, list and revoke the links of a page, in a browser session
-// only. Reading through a link, with no identity, is internal/wiki/shares.
+// admins create, list and revoke the links of a page, and admins list all
+// links, in a browser session only. Reading through a link, with no identity,
+// is internal/wiki/shares.
 package sharelinks
 
 import (
@@ -28,11 +29,16 @@ type shareLinkRevokeExecutor interface {
 	Execute(ctx context.Context, in RevokeShareLinkInput) error
 }
 
+type shareLinksListExecutor interface {
+	Execute(ctx context.Context, in ListShareLinksInput) (*ListShareLinksOutput, error)
+}
+
 // Routes is the RouteRegistrar for managing share links.
 type Routes struct {
 	create       shareLinkCreateExecutor
 	listPage     pageShareLinksListExecutor
 	revoke       shareLinkRevokeExecutor
+	listAll      shareLinksListExecutor
 	userResolver userLabelResolver
 	authService  *coreauth.AuthService
 	log          *slog.Logger
@@ -43,6 +49,7 @@ type RoutesConfig struct {
 	Create             *CreateShareLinkUseCase
 	ListPageShareLinks *ListPageShareLinksUseCase
 	Revoke             *RevokeShareLinkUseCase
+	ListShareLinks     *ListShareLinksUseCase
 	UserResolver       *coreauth.UserResolver
 	AuthService        *coreauth.AuthService
 	Log                *slog.Logger
@@ -58,6 +65,7 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 		create:      cfg.Create,
 		listPage:    cfg.ListPageShareLinks,
 		revoke:      cfg.Revoke,
+		listAll:     cfg.ListShareLinks,
 		authService: cfg.AuthService,
 		log:         log.With("component", "sharelinks"),
 	}
@@ -75,6 +83,7 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g.POST("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleCreateShareLink)
 	g.GET("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleListPageShareLinks)
 	g.DELETE("/share-links/:id", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleRevokeShareLink)
+	g.GET("/share-links", authmw.RequireCookieSession(), authmw.RequireAdmin(ctx.Opts.AuthDisabled), r.handleListShareLinks)
 }
 
 // ─── Handlers ───────────────────────────────────────────────────────────────
@@ -186,4 +195,27 @@ func (r *Routes) handleRevokeShareLink(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// handleListShareLinks handles GET /api/share-links
+//
+//	@Summary		List all share links
+//	@Description	Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
+//	@Tags			share-links
+//	@Produce		json
+//	@Success		200	{array}		AdminShareLinkResponse	"Every link; an empty list when there are none"
+//	@Failure		401	{object}	dto.LegacyError			"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
+//	@Failure		403	{object}	dto.LegacyError			"An API key instead of a browser session, an editor or viewer, or authentication disabled"
+//	@Failure		429	{object}	dto.LegacyError			"API-key attempts throttled"
+//	@Failure		500	{object}	object					"Listing the links failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Failure		503	{object}	object					"A live restore is running: an ErrorResponse (code share_link_store_unavailable), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Router			/share-links [get]
+func (r *Routes) handleListShareLinks(c *gin.Context) {
+	out, err := r.listAll.Execute(c.Request.Context(), ListShareLinksInput{})
+	if err != nil {
+		r.respondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toAdminShareLinkResponses(out.Links, r.userResolver))
 }
