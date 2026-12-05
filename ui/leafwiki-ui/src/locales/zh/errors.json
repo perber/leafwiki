@@ -106,6 +106,7 @@
   "share link not found": "未找到分享链接",
   "share link request failed": "分享链接请求失败",
   "share link store is suspended for an in-progress restore": "服务器正在从备份恢复，请稍后重试",
+  "share links are switched off": "分享链接已关闭",
   "sharing the subpages must be confirmed": "请确认也要分享子页面",
   "the expiry date must be an rfc 3339 timestamp": "过期日期不是有效的日期",
   "the expiry date must be in the future": "过期日期必须在将来",

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	coreauth "github.com/perber/wiki/internal/core/auth"
+	"github.com/perber/wiki/internal/core/settings"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/http/dto"
 	authmw "github.com/perber/wiki/internal/http/middleware/auth"
@@ -1244,7 +1245,7 @@ func newAPIDocsRouterWith(t *testing.T, override func(*httpinternal.RouterOption
 		RefreshTokenTimeout:    7 * 24 * time.Hour,
 		EnableRevision:         true,
 		EnableAPIKeyManagement: true,
-		EnableShareLinks:       true,
+		ShareLinks:             settings.NewFixedToggle(true),
 	})
 	if err != nil {
 		t.Fatalf("Failed to create wiki instance: %v", err)

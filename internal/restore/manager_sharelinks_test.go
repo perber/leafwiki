@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/tree"
 	"github.com/perber/wiki/internal/sharing"
 	snapshotSvc "github.com/perber/wiki/internal/snapshot"
@@ -24,7 +25,7 @@ func newShareLinkService(t *testing.T, dataDir string) *sharing.ShareLinkService
 	if err != nil {
 		t.Fatalf("NewShareLinkStore failed: %v", err)
 	}
-	svc := sharing.NewShareLinkService(store, anyPage{}, nil)
+	svc := sharing.NewShareLinkService(store, anyPage{}, settings.NewFixedToggle(true), nil)
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(svc.Close, t) })
 	return svc
 }
