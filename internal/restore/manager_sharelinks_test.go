@@ -175,18 +175,27 @@ func TestManager_Restore_ShareLinksPinnedOffLive_StillSwapsFileOnDisk(t *testing
 func TestManager_Restore_ShareLinksSwitch_FollowsTheSnapshotUnlessPinned(t *testing.T) {
 	tests := []struct {
 		name        string
+		snapshot    string // share-links.json in the snapshot; "" = {"enabled":true}
 		live        func(t *testing.T, dataDir string) *settings.Toggle
 		wantEnabled bool
 	}{
 		{name: "runtime switch takes the snapshot's value", live: func(t *testing.T, dataDir string) *settings.Toggle {
 			return runtimeShareLinksSwitch(t, dataDir, false)
 		}, wantEnabled: true},
+		{name: "runtime switch on takes the snapshot's off", snapshot: `{"enabled": false}`, live: func(t *testing.T, dataDir string) *settings.Toggle {
+			return runtimeShareLinksSwitch(t, dataDir, true)
+		}},
 		{name: "pinned off stays off", live: func(*testing.T, string) *settings.Toggle { return settings.NewFixedToggle(false) }},
 		{name: "pinned on stays on", live: func(*testing.T, string) *settings.Toggle { return settings.NewFixedToggle(true) }, wantEnabled: true},
+		{name: "pinned on stays on over a snapshot's off", snapshot: `{"enabled":false}`, live: func(*testing.T, string) *settings.Toggle { return settings.NewFixedToggle(true) }, wantEnabled: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			m, id := shareLinksSwitchSnapshot(t, `{"enabled":true}`)
+			snapshot := tc.snapshot
+			if snapshot == "" {
+				snapshot = `{"enabled":true}`
+			}
+			m, id := shareLinksSwitchSnapshot(t, snapshot)
 			dataDir := newLiveDataDir(t)
 			toggle := tc.live(t, dataDir)
 
@@ -215,5 +224,44 @@ func TestManager_Restore_SnapshotWithoutShareLinksSwitch_KeepsTheLiveSwitch(t *t
 	}
 	if data, err := os.ReadFile(filepath.Join(dataDir, "share-links.json")); err != nil || string(data) == "" {
 		t.Errorf("live share-links.json = %q (err %v), want it kept", data, err)
+	}
+}
+
+// A snapshot whose share-links.json can't be parsed fails the restore on
+// reload and rolls back: the live switch keeps its value and its file, so a
+// broken backup can't silently switch share links on or off.
+func TestManager_Restore_CorruptShareLinksSwitch_RollsBackAndKeepsTheLiveSwitch(t *testing.T) {
+	for _, corrupt := range []string{`{"enabled":`, `not json`, `{"enabled":"yes"}`} {
+		t.Run(corrupt, func(t *testing.T) {
+			m, id := shareLinksSwitchSnapshot(t, corrupt)
+			dataDir := newLiveDataDir(t)
+			toggle := runtimeShareLinksSwitch(t, dataDir, true)
+			path := filepath.Join(dataDir, "share-links.json")
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+
+			manager := NewManager(Config{
+				SnapshotManager: m, DataDir: dataDir, WikiVersion: "v1.0.0", WriteGate: NewWriteGate(),
+				Reloadables: []settings.Reloadable{toggle},
+			})
+			if err := manager.TriggerRestore(id); err != nil {
+				t.Fatalf("TriggerRestore failed: %v", err)
+			}
+			status := waitForRestoreDone(t, manager)
+			if status.Error == "" {
+				t.Fatal("restore of a corrupt share-links.json succeeded, want a failure")
+			}
+			if status.NeedsIntervention {
+				t.Errorf("restore needs intervention, want a clean rollback: %s", status.Error)
+			}
+			if !toggle.Enabled() {
+				t.Error("Enabled() = false, want the live value true")
+			}
+			if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+				t.Errorf("live share-links.json = %q (err %v), want %q", after, err, before)
+			}
+		})
 	}
 }
