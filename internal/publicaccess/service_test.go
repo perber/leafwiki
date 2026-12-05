@@ -2,9 +2,11 @@ package publicaccess
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -190,4 +192,56 @@ func TestService_SettingsManagedConcurrentAccess_IsRaceFree(t *testing.T) {
 		go func() { defer wg.Done(); _ = svc.Enabled() }()
 	}
 	wg.Wait()
+}
+
+func TestService_SettingsManagedSetEnabled_WriteFailureIsUpdateFailed(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := NewSettingsManaged(dir)
+	if err != nil {
+		t.Fatalf("NewSettingsManaged: %v", err)
+	}
+	// A directory at the file path makes the atomic rename fail on every OS.
+	if err := os.Mkdir(filepath.Join(dir, "public-access.json"), 0o755); err != nil {
+		t.Fatalf("mkdir at file path: %v", err)
+	}
+
+	err = svc.SetEnabled(true)
+	loc, ok := sharederrors.AsLocalizedError(err)
+	if !ok {
+		t.Fatalf("expected a *LocalizedError, got %T (%v)", err, err)
+	}
+	if loc.Code != "public_access_update_failed" {
+		t.Fatalf("expected error code %q, got %q", "public_access_update_failed", loc.Code)
+	}
+	if errors.Unwrap(err) == nil {
+		t.Fatal("expected the write error to stay wrapped for logging")
+	}
+	if svc.Enabled() {
+		t.Fatal("expected Enabled() still false after a failed SetEnabled")
+	}
+}
+
+func TestService_SettingsManagedReload_CorruptFileIsAnErrorAndKeepsValue(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := NewSettingsManaged(dir)
+	if err != nil {
+		t.Fatalf("NewSettingsManaged: %v", err)
+	}
+	if err := svc.SetEnabled(true); err != nil {
+		t.Fatalf("SetEnabled(true): %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "public-access.json"), []byte("not json"), 0o600); err != nil {
+		t.Fatalf("write corrupt file: %v", err)
+	}
+
+	err = svc.Reload()
+	if err == nil {
+		t.Fatal("expected Reload to fail on an unparseable public-access.json")
+	}
+	if !strings.HasPrefix(err.Error(), "failed to reload public-access config: ") {
+		t.Fatalf("expected the reload error to name public access, got %q", err)
+	}
+	if !svc.Enabled() {
+		t.Fatal("expected Enabled() to keep the cached true after a failed Reload")
+	}
 }
