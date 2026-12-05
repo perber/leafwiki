@@ -76,6 +76,17 @@ type CreatedShareLinkResponse struct {
 	Token string `json:"token"`
 }
 
+// ShareLinksSwitchRequest is the body of PUT /api/admin/settings/share-links.
+type ShareLinksSwitchRequest struct {
+	// Enabled switches share links on or off; it must be a boolean.
+	Enabled *bool `json:"enabled"`
+}
+
+// ShareLinksSwitchResponse is whether share links are on after the change.
+type ShareLinksSwitchResponse struct {
+	Enabled bool `json:"enabled"`
+}
+
 // CreatorKind is who created a link, as far as the user store knows.
 type CreatorKind string
 

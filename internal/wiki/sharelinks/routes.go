@@ -33,12 +33,17 @@ type shareLinksListExecutor interface {
 	Execute(ctx context.Context, in ListShareLinksInput) (*ListShareLinksOutput, error)
 }
 
+type shareLinksEnabledSetter interface {
+	Execute(ctx context.Context, in SetShareLinksEnabledInput) (*SetShareLinksEnabledOutput, error)
+}
+
 // Routes is the RouteRegistrar for managing share links.
 type Routes struct {
 	create       shareLinkCreateExecutor
 	listPage     pageShareLinksListExecutor
 	revoke       shareLinkRevokeExecutor
 	listAll      shareLinksListExecutor
+	setEnabled   shareLinksEnabledSetter
 	userResolver userLabelResolver
 	authService  *coreauth.AuthService
 	log          *slog.Logger
@@ -50,6 +55,7 @@ type RoutesConfig struct {
 	ListPageShareLinks *ListPageShareLinksUseCase
 	Revoke             *RevokeShareLinkUseCase
 	ListShareLinks     *ListShareLinksUseCase
+	SetEnabled         *SetShareLinksEnabledUseCase
 	UserResolver       *coreauth.UserResolver
 	AuthService        *coreauth.AuthService
 	Log                *slog.Logger
@@ -66,6 +72,7 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 		listPage:    cfg.ListPageShareLinks,
 		revoke:      cfg.Revoke,
 		listAll:     cfg.ListShareLinks,
+		setEnabled:  cfg.SetEnabled,
 		authService: cfg.AuthService,
 		log:         log.With("component", "sharelinks"),
 	}
@@ -84,6 +91,9 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g.GET("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleListPageShareLinks)
 	g.DELETE("/share-links/:id", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleRevokeShareLink)
 	g.GET("/share-links", authmw.RequireCookieSession(), authmw.RequireAdmin(ctx.Opts.AuthDisabled), r.handleListShareLinks)
+	// /admin/settings is shared with internal/wiki/instancesettings; each
+	// slice registers its own setting there.
+	g.PUT("/admin/settings/share-links", authmw.RequireCookieSession(), authmw.RequireAdmin(ctx.Opts.AuthDisabled), r.handleSetShareLinksEnabled)
 }
 
 // ─── Handlers ───────────────────────────────────────────────────────────────
@@ -218,4 +228,40 @@ func (r *Routes) handleListShareLinks(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toAdminShareLinkResponses(out.Links, r.userResolver))
+}
+
+// handleSetShareLinksEnabled handles PUT /api/admin/settings/share-links
+//
+//	@Summary		Switch share links on or off
+//	@Description	Allows or stops share links for the whole instance, effective with the next request. Off, every read under /api/shared/{token} answers like an unknown link and no link can be created (403 share_link_disabled); existing links stay stored, listed and revocable, and work again once switched back on. When --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS pins the setting it cannot be changed here (409); pinned off, the route does not exist (404).
+//	@Description	Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
+//	@Tags			share-links
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		ShareLinksSwitchRequest		true	"The new setting"
+//	@Success		200		{object}	ShareLinksSwitchResponse	"The setting after the change"
+//	@Failure		400		{object}	dto.ErrorResponse			"A body without a boolean enabled (code share_link_invalid_request)"
+//	@Failure		401		{object}	dto.LegacyError				"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
+//	@Failure		403		{object}	dto.LegacyError				"Missing or mismatching CSRF token, an API key instead of a browser session, an editor or viewer, or authentication disabled"
+//	@Failure		409		{object}	dto.ErrorResponse			"Pinned by --enable-share-links (code share_link_env_managed)"
+//	@Failure		429		{object}	dto.LegacyError				"API-key attempts throttled"
+//	@Failure		500		{object}	object						"Saving the setting failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Failure		503		{object}	object						"A live restore is running: an ErrorResponse (code restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Router			/admin/settings/share-links [put]
+func (r *Routes) handleSetShareLinksEnabled(c *gin.Context) {
+	user := authmw.MustGetUser(c)
+	if user == nil {
+		return
+	}
+	var req ShareLinksSwitchRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.Enabled == nil {
+		r.respondWithError(c, errInvalidRequest())
+		return
+	}
+	out, err := r.setEnabled.Execute(c.Request.Context(), SetShareLinksEnabledInput{Enabled: *req.Enabled, ActorID: user.ID})
+	if err != nil {
+		r.respondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, ShareLinksSwitchResponse{Enabled: out.Enabled})
 }

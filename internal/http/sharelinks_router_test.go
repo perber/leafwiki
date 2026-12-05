@@ -41,14 +41,24 @@ type shareLinksFixture struct {
 
 func newShareLinksFixture(t *testing.T) *shareLinksFixture {
 	t.Helper()
+	return newShareLinksFixtureWith(t, func(storageDir string) *settings.Toggle {
+		sw, err := settings.NewToggle(storageDir, "share-links.json")
+		if err != nil {
+			t.Fatalf("NewToggle: %v", err)
+		}
+		if err := sw.Set(true); err != nil {
+			t.Fatalf("switch share links on: %v", err)
+		}
+		return sw
+	})
+}
+
+// newShareLinksFixtureWith is newShareLinksFixture with another switch, e.g.
+// one pinned by --enable-share-links.
+func newShareLinksFixtureWith(t *testing.T, newSwitch func(storageDir string) *settings.Toggle) *shareLinksFixture {
+	t.Helper()
 	storageDir := t.TempDir()
-	sw, err := settings.NewToggle(storageDir, "share-links.json")
-	if err != nil {
-		t.Fatalf("NewToggle: %v", err)
-	}
-	if err := sw.Set(true); err != nil {
-		t.Fatalf("switch share links on: %v", err)
-	}
+	sw := newSwitch(storageDir)
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
 		StorageDir:             storageDir,
 		AdminPassword:          "adminpassword",
@@ -117,12 +127,14 @@ func (f *shareLinksFixture) storedLinks(t *testing.T) int {
 }
 
 // shareLinkRoute is one management route; url builds a request target that
-// succeeds for an allowed caller. adminOnly routes refuse editors with 403.
+// succeeds for an allowed caller. adminOnly routes refuse editors with 403;
+// storeFree routes never open share_links.db.
 type shareLinkRoute struct {
 	method, name string
 	body         string
 	okStatus     int
 	adminOnly    bool
+	storeFree    bool
 	url          func(t *testing.T, f *shareLinksFixture) string
 }
 
@@ -147,7 +159,11 @@ var shareLinkRoutes = []shareLinkRoute{
 		}},
 	{method: http.MethodGet, name: "list all links", okStatus: http.StatusOK, adminOnly: true,
 		url: func(_ *testing.T, _ *shareLinksFixture) string { return "/api/share-links" }},
+	{method: http.MethodPut, name: "switch share links", body: `{"enabled":true}`, okStatus: http.StatusOK, adminOnly: true, storeFree: true,
+		url: func(_ *testing.T, _ *shareLinksFixture) string { return shareLinksSwitchURL }},
 }
+
+const shareLinksSwitchURL = "/api/admin/settings/share-links"
 
 func TestShareLinks_RoutesByRole_AllowEditorsAndAdmins(t *testing.T) {
 	f := newShareLinksFixture(t)
@@ -235,6 +251,7 @@ func TestShareLinks_RoutesWithShareLinksOff_Are404(t *testing.T) {
 		{http.MethodGet, "/api/pages/" + page.ID + "/share-links"},
 		{http.MethodDelete, "/api/share-links/some-id"},
 		{http.MethodGet, "/api/share-links"},
+		{http.MethodPut, shareLinksSwitchURL},
 	} {
 		if rec := session.send(router, target.method, target.url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404 with share links off", target.method, target.url, rec.Code)
@@ -266,6 +283,85 @@ func TestShareLinks_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing.T) {
 	}
 	if n := f.storedLinks(t); n != 0 {
 		t.Errorf("stored links = %d, want none", n)
+	}
+}
+
+// An admin switches share links off and on again through the API: off, links
+// neither open nor can be created; on, the same link opens again.
+func TestShareLinks_SwitchRoute_TurnsLinksOffAndOn(t *testing.T) {
+	f := newShareLinksFixture(t)
+	_, token := f.link(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	shared := func() int {
+		return f.serve(httptest.NewRequest(http.MethodGet, "/api/shared/"+token+"/page", nil)).Code
+	}
+	tests := []struct {
+		name       string
+		enabled    bool
+		wantShared int
+		wantCreate int
+	}{
+		{name: "off", enabled: false, wantShared: http.StatusNotFound, wantCreate: http.StatusForbidden},
+		{name: "on again", enabled: true, wantShared: http.StatusOK, wantCreate: http.StatusCreated},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"enabled":` + strconv.FormatBool(tc.enabled) + `}`
+			rec := admin.send(f.router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(body))
+			if rec.Code != http.StatusOK || rec.Body.String() != body {
+				t.Fatalf("switch = %d %s, want 200 %s", rec.Code, rec.Body.String(), body)
+			}
+			if f.shareLinks.Enabled() != tc.enabled {
+				t.Errorf("switch = %v, want %v", f.shareLinks.Enabled(), tc.enabled)
+			}
+			if code := shared(); code != tc.wantShared {
+				t.Errorf("shared read = %d, want %d", code, tc.wantShared)
+			}
+			if rec := admin.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`)); rec.Code != tc.wantCreate {
+				t.Errorf("create = %d %s, want %d", rec.Code, rec.Body.String(), tc.wantCreate)
+			}
+		})
+	}
+}
+
+// Pinned by --enable-share-links, the switch can't be changed: 409, and the
+// switch stays as pinned.
+func TestShareLinks_SwitchRoute_PinnedIs409(t *testing.T) {
+	f := newShareLinksFixtureWith(t, func(string) *settings.Toggle { return settings.NewFixedToggle(true) })
+	rec := loginSession(t, f.router, "admin", "adminpassword").send(f.router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(`{"enabled":false}`))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkEnvManaged+`"`) {
+		t.Fatalf("switch = %d %s, want 409 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkEnvManaged)
+	}
+	if !f.shareLinks.Enabled() {
+		t.Error("a pinned switch must stay on")
+	}
+}
+
+func TestShareLinks_SwitchRouteInvalidBody_Is400(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "no body", body: ``},
+		{name: "empty object", body: `{}`},
+		{name: "enabled null", body: `{"enabled":null}`},
+		{name: "enabled as a string", body: `{"enabled":"false"}`},
+		{name: "enabled as a number", body: `{"enabled":0}`},
+		{name: "JSON array", body: `[]`},
+		{name: "malformed JSON", body: `{"enabled":`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := admin.send(f.router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(tc.body))
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"share_link_invalid_request"`) {
+				t.Fatalf("switch = %d %s, want 400 share_link_invalid_request", rec.Code, rec.Body.String())
+			}
+			if !f.shareLinks.Enabled() {
+				t.Fatal("a refused body must not switch share links off")
+			}
+		})
 	}
 }
 
@@ -579,7 +675,7 @@ func TestShareLinks_CreateForSectionsNestedAndDeletedPages_FollowsTheTree(t *tes
 }
 
 // While a restore swaps the store, each route answers 503 with the store
-// code, not 404 or a generic 500.
+// code, not 404 or a generic 500; a route without the store keeps working.
 func TestShareLinks_RoutesWhileStoreSuspended_Are503(t *testing.T) {
 	for _, route := range shareLinkRoutes {
 		t.Run(route.name, func(t *testing.T) {
@@ -590,6 +686,12 @@ func TestShareLinks_RoutesWhileStoreSuspended_Are503(t *testing.T) {
 				t.Fatalf("PauseForSwap: %v", err)
 			}
 			rec := session.send(f.router, route.method, url, strings.NewReader(route.body))
+			if route.storeFree {
+				if rec.Code != route.okStatus {
+					t.Fatalf("got %d %s, want %d", rec.Code, rec.Body.String(), route.okStatus)
+				}
+				return
+			}
 			if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkStoreUnavailable+`"`) {
 				t.Fatalf("got %d %s, want 503 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkStoreUnavailable)
 			}

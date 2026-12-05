@@ -716,6 +716,21 @@ definitions:
     - pageId
     - status
     type: object
+  sharelinks.ShareLinksSwitchRequest:
+    properties:
+      enabled:
+        description: Enabled switches share links on or off; it must be a boolean.
+        type: boolean
+    required:
+    - enabled
+    type: object
+  sharelinks.ShareLinksSwitchResponse:
+    properties:
+      enabled:
+        type: boolean
+    required:
+    - enabled
+    type: object
 info:
   contact: {}
   description: |-
@@ -729,6 +744,67 @@ info:
   title: LeafWiki API
   version: 0.x
 paths:
+  /admin/settings/share-links:
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Allows or stops share links for the whole instance, effective with the next request. Off, every read under /api/shared/{token} answers like an unknown link and no link can be created (403 share_link_disabled); existing links stay stored, listed and revocable, and work again once switched back on. When --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS pins the setting it cannot be changed here (409); pinned off, the route does not exist (404).
+        Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
+      parameters:
+      - description: The new setting
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sharelinks.ShareLinksSwitchRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The setting after the change
+          schema:
+            $ref: '#/definitions/sharelinks.ShareLinksSwitchResponse'
+        "400":
+          description: A body without a boolean enabled (code share_link_invalid_request)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: Missing or mismatching CSRF token, an API key instead of a
+            browser session, an editor or viewer, or authentication disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "409":
+          description: Pinned by --enable-share-links (code share_link_env_managed)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Saving the setting failed: the body is an ErrorResponse (code
+            share_link_internal_error). Authentication middleware failures return
+            a LegacyError instead. Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.'
+          schema:
+            type: object
+        "503":
+          description: 'A live restore is running: an ErrorResponse (code restore_writes_disabled
+            from the write gate), or a LegacyError when the API-key store is unavailable
+            (when API-key management is enabled). Swagger 2.0 cannot express this
+            alternative, so the schema is a broad object.'
+          schema:
+            type: object
+      summary: Switch share links on or off
+      tags:
+      - share-links
   /health:
     get:
       description: 'Public liveness and readiness probe; no authentication is required

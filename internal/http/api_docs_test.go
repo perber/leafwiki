@@ -843,8 +843,19 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	listAll.arrayOfProps["page"] = ""
 	listAll.absent = []string{"400", "404"}
 
+	setEnabled := managedShareLinkOp("put", "/admin/settings/share-links")
+	setEnabled.onlyOperation = true
+	setEnabled.pathParams = nil
+	setEnabled.descriptionMentions = []string{"admins only", "browser-session only", "csrf", "--enable-share-links", "share_link_disabled", "--disable-auth"}
+	setEnabled.bodyRef = "sharelinks.ShareLinksSwitchRequest"
+	setEnabled.okRef = "sharelinks.ShareLinksSwitchResponse"
+	setEnabled.okProps = map[string]string{"enabled": "boolean"}
+	setEnabled.refs["400"] = "ErrorResponse"
+	setEnabled.refs["409"] = "ErrorResponse"
+	setEnabled.absent = []string{"201", "204", "404"}
+
 	doc := readAPIDocument(t, "swagger.json")
-	for _, spec := range []opSpec{create, list, revoke, listAll} {
+	for _, spec := range []opSpec{create, list, revoke, listAll, setEnabled} {
 		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
 	}
 
@@ -853,6 +864,7 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 			"includeChildren": "boolean", "confirmSubtree": "boolean", "expiresAt": "string",
 		})
 		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse"), shareLinkProps)
+		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinksSwitchRequest"), map[string]string{"enabled": "boolean"})
 		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "creatorKind"),
 			"user", "publicEditor", "deletedUser", "unknown")
 		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "status"), "active", "expired")
@@ -922,6 +934,8 @@ var documentedModels = map[string]reflect.Type{
 	"sharelinks.CreatedShareLinkResponse":  reflect.TypeFor[sharelinks.CreatedShareLinkResponse](),
 	"sharelinks.ShareLinkPage":             reflect.TypeFor[sharelinks.ShareLinkPage](),
 	"sharelinks.ShareLinkResponse":         reflect.TypeFor[sharelinks.ShareLinkResponse](),
+	"sharelinks.ShareLinksSwitchRequest":   reflect.TypeFor[sharelinks.ShareLinksSwitchRequest](),
+	"sharelinks.ShareLinksSwitchResponse":  reflect.TypeFor[sharelinks.ShareLinksSwitchResponse](),
 }
 
 // alwaysPresentJSONFields lists the JSON keys of a struct's fields without
@@ -1237,15 +1251,24 @@ func newAPIDocsRouter(t *testing.T) (*wiki.Wiki, *httpinternal.Router) {
 // scenarios about global middleware such as reverse-proxy authentication.
 func newAPIDocsRouterWith(t *testing.T, override func(*httpinternal.RouterOptions, *wiki.Wiki)) (*wiki.Wiki, *httpinternal.Router) {
 	t.Helper()
+	storageDir := t.TempDir()
+	// Share links as an admin switches them on, so the switch route works too.
+	shareLinks, err := settings.NewToggle(storageDir, "share-links.json")
+	if err != nil {
+		t.Fatalf("NewToggle: %v", err)
+	}
+	if err := shareLinks.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
-		StorageDir:             t.TempDir(),
+		StorageDir:             storageDir,
 		AdminPassword:          "adminpassword",
 		JWTSecret:              "secretkey",
 		AccessTokenTimeout:     15 * time.Minute,
 		RefreshTokenTimeout:    7 * 24 * time.Hour,
 		EnableRevision:         true,
 		EnableAPIKeyManagement: true,
-		ShareLinks:             settings.NewFixedToggle(true),
+		ShareLinks:             shareLinks,
 	})
 	if err != nil {
 		t.Fatalf("Failed to create wiki instance: %v", err)
@@ -1288,6 +1311,7 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 		{"GET", "/api/pages/{id}/share-links"},
 		{"DELETE", "/api/share-links/{id}"},
 		{"GET", "/api/share-links"},
+		{"PUT", "/api/admin/settings/share-links"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},

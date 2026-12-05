@@ -57,6 +57,7 @@ type Wiki struct {
 	user              *auth.UserService
 	apiKeys           *auth.APIKeyService
 	shareLinks        *sharing.ShareLinkService
+	shareLinksSwitch  ShareLinksSwitch
 	totp              *auth.TOTPService
 	emailTokenStore   *auth.EmailTokenStore
 	emailTokenService *auth.EmailTokenService
@@ -140,10 +141,12 @@ type WikiOptions struct {
 }
 
 // ShareLinksSwitch is whether share links are on, changeable at runtime or
-// pinned by --enable-share-links. *settings.Toggle implements it.
+// pinned by --enable-share-links (Set then fails with settings.ErrEnvManaged).
+// *settings.Toggle implements it.
 type ShareLinksSwitch interface {
 	Enabled() bool
 	EnvManaged() bool
+	Set(enabled bool) error
 }
 
 func NewWiki(options *WikiOptions) (*Wiki, error) {

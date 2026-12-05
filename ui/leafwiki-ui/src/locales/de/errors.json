@@ -106,6 +106,7 @@
   "share link not found": "Freigabelink nicht gefunden",
   "share link request failed": "Anfrage zum Freigabelink fehlgeschlagen",
   "share link store is suspended for an in-progress restore": "Der Server wird gerade aus einem Backup wiederhergestellt – bitte gleich erneut versuchen",
+  "share links are set by environment configuration": "Freigabelinks sind in der Serverkonfiguration festgelegt und können hier nicht geändert werden",
   "share links are switched off": "Freigabelinks sind ausgeschaltet",
   "sharing the subpages must be confirmed": "Bitte bestätigen, dass auch die Unterseiten geteilt werden",
   "the expiry date must be an rfc 3339 timestamp": "Das Ablaufdatum ist kein gültiges Datum",

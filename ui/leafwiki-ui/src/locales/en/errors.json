@@ -106,6 +106,7 @@
   "share link not found": "Share link not found",
   "share link request failed": "Share link request failed",
   "share link store is suspended for an in-progress restore": "The server is restoring from a backup — please try again in a moment",
+  "share links are set by environment configuration": "Share links are set by the server configuration and cannot be changed here",
   "share links are switched off": "Share links are switched off",
   "sharing the subpages must be confirmed": "Confirm that the subpages should be shared too",
   "the expiry date must be an rfc 3339 timestamp": "The expiry date is not a valid date",
