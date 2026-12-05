@@ -2,24 +2,35 @@ package sharelinks
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/perber/wiki/internal/core/tree"
 	"github.com/perber/wiki/internal/sharing"
 )
 
 // ShareLinkStatus is what a link does today when someone opens it.
 type ShareLinkStatus string
 
-// The statuses of a link.
+// The statuses of a link. Only the admin list, which looks up each page,
+// reports dangling.
 const (
-	StatusActive  ShareLinkStatus = "active"
-	StatusExpired ShareLinkStatus = "expired"
+	StatusActive   ShareLinkStatus = "active"
+	StatusExpired  ShareLinkStatus = "expired"
+	StatusDangling ShareLinkStatus = "dangling"
 )
 
 // ShareLinkEntry is a stored link with its status at the time of the request.
 type ShareLinkEntry struct {
 	Link   *sharing.ShareLink
 	Status ShareLinkStatus
+}
+
+// AdminShareLinkEntry is a link in the admin list with the route of its
+// page; Page is nil when the link is dangling.
+type AdminShareLinkEntry struct {
+	ShareLinkEntry
+	Page *tree.RouteEntry
 }
 
 // shareLinkCreator stores a new link. *sharing.ShareLinkService implements it.
@@ -35,6 +46,17 @@ type pageShareLinkLister interface {
 // shareLinkRevoker deletes a link. *sharing.ShareLinkService implements it.
 type shareLinkRevoker interface {
 	Revoke(ctx context.Context, in sharing.RevokeShareLinkInput) error
+}
+
+// allShareLinkLister lists every link. *sharing.ShareLinkService implements it.
+type allShareLinkLister interface {
+	ListAll(ctx context.Context) ([]*sharing.ShareLink, error)
+}
+
+// routeLookup finds a page's route, never the tree root's. *tree.TreeService
+// implements it.
+type routeLookup interface {
+	RouteByID(id string) (tree.RouteEntry, error)
 }
 
 // statusAt is the status of link at now.
@@ -153,4 +175,52 @@ func NewRevokeShareLinkUseCase(links shareLinkRevoker) *RevokeShareLinkUseCase {
 // Execute revokes the link in.ID; its token stops working on the next request.
 func (uc *RevokeShareLinkUseCase) Execute(ctx context.Context, in RevokeShareLinkInput) error {
 	return uc.links.Revoke(ctx, sharing.RevokeShareLinkInput{ID: in.ID, RevokedBy: in.RevokedBy})
+}
+
+// ─── ListShareLinksUseCase ───────────────────────────────────────────────────
+
+// ListShareLinksInput is the input for ListShareLinksUseCase.
+type ListShareLinksInput struct{}
+
+// ListShareLinksOutput is the output of ListShareLinksUseCase.
+type ListShareLinksOutput struct {
+	Links []AdminShareLinkEntry // newest first; empty, never nil
+}
+
+// ListShareLinksUseCase lists every link with its page for admins, so they
+// can find links to deleted pages (dangling) and expired ones.
+type ListShareLinksUseCase struct {
+	links  allShareLinkLister
+	routes routeLookup
+	now    func() time.Time
+}
+
+// NewListShareLinksUseCase constructs a ListShareLinksUseCase.
+func NewListShareLinksUseCase(links allShareLinkLister, routes routeLookup) *ListShareLinksUseCase {
+	return &ListShareLinksUseCase{links: links, routes: routes, now: time.Now}
+}
+
+// Execute lists every link with its status now. A link whose page is gone is
+// dangling; any other tree failure fails the list.
+func (uc *ListShareLinksUseCase) Execute(ctx context.Context, _ ListShareLinksInput) (*ListShareLinksOutput, error) {
+	links, err := uc.links.ListAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := uc.now()
+	entries := make([]AdminShareLinkEntry, 0, len(links))
+	for _, link := range links {
+		entry := AdminShareLinkEntry{ShareLinkEntry: ShareLinkEntry{Link: link, Status: statusAt(link, now)}}
+		route, err := uc.routes.RouteByID(link.PageID)
+		switch {
+		case errors.Is(err, tree.ErrPageNotFound):
+			entry.Status = StatusDangling
+		case err != nil:
+			return nil, err
+		default:
+			entry.Page = &route
+		}
+		entries = append(entries, entry)
+	}
+	return &ListShareLinksOutput{Links: entries}, nil
 }
