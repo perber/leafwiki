@@ -163,7 +163,7 @@ func revokeByToken(t *testing.T, f *sharesFixture, token string) error {
 	if err != nil {
 		return err
 	}
-	return f.w.ShareLinkService().Revoke(context.Background(), grant.ShareID)
+	return f.w.ShareLinkService().Revoke(context.Background(), sharing.RevokeShareLinkInput{ID: grant.ShareID, RevokedBy: "admin"})
 }
 
 func TestShares_GetSharedPage_StoreUnavailableDuringRestore(t *testing.T) {
