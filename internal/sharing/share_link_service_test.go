@@ -234,16 +234,30 @@ func TestShareLinkService_Revoke_UnknownIsNotFound(t *testing.T) {
 	}
 }
 
-func TestShareLinkService_Resolve_StoreUnavailableIsNotNotFound(t *testing.T) {
-	svc := newTestService(t)
-	_, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
-	if err := svc.PauseForSwap(); err != nil {
-		t.Fatalf("PauseForSwap: %v", err)
+// While a restore swaps the store, every read answers store_unavailable; for
+// Resolve that matters most: a restore in progress is not a missing link.
+func TestShareLinkService_SuspendedStore_AnswersStoreUnavailable(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(ctx context.Context, svc *ShareLinkService, link *ShareLink, token string) error
+	}{
+		{name: "resolve", call: func(ctx context.Context, svc *ShareLinkService, _ *ShareLink, token string) error {
+			_, err := svc.Resolve(ctx, token)
+			return err
+		}},
 	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService(t)
+			link, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+			if err := svc.PauseForSwap(); err != nil {
+				t.Fatalf("PauseForSwap: %v", err)
+			}
 
-	_, err := svc.Resolve(context.Background(), token)
-	if errorCode(err) != ErrCodeShareLinkStoreUnavailable {
-		t.Fatalf("err = %v, want %s (a restore in progress is not a missing link)", err, ErrCodeShareLinkStoreUnavailable)
+			if err := tc.call(context.Background(), svc, link, token); errorCode(err) != ErrCodeShareLinkStoreUnavailable {
+				t.Fatalf("err = %v, want %s", err, ErrCodeShareLinkStoreUnavailable)
+			}
+		})
 	}
 }
 
