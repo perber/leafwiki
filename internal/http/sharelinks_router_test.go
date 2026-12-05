@@ -1001,3 +1001,136 @@ func TestShareLinks_RevokeThroughTheAPI_ClosesEverySharedRoute(t *testing.T) {
 		})
 	}
 }
+
+// The admin list follows the stored rows, not the request that created
+// them: a renamed and moved page shows its new title and path under the same
+// link, the creator kinds and statuses of the per-page list carry over
+// (dangling winning over expired), the order is newest first across pages,
+// and hostile page IDs from a restored snapshot ("root", empty) are dangling,
+// never the tree root.
+func TestShareLinks_ListAll_FollowsStoredRowsAndPages(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	sectionKind := tree.NodeKindSection
+	docs := createPageViaAPI(t, f.router, "Docs", "docs", nil, &sectionKind)
+	archive := createPageViaAPI(t, f.router, "Archive", "archive", nil, &sectionKind)
+	setup := createPageViaAPI(t, f.router, "Setup", "setup", &docs.ID, pageNodeKind())
+
+	create := func(pageID, createdBy string) string {
+		t.Helper()
+		link, _, err := f.w.ShareLinkService().Create(context.Background(), sharing.CreateShareLinkInput{PageID: pageID, CreatedBy: createdBy})
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		return link.ID
+	}
+	ids := map[string]string{
+		"moved page":        create(setup.ID, f.editor.ID),
+		"public editor":     create(f.pageID, coreauth.PublicEditorID),
+		"never a user":      create(f.pageID, "no-such-user"),
+		"expired":           create(f.pageID, f.editor.ID),
+		"root page id":      create(f.pageID, f.editor.ID),
+		"empty page id":     create(f.pageID, f.editor.ID),
+		"dangling, expired": create(f.pageID, f.editor.ID),
+	}
+	// Rewrite the rows as a hostile or old snapshot would hold them, with
+	// creation times that fix the expected order.
+	order := []string{"empty page id", "moved page", "root page id", "public editor", "dangling, expired", "never a user", "expired"}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(f.storageDir, "share_links.db")))
+	if err != nil {
+		t.Fatalf("open share_links.db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	past := base.Add(-time.Hour)
+	for i, name := range order {
+		if _, err := db.Exec(`UPDATE share_links SET created_at = ? WHERE id = ?`, base.Add(-time.Duration(i)*time.Minute), ids[name]); err != nil {
+			t.Fatalf("set created_at of %s: %v", name, err)
+		}
+	}
+	for _, stmt := range []struct {
+		name, sql string
+		args      []any
+	}{
+		{"expired", `UPDATE share_links SET expires_at = ? WHERE id = ?`, []any{past, ids["expired"]}},
+		{"root page id", `UPDATE share_links SET page_id = 'root' WHERE id = ?`, []any{ids["root page id"]}},
+		{"empty page id", `UPDATE share_links SET page_id = '' WHERE id = ?`, []any{ids["empty page id"]}},
+		{"dangling, expired", `UPDATE share_links SET page_id = 'deleted-page', expires_at = ? WHERE id = ?`, []any{past, ids["dangling, expired"]}},
+	} {
+		if _, err := db.Exec(stmt.sql, stmt.args...); err != nil {
+			t.Fatalf("rewrite %s: %v", stmt.name, err)
+		}
+	}
+
+	rename := admin.send(f.router, http.MethodPut, "/api/pages/"+setup.ID,
+		strings.NewReader(`{"version":"`+setup.Version+`","title":"Einrichtung & <Setup>","slug":"einrichtung","content":"x"}`))
+	var renamed struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(rename.Body.Bytes(), &renamed); err != nil || rename.Code != http.StatusOK {
+		t.Fatalf("rename = %d %s", rename.Code, rename.Body.String())
+	}
+	if rec := admin.send(f.router, http.MethodPut, "/api/pages/"+setup.ID+"/move",
+		strings.NewReader(`{"version":"`+renamed.Version+`","parentId":"`+archive.ID+`"}`)); rec.Code != http.StatusOK {
+		t.Fatalf("move = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := admin.send(f.router, http.MethodGet, "/api/share-links", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list all = %d %s", rec.Code, rec.Body.String())
+	}
+	var listed []struct {
+		ID          string            `json:"id"`
+		PageID      string            `json:"pageId"`
+		Status      string            `json:"status"`
+		CreatorKind string            `json:"creatorKind"`
+		Page        map[string]string `json:"page"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body.String(), err)
+	}
+	var gotOrder []string
+	byID := map[string]int{}
+	for i, l := range listed {
+		byID[l.ID] = i
+		gotOrder = append(gotOrder, l.ID)
+	}
+	var wantOrder []string
+	for _, name := range order {
+		wantOrder = append(wantOrder, ids[name])
+	}
+	if strings.Join(gotOrder, ",") != strings.Join(wantOrder, ",") {
+		t.Errorf("order = %v, want newest first %v", gotOrder, wantOrder)
+	}
+
+	customer := map[string]string{"title": "Customer", "path": "customer"}
+	tests := []struct {
+		name, status, creatorKind string
+		page                      map[string]string
+	}{
+		{name: "moved page", status: "active", creatorKind: "user", page: map[string]string{"title": "Einrichtung & <Setup>", "path": "archive/einrichtung"}},
+		{name: "public editor", status: "active", creatorKind: "publicEditor", page: customer},
+		{name: "never a user", status: "active", creatorKind: "deletedUser", page: customer},
+		{name: "expired", status: "expired", creatorKind: "user", page: customer},
+		{name: "root page id", status: "dangling", creatorKind: "user"},
+		{name: "empty page id", status: "dangling", creatorKind: "user"},
+		{name: "dangling, expired", status: "dangling", creatorKind: "user"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			i, ok := byID[ids[tc.name]]
+			if !ok {
+				t.Fatalf("link %s not listed", ids[tc.name])
+			}
+			got := listed[i]
+			if got.Status != tc.status || got.CreatorKind != tc.creatorKind || len(got.Page) != len(tc.page) {
+				t.Fatalf("link = %+v, want status %s, creatorKind %s, page %v", got, tc.status, tc.creatorKind, tc.page)
+			}
+			for k, v := range tc.page {
+				if got.Page[k] != v {
+					t.Errorf("page.%s = %q, want %q", k, got.Page[k], v)
+				}
+			}
+		})
+	}
+}
