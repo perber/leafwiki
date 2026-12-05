@@ -107,12 +107,20 @@ func (s *ShareLinkStore) FindByTokenHash(ctx context.Context, tokenHash string) 
 	return link, nil
 }
 
-// listByPageQuery orders newest first, ties by ID, and never selects token_hash.
-const listByPageQuery = `SELECT ` + linkColumns + ` FROM share_links WHERE page_id = ? ORDER BY created_at DESC, id`
+// The list queries order newest first, ties by ID, and never select token_hash.
+const (
+	listByPageQuery = `SELECT ` + linkColumns + ` FROM share_links WHERE page_id = ? ORDER BY created_at DESC, id`
+	listAllQuery    = `SELECT ` + linkColumns + ` FROM share_links ORDER BY created_at DESC, id`
+)
 
 // ListByPage returns the links of pageID, newest first, without their token hashes.
 func (s *ShareLinkStore) ListByPage(ctx context.Context, pageID string) ([]*ShareLink, error) {
 	return s.queryLinks(ctx, listByPageQuery, pageID)
+}
+
+// ListAll returns every link, newest first, without their token hashes.
+func (s *ShareLinkStore) ListAll(ctx context.Context) ([]*ShareLink, error) {
+	return s.queryLinks(ctx, listAllQuery)
 }
 
 // queryLinks runs query and scans its rows. query is always a package
