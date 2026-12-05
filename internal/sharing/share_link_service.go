@@ -58,6 +58,12 @@ type CreateShareLinkInput struct {
 	CreatedBy          string
 }
 
+// RevokeShareLinkInput is the input for ShareLinkService.Revoke.
+type RevokeShareLinkInput struct {
+	ID        string
+	RevokedBy string // user ID of the editor or admin who revokes it, for the log
+}
+
 // ShareLinkService manages share links on top of a ShareLinkStore.
 type ShareLinkService struct {
 	store *ShareLinkStore
@@ -131,16 +137,16 @@ func (s *ShareLinkService) ListByPage(ctx context.Context, pageID string) ([]*Sh
 	return s.store.ListByPage(ctx, pageID)
 }
 
-// Revoke deletes the link id. The next Resolve of its token fails.
-func (s *ShareLinkService) Revoke(ctx context.Context, id string) error {
-	removed, err := s.store.Delete(ctx, id)
+// Revoke deletes the link in.ID. The next Resolve of its token fails.
+func (s *ShareLinkService) Revoke(ctx context.Context, in RevokeShareLinkInput) error {
+	removed, err := s.store.Delete(ctx, in.ID)
 	if err != nil {
 		return err
 	}
 	if !removed {
 		return errShareLinkNotFound()
 	}
-	s.log.Info("share link revoked", "shareID", id)
+	s.log.Info("share link revoked", "shareID", in.ID, "revokedBy", in.RevokedBy)
 	return nil
 }
 
