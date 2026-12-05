@@ -2,9 +2,11 @@ package settings
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -107,12 +109,156 @@ func TestToggle_Reload_PicksUpExternalFileChange(t *testing.T) {
 }
 
 func TestToggle_NewCorruptFile_ReturnsError(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, testToggleFile), []byte("not json"), 0o600); err != nil {
-		t.Fatalf("write corrupt file: %v", err)
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{name: "not json", content: "not json"},
+		{name: "empty file", content: ""},
+		{name: "string instead of bool", content: `{"enabled":"yes"}`},
+		{name: "number instead of bool", content: `{"enabled":1}`},
+		{name: "array instead of object", content: `[true]`},
+		{name: "UTF-8 byte order mark", content: "\xef\xbb\xbf{\"enabled\":true}"},
 	}
-	if _, err := NewToggle(dir, testToggleFile); err == nil {
-		t.Fatal("NewToggle err = nil, want a parse error for an unparseable file")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, testToggleFile), []byte(tc.content), 0o600); err != nil {
+				t.Fatalf("write corrupt file: %v", err)
+			}
+			if _, err := NewToggle(dir, testToggleFile); err == nil {
+				t.Fatal("NewToggle err = nil, want a parse error for an unparseable file")
+			}
+		})
+	}
+}
+
+func TestToggle_NewParseableFile_ReadsEnabled(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{name: "explicit false", content: `{"enabled":false}`, want: false},
+		{name: "JSON null", content: `null`, want: false},
+		{name: "empty object", content: `{}`, want: false},
+		{name: "unknown field ignored", content: `{"enabled":true,"extra":1}`, want: true},
+		{name: "key matched case-insensitively", content: `{"Enabled":true}`, want: true},
+		{name: "surrounding whitespace", content: "  {\"enabled\": true}  \n", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, testToggleFile), []byte(tc.content), 0o600); err != nil {
+				t.Fatalf("write file: %v", err)
+			}
+			if got := newTestToggle(t, dir).Enabled(); got != tc.want {
+				t.Fatalf("Enabled() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestToggle_ReloadMissingFile_KeepsCachedValue(t *testing.T) {
+	dir := t.TempDir()
+	tg := newTestToggle(t, dir)
+	if err := tg.Set(true); err != nil {
+		t.Fatalf("Set(true) err: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, testToggleFile)); err != nil {
+		t.Fatalf("remove file: %v", err)
+	}
+
+	// A restore leaves items absent from the snapshot untouched, so a missing
+	// file on Reload is not a reason to switch off.
+	if err := tg.Reload(); err != nil {
+		t.Fatalf("Reload err = %v, want nil for a missing file", err)
+	}
+	if !tg.Enabled() {
+		t.Fatal("Enabled() = false after Reload of a removed file, want the cached true")
+	}
+}
+
+func TestToggle_SetWriteFails_ReturnsErrorAndKeepsValue(t *testing.T) {
+	tests := []struct {
+		name string
+		// setup returns the toggle and the value it holds before the failing Set.
+		setup func(t *testing.T) (*Toggle, bool)
+	}{
+		{
+			name: "file path is a directory",
+			setup: func(t *testing.T) (*Toggle, bool) {
+				dir := t.TempDir()
+				tg := newTestToggle(t, dir)
+				if err := tg.Set(true); err != nil {
+					t.Fatalf("Set(true) err: %v", err)
+				}
+				path := filepath.Join(dir, testToggleFile)
+				if err := os.Remove(path); err != nil {
+					t.Fatalf("remove file: %v", err)
+				}
+				if err := os.Mkdir(path, 0o755); err != nil {
+					t.Fatalf("mkdir at file path: %v", err)
+				}
+				return tg, true
+			},
+		},
+		{
+			name: "storage directory missing",
+			setup: func(t *testing.T) (*Toggle, bool) {
+				return newTestToggle(t, filepath.Join(t.TempDir(), "missing", "deeper")), false
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tg, before := tc.setup(t)
+
+			err := tg.Set(!before)
+			if err == nil {
+				t.Fatalf("Set(%v) err = nil, want a write error", !before)
+			}
+			if errors.Is(err, ErrEnvManaged) {
+				t.Fatalf("Set(%v) err = %v, want a write error, not ErrEnvManaged", !before, err)
+			}
+			if got := tg.Enabled(); got != before {
+				t.Fatalf("Enabled() after a failed Set = %v, want the unchanged %v", got, before)
+			}
+		})
+	}
+}
+
+func TestToggle_ConcurrentSetEnabledReload_EndsConsistentWithFile(t *testing.T) {
+	dir := t.TempDir()
+	tg := newTestToggle(t, dir)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 60)
+	for i := 0; i < 20; i++ {
+		wg.Add(3)
+		go func(v bool) {
+			defer wg.Done()
+			if err := tg.Set(v); err != nil {
+				errs <- fmt.Errorf("Set(%v): %w", v, err)
+			}
+		}(i%2 == 0)
+		go func() { defer wg.Done(); _ = tg.Enabled() }()
+		go func() {
+			defer wg.Done()
+			if err := tg.Reload(); err != nil {
+				errs <- fmt.Errorf("Reload: %w", err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		// An atomic write must never expose a partial file to a reader.
+		t.Errorf("concurrent call failed: %v", err)
+	}
+
+	if got, want := tg.Enabled(), newTestToggle(t, dir).Enabled(); got != want {
+		t.Fatalf("Enabled() = %v after concurrent use, but the file holds %v", got, want)
 	}
 }
 
