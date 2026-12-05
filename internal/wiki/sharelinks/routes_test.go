@@ -68,3 +68,30 @@ func TestRoutes_RespondWithError_MapsCodesToStatus(t *testing.T) {
 		})
 	}
 }
+
+// A tree failure other than a missing page fails the admin list with the
+// generic 500, never a partial list or the cause.
+func TestRoutes_ListShareLinks_TreeFailureIsAGeneric500(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	d := newTestDeps(t)
+	d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	d.routes.failing = errors.New(`read C:\data\tree.json: access denied`)
+	var logs bytes.Buffer
+	r := &Routes{listAll: d.all, log: slog.New(slog.NewTextHandler(&logs, nil))}
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/share-links", nil)
+
+	r.handleListShareLinks(c)
+
+	var body dto.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusInternalServerError || body.Error.Code != sharing.ErrCodeShareLinkInternal {
+		t.Fatalf("list all = %d %s, want 500 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkInternal)
+	}
+	if strings.Contains(rec.Body.String(), "tree.json") || strings.Contains(rec.Body.String(), "page-1") {
+		t.Errorf("response leaks the cause or a link: %s", rec.Body.String())
+	}
+	if !strings.Contains(logs.String(), "tree.json") {
+		t.Errorf("cause not logged: %s", logs.String())
+	}
+}
