@@ -1,6 +1,6 @@
 // Package sharelinks is the API for managing share links (#1252): editors and
-// admins create and list the links of a page, in a browser session only. Reading
-// through a link, with no identity, is internal/wiki/shares.
+// admins create, list and revoke the links of a page, in a browser session
+// only. Reading through a link, with no identity, is internal/wiki/shares.
 package sharelinks
 
 import (
@@ -24,10 +24,15 @@ type pageShareLinksListExecutor interface {
 	Execute(ctx context.Context, in ListPageShareLinksInput) (*ListPageShareLinksOutput, error)
 }
 
+type shareLinkRevokeExecutor interface {
+	Execute(ctx context.Context, in RevokeShareLinkInput) error
+}
+
 // Routes is the RouteRegistrar for managing share links.
 type Routes struct {
 	create       shareLinkCreateExecutor
 	listPage     pageShareLinksListExecutor
+	revoke       shareLinkRevokeExecutor
 	userResolver *coreauth.UserResolver
 	authService  *coreauth.AuthService
 	log          *slog.Logger
@@ -37,6 +42,7 @@ type Routes struct {
 type RoutesConfig struct {
 	Create             *CreateShareLinkUseCase
 	ListPageShareLinks *ListPageShareLinksUseCase
+	Revoke             *RevokeShareLinkUseCase
 	UserResolver       *coreauth.UserResolver
 	AuthService        *coreauth.AuthService
 	Log                *slog.Logger
@@ -51,6 +57,7 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 	return &Routes{
 		create:       cfg.Create,
 		listPage:     cfg.ListPageShareLinks,
+		revoke:       cfg.Revoke,
 		userResolver: cfg.UserResolver,
 		authService:  cfg.AuthService,
 		log:          log.With("component", "sharelinks"),
@@ -64,6 +71,7 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g := ctx.APIAuthGroup(r.authService)
 	g.POST("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleCreateShareLink)
 	g.GET("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleListPageShareLinks)
+	g.DELETE("/share-links/:id", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleRevokeShareLink)
 }
 
 // ─── Handlers ───────────────────────────────────────────────────────────────
@@ -148,4 +156,31 @@ func (r *Routes) handleListPageShareLinks(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toShareLinkResponses(out.Links, r.userResolver))
+}
+
+// handleRevokeShareLink handles DELETE /api/share-links/:id
+//
+//	@Summary		Revoke a share link
+//	@Description	Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
+//	@Tags			share-links
+//	@Param			id	path	string	true	"Share link ID"
+//	@Success		204	"Revoked"
+//	@Failure		401	{object}	dto.LegacyError		"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
+//	@Failure		403	{object}	dto.LegacyError		"Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer"
+//	@Failure		404	{object}	dto.ErrorResponse	"No such link (code share_link_not_found)"
+//	@Failure		429	{object}	dto.LegacyError		"API-key attempts throttled"
+//	@Failure		500	{object}	object				"Revoking the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Failure		503	{object}	object				"A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Router			/share-links/{id} [delete]
+func (r *Routes) handleRevokeShareLink(c *gin.Context) {
+	user := authmw.MustGetUser(c)
+	if user == nil {
+		return
+	}
+	if err := r.revoke.Execute(c.Request.Context(), RevokeShareLinkInput{ID: c.Param("id"), RevokedBy: user.ID}); err != nil {
+		r.respondWithError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

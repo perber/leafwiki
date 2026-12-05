@@ -103,6 +103,7 @@
   "resync request failed": "Échec de la requête de resynchronisation",
   "search is currently unavailable": "La recherche est actuellement indisponible",
   "search query is too long: at most %s characters and %s terms": "La recherche est trop longue : %s caractères et %s termes au maximum",
+  "share link not found": "Lien de partage introuvable",
   "share link request failed": "La requête du lien de partage a échoué",
   "share link store is suspended for an in-progress restore": "Le serveur est en cours de restauration depuis une sauvegarde, veuillez réessayer dans un instant",
   "sharing the subpages must be confirmed": "Confirmez que les sous-pages doivent aussi être partagées",

@@ -103,6 +103,7 @@
   "resync request failed": "La solicitud de resincronización ha fallado",
   "search is currently unavailable": "La búsqueda no está disponible actualmente",
   "search query is too long: at most %s characters and %s terms": "La búsqueda es demasiado larga: como máximo %s caracteres y %s términos",
+  "share link not found": "Enlace compartido no encontrado",
   "share link request failed": "La solicitud del enlace compartido ha fallado",
   "share link store is suspended for an in-progress restore": "El servidor se está restaurando desde una copia de seguridad; inténtalo de nuevo en un momento",
   "sharing the subpages must be confirmed": "Confirma que también se compartan las subpáginas",
