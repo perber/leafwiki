@@ -64,29 +64,43 @@ type RevokeShareLinkInput struct {
 	RevokedBy string // user ID of the editor or admin who revokes it, for the log
 }
 
-// ShareLinkService manages share links on top of a ShareLinkStore.
-type ShareLinkService struct {
-	store *ShareLinkStore
-	pages PageLookup
-	log   *slog.Logger
-	now   func() time.Time
+// Switch is the instance-wide "Allow share links" setting. *settings.Toggle
+// implements it.
+type Switch interface {
+	Enabled() bool
 }
 
-// NewShareLinkService returns a service over store.
-func NewShareLinkService(store *ShareLinkStore, pages PageLookup, log *slog.Logger) *ShareLinkService {
+// ShareLinkService manages share links on top of a ShareLinkStore.
+type ShareLinkService struct {
+	store   *ShareLinkStore
+	pages   PageLookup
+	enabled Switch
+	log     *slog.Logger
+	now     func() time.Time
+}
+
+// NewShareLinkService returns a service over store. While enabled is off,
+// links can't be created or opened; listing and revoking keep working.
+// enabled must not be nil: with share links pinned off the composition root
+// builds no service at all.
+func NewShareLinkService(store *ShareLinkStore, pages PageLookup, enabled Switch, log *slog.Logger) *ShareLinkService {
 	if log == nil {
 		log = slog.Default()
 	}
 	return &ShareLinkService{
-		store: store,
-		pages: pages,
-		log:   log.With("component", "ShareLinkService"),
-		now:   time.Now,
+		store:   store,
+		pages:   pages,
+		enabled: enabled,
+		log:     log.With("component", "ShareLinkService"),
+		now:     time.Now,
 	}
 }
 
 // Create stores a new link and returns it with its token, the only time it is returned.
 func (s *ShareLinkService) Create(ctx context.Context, in CreateShareLinkInput) (*ShareLink, string, error) {
+	if !s.enabled.Enabled() {
+		return nil, "", errShareLinkDisabled()
+	}
 	if strings.TrimSpace(in.CreatedBy) == "" {
 		return nil, "", errors.New("share link creator is required")
 	}
@@ -158,8 +172,10 @@ func (s *ShareLinkService) Revoke(ctx context.Context, in RevokeShareLinkInput) 
 
 // Resolve returns the grant of a valid, unexpired token; anything else is the
 // same share_link_not_found. A restore in progress is store_unavailable instead.
+// Switched off, every token is share_link_not_found before the store is
+// asked, so the switch can't be told apart from an unknown token (AC-L5).
 func (s *ShareLinkService) Resolve(ctx context.Context, token string) (*Grant, error) {
-	if !looksLikeToken(token) {
+	if !s.enabled.Enabled() || !looksLikeToken(token) {
 		return nil, errShareLinkNotFound()
 	}
 	link, err := s.store.FindByTokenHash(ctx, hashToken(token))
