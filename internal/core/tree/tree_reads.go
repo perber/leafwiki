@@ -199,6 +199,26 @@ func (t *TreeService) RouteByPath(routePath string) (RouteEntry, error) {
 	return entry, err
 }
 
+// RouteByID returns the route of the node id from one locked read, so its
+// path can't race with a move. It returns ErrTreeNotLoaded before the tree is
+// loaded and ErrPageNotFound for an unknown id and for the tree root, which
+// has no route.
+func (t *TreeService) RouteByID(id string) (RouteEntry, error) {
+	var entry RouteEntry
+	err := t.withRLockedTree(func() error {
+		if t.tree == nil {
+			return ErrTreeNotLoaded
+		}
+		node := t.getNodeByIDLocked(id)
+		if node == nil || node == t.tree {
+			return ErrPageNotFound
+		}
+		entry = routeEntryLocked(node)
+		return nil
+	})
+	return entry, err
+}
+
 // routeEntryLocked returns the RouteEntry of node with its full route path.
 // The caller holds the read lock.
 func routeEntryLocked(node *PageNode) RouteEntry {

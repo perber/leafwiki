@@ -894,6 +894,143 @@
                 }
             }
         },
+        "/pages/{id}/share-links": {
+            "get": {
+                "description": "Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Requires --enable-share-links; without it the route does not exist (404).\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Public access does not open it. With authentication disabled (--disable-auth) the public editor may use it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "List a page's share links",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The page's links; an empty list when there are none",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/sharelinks.ShareLinkResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "An API key instead of a browser session, or a viewer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Listing the links failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "A live restore is running: an ErrorResponse (code share_link_store_unavailable), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). Requires --enable-share-links; without it the route does not exist (404).\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "Create a share link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Scope and expiry of the link; {} creates a single-page link that never expires",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sharelinks.CreateShareLinkRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "The link and its token",
+                        "schema": {
+                            "$ref": "#/definitions/sharelinks.CreatedShareLinkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed body (code share_link_invalid_request), an expiry that is not an RFC 3339 timestamp in the future (code share_link_invalid_expiry), includeChildren without confirmSubtree (code share_link_missing_subtree_confirmation), or an unknown page or the tree root (code share_link_invalid_page)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Creating the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/properties": {
             "get": {
                 "security": [
@@ -1172,6 +1309,118 @@
                         "description": "API-key store unavailable during a live restore (when API-key management is enabled)",
                         "schema": {
                             "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    }
+                }
+            }
+        },
+        "/share-links": {
+            "get": {
+                "description": "Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Requires --enable-share-links; without it the route does not exist (404).\nAccess: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "List all share links",
+                "responses": {
+                    "200": {
+                        "description": "Every link; an empty list when there are none",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/sharelinks.AdminShareLinkResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "An API key instead of a browser session, an editor or viewer, or authentication disabled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Listing the links failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "A live restore is running: an ErrorResponse (code share_link_store_unavailable), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/share-links/{id}": {
+            "delete": {
+                "description": "Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Requires --enable-share-links; without it the route does not exist (404).\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.",
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "Revoke a share link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Revoked"
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "No such link (code share_link_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Revoking the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
                         }
                     }
                 }
@@ -2376,6 +2625,175 @@
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "sharelinks.AdminShareLinkResponse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "creatorKind",
+                "id",
+                "includeChildren",
+                "pageId",
+                "status"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-29T10:00:00Z"
+                },
+                "createdBy": {
+                    "description": "CreatedBy is the creating user; set only when CreatorKind is user.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.UserLabel"
+                        }
+                    ]
+                },
+                "creatorKind": {
+                    "description": "CreatorKind says who created the link: a user (see createdBy), the\npublic editor of --disable-auth (the link outlives enabling\nauthentication), a deletedUser, or unknown when the user lookup failed.",
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "publicEditor",
+                        "deletedUser",
+                        "unknown"
+                    ]
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is omitted for a link that never expires.",
+                    "type": "string",
+                    "example": "2026-12-31T23:59:59Z"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "includeChildren": {
+                    "type": "boolean"
+                },
+                "page": {
+                    "$ref": "#/definitions/sharelinks.ShareLinkPage"
+                },
+                "pageId": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is active, expired, or dangling when the page no longer exists\n(dangling wins over expired). Neither expired nor dangling links open\nanything.",
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "expired",
+                        "dangling"
+                    ]
+                }
+            }
+        },
+        "sharelinks.CreateShareLinkRequest": {
+            "type": "object",
+            "properties": {
+                "confirmSubtree": {
+                    "description": "ConfirmSubtree confirms IncludeChildren; without it a subtree link is\nrefused (share_link_missing_subtree_confirmation).",
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is an RFC 3339 timestamp in the future; omitted = never expires.",
+                    "type": "string",
+                    "example": "2026-12-31T23:59:59Z"
+                },
+                "includeChildren": {
+                    "description": "IncludeChildren shares the page's subpages too, including pages added\nbelow it later. Requires ConfirmSubtree.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "sharelinks.CreatedShareLinkResponse": {
+            "type": "object",
+            "required": [
+                "link",
+                "token"
+            ],
+            "properties": {
+                "link": {
+                    "$ref": "#/definitions/sharelinks.ShareLinkResponse"
+                },
+                "token": {
+                    "description": "Token opens the link (the reads under /api/shared/{token}). It is not\nstored and cannot be read again.",
+                    "type": "string"
+                }
+            }
+        },
+        "sharelinks.ShareLinkPage": {
+            "type": "object",
+            "required": [
+                "path",
+                "title"
+            ],
+            "properties": {
+                "path": {
+                    "description": "Path is the page's route path without a leading slash.",
+                    "type": "string",
+                    "example": "docs/setup"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "sharelinks.ShareLinkResponse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "creatorKind",
+                "id",
+                "includeChildren",
+                "pageId",
+                "status"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-29T10:00:00Z"
+                },
+                "createdBy": {
+                    "description": "CreatedBy is the creating user; set only when CreatorKind is user.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.UserLabel"
+                        }
+                    ]
+                },
+                "creatorKind": {
+                    "description": "CreatorKind says who created the link: a user (see createdBy), the\npublic editor of --disable-auth (the link outlives enabling\nauthentication), a deletedUser, or unknown when the user lookup failed.",
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "publicEditor",
+                        "deletedUser",
+                        "unknown"
+                    ]
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is omitted for a link that never expires.",
+                    "type": "string",
+                    "example": "2026-12-31T23:59:59Z"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "includeChildren": {
+                    "type": "boolean"
+                },
+                "pageId": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is active or expired; an expired link no longer opens the page.",
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "expired"
+                    ]
                 }
             }
         }

@@ -576,6 +576,146 @@ definitions:
     - kind
     - title
     type: object
+  sharelinks.AdminShareLinkResponse:
+    properties:
+      createdAt:
+        example: "2026-11-29T10:00:00Z"
+        type: string
+      createdBy:
+        allOf:
+        - $ref: '#/definitions/dto.UserLabel'
+        description: CreatedBy is the creating user; set only when CreatorKind is
+          user.
+      creatorKind:
+        description: |-
+          CreatorKind says who created the link: a user (see createdBy), the
+          public editor of --disable-auth (the link outlives enabling
+          authentication), a deletedUser, or unknown when the user lookup failed.
+        enum:
+        - user
+        - publicEditor
+        - deletedUser
+        - unknown
+        type: string
+      expiresAt:
+        description: ExpiresAt is omitted for a link that never expires.
+        example: "2026-12-31T23:59:59Z"
+        type: string
+      id:
+        type: string
+      includeChildren:
+        type: boolean
+      page:
+        $ref: '#/definitions/sharelinks.ShareLinkPage'
+      pageId:
+        type: string
+      status:
+        description: |-
+          Status is active, expired, or dangling when the page no longer exists
+          (dangling wins over expired). Neither expired nor dangling links open
+          anything.
+        enum:
+        - active
+        - expired
+        - dangling
+        type: string
+    required:
+    - createdAt
+    - creatorKind
+    - id
+    - includeChildren
+    - pageId
+    - status
+    type: object
+  sharelinks.CreateShareLinkRequest:
+    properties:
+      confirmSubtree:
+        description: |-
+          ConfirmSubtree confirms IncludeChildren; without it a subtree link is
+          refused (share_link_missing_subtree_confirmation).
+        type: boolean
+      expiresAt:
+        description: ExpiresAt is an RFC 3339 timestamp in the future; omitted = never
+          expires.
+        example: "2026-12-31T23:59:59Z"
+        type: string
+      includeChildren:
+        description: |-
+          IncludeChildren shares the page's subpages too, including pages added
+          below it later. Requires ConfirmSubtree.
+        type: boolean
+    type: object
+  sharelinks.CreatedShareLinkResponse:
+    properties:
+      link:
+        $ref: '#/definitions/sharelinks.ShareLinkResponse'
+      token:
+        description: |-
+          Token opens the link (the reads under /api/shared/{token}). It is not
+          stored and cannot be read again.
+        type: string
+    required:
+    - link
+    - token
+    type: object
+  sharelinks.ShareLinkPage:
+    properties:
+      path:
+        description: Path is the page's route path without a leading slash.
+        example: docs/setup
+        type: string
+      title:
+        type: string
+    required:
+    - path
+    - title
+    type: object
+  sharelinks.ShareLinkResponse:
+    properties:
+      createdAt:
+        example: "2026-11-29T10:00:00Z"
+        type: string
+      createdBy:
+        allOf:
+        - $ref: '#/definitions/dto.UserLabel'
+        description: CreatedBy is the creating user; set only when CreatorKind is
+          user.
+      creatorKind:
+        description: |-
+          CreatorKind says who created the link: a user (see createdBy), the
+          public editor of --disable-auth (the link outlives enabling
+          authentication), a deletedUser, or unknown when the user lookup failed.
+        enum:
+        - user
+        - publicEditor
+        - deletedUser
+        - unknown
+        type: string
+      expiresAt:
+        description: ExpiresAt is omitted for a link that never expires.
+        example: "2026-12-31T23:59:59Z"
+        type: string
+      id:
+        type: string
+      includeChildren:
+        type: boolean
+      pageId:
+        type: string
+      status:
+        description: Status is active or expired; an expired link no longer opens
+          the page.
+        enum:
+        - active
+        - expired
+        type: string
+    required:
+    - createdAt
+    - creatorKind
+    - id
+    - includeChildren
+    - pageId
+    - status
+    type: object
 info:
   contact: {}
   description: |-
@@ -1293,6 +1433,123 @@ paths:
       summary: Get the latest revision of a page
       tags:
       - revisions
+  /pages/{id}/share-links:
+    get:
+      description: |-
+        Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Requires --enable-share-links; without it the route does not exist (404).
+        Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Public access does not open it. With authentication disabled (--disable-auth) the public editor may use it.
+      parameters:
+      - description: Page ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The page's links; an empty list when there are none
+          schema:
+            items:
+              $ref: '#/definitions/sharelinks.ShareLinkResponse'
+            type: array
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: An API key instead of a browser session, or a viewer
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Listing the links failed: the body is an ErrorResponse (code
+            share_link_internal_error). Authentication middleware failures return
+            a LegacyError instead. Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.'
+          schema:
+            type: object
+        "503":
+          description: 'A live restore is running: an ErrorResponse (code share_link_store_unavailable),
+            or a LegacyError when the API-key store is unavailable (when API-key management
+            is enabled). Swagger 2.0 cannot express this alternative, so the schema
+            is a broad object.'
+          schema:
+            type: object
+      summary: List a page's share links
+      tags:
+      - share-links
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). Requires --enable-share-links; without it the route does not exist (404).
+        Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
+      parameters:
+      - description: Page ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Scope and expiry of the link; {} creates a single-page link that
+          never expires
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sharelinks.CreateShareLinkRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: The link and its token
+          schema:
+            $ref: '#/definitions/sharelinks.CreatedShareLinkResponse'
+        "400":
+          description: Malformed body (code share_link_invalid_request), an expiry
+            that is not an RFC 3339 timestamp in the future (code share_link_invalid_expiry),
+            includeChildren without confirmSubtree (code share_link_missing_subtree_confirmation),
+            or an unknown page or the tree root (code share_link_invalid_page)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: Missing or mismatching CSRF token, an API key instead of a
+            browser session, or a viewer
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Creating the link failed: the body is an ErrorResponse (code
+            share_link_internal_error). Authentication middleware failures return
+            a LegacyError instead. Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.'
+          schema:
+            type: object
+        "503":
+          description: 'A live restore is running: an ErrorResponse (code share_link_store_unavailable,
+            or restore_writes_disabled from the write gate), or a LegacyError when
+            the API-key store is unavailable (when API-key management is enabled).
+            Swagger 2.0 cannot express this alternative, so the schema is a broad
+            object.'
+          schema:
+            type: object
+      summary: Create a share link
+      tags:
+      - share-links
   /properties:
     get:
       description: |-
@@ -1517,6 +1774,103 @@ paths:
       summary: Get search indexing status
       tags:
       - search
+  /share-links:
+    get:
+      description: |-
+        Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Requires --enable-share-links; without it the route does not exist (404).
+        Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Every link; an empty list when there are none
+          schema:
+            items:
+              $ref: '#/definitions/sharelinks.AdminShareLinkResponse'
+            type: array
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: An API key instead of a browser session, an editor or viewer,
+            or authentication disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Listing the links failed: the body is an ErrorResponse (code
+            share_link_internal_error). Authentication middleware failures return
+            a LegacyError instead. Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.'
+          schema:
+            type: object
+        "503":
+          description: 'A live restore is running: an ErrorResponse (code share_link_store_unavailable),
+            or a LegacyError when the API-key store is unavailable (when API-key management
+            is enabled). Swagger 2.0 cannot express this alternative, so the schema
+            is a broad object.'
+          schema:
+            type: object
+      summary: List all share links
+      tags:
+      - share-links
+  /share-links/{id}:
+    delete:
+      description: |-
+        Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Requires --enable-share-links; without it the route does not exist (404).
+        Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: Missing or mismatching CSRF token, an API key instead of a
+            browser session, or a viewer
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "404":
+          description: No such link (code share_link_not_found)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Revoking the link failed: the body is an ErrorResponse (code
+            share_link_internal_error). Authentication middleware failures return
+            a LegacyError instead. Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.'
+          schema:
+            type: object
+        "503":
+          description: 'A live restore is running: an ErrorResponse (code share_link_store_unavailable,
+            or restore_writes_disabled from the write gate), or a LegacyError when
+            the API-key store is unavailable (when API-key management is enabled).
+            Swagger 2.0 cannot express this alternative, so the schema is a broad
+            object.'
+          schema:
+            type: object
+      summary: Revoke a share link
+      tags:
+      - share-links
   /shared/{token}/assets/{pageId}/{name}:
     get:
       description: |-
