@@ -64,6 +64,12 @@ const (
 	RoleViewer = "viewer"
 )
 
+// PublicEditorID is the user ID of the editor that --disable-auth injects
+// for every request. It is never a stored user: generated user IDs are
+// shortids, shorter than this (pinned by a test), so data that records it
+// can tell the public editor apart from real users.
+const PublicEditorID = "public-editor"
+
 var validRoles = map[string]bool{
 	RoleAdmin:  true,
 	RoleEditor: true,
