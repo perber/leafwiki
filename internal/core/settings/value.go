@@ -13,8 +13,9 @@ var ErrEnvManaged = errors.New("settings: value is managed by environment config
 // JSON file in the data directory (Managed, wrapping a *Store[T]) or pinned
 // by an env var / flag with no backing file at all (Fixed). Carrying a
 // single Value lets a feature drop the (value, envManaged, store) triple and
-// the mode branch every accessor otherwise repeats — see the env- vs
-// settings-managed split in internal/publicaccess and internal/backup.
+// the mode branch every accessor otherwise repeats. Toggle is its boolean
+// on/off form; internal/backup still carries its own env- vs
+// settings-managed split.
 type Value[T any] interface {
 	Reloadable
 
