@@ -35,6 +35,8 @@ func errMissingSubtreeConfirmation() error {
 // localized body; any other code is an internal error.
 func shareLinkErrorStatus(code string) (int, bool) {
 	switch code {
+	case sharing.ErrCodeShareLinkNotFound:
+		return http.StatusNotFound, true
 	case sharing.ErrCodeShareLinkInvalidPage, sharing.ErrCodeShareLinkInvalidExpiry,
 		ErrCodeShareLinkInvalidRequest, ErrCodeShareLinkMissingSubtreeConfirmation:
 		return http.StatusBadRequest, true

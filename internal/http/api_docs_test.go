@@ -908,8 +908,16 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	list.arrayOfProps = shareLinkProps
 	list.absent = []string{"400", "404"}
 
+	revoke := managedShareLinkOp("delete", "/share-links/{id}")
+	revoke.onlyOperation = true
+	revoke.descriptionMentions = append(revoke.descriptionMentions, "csrf", "any editor or admin")
+	revoke.okStatus = "204"
+	revoke.okNoContent = true
+	revoke.refs["404"] = "ErrorResponse"
+	revoke.absent = []string{"200", "400"}
+
 	doc := readAPIDocument(t, "swagger.json")
-	for _, spec := range []opSpec{create, list} {
+	for _, spec := range []opSpec{create, list, revoke} {
 		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
 	}
 
@@ -1329,6 +1337,7 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 		{"GET", "/api/pages/{id}/revisions"},
 		{"POST", "/api/pages/{id}/share-links"},
 		{"GET", "/api/pages/{id}/share-links"},
+		{"DELETE", "/api/share-links/{id}"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},

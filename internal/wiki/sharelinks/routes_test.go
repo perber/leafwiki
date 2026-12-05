@@ -30,6 +30,7 @@ func TestRoutes_RespondWithError_MapsCodesToStatus(t *testing.T) {
 	}{
 		{name: "invalid request", err: errInvalidRequest(), wantCode: http.StatusBadRequest, wantBody: ErrCodeShareLinkInvalidRequest},
 		{name: "malformed expiry", err: errInvalidExpiryFormat(), wantCode: http.StatusBadRequest, wantBody: sharing.ErrCodeShareLinkInvalidExpiry},
+		{name: "not found", err: localized(sharing.ErrCodeShareLinkNotFound), wantCode: http.StatusNotFound, wantBody: sharing.ErrCodeShareLinkNotFound},
 		{name: "invalid page", err: localized(sharing.ErrCodeShareLinkInvalidPage), wantCode: http.StatusBadRequest, wantBody: sharing.ErrCodeShareLinkInvalidPage},
 		{name: "invalid expiry", err: localized(sharing.ErrCodeShareLinkInvalidExpiry), wantCode: http.StatusBadRequest, wantBody: sharing.ErrCodeShareLinkInvalidExpiry},
 		{name: "missing subtree confirmation", err: errMissingSubtreeConfirmation(), wantCode: http.StatusBadRequest, wantBody: ErrCodeShareLinkMissingSubtreeConfirmation},
