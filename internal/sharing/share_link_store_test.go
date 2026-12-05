@@ -156,13 +156,22 @@ func TestShareLinkStore_PauseForSwap_ClosesDBAndBlocksQueries(t *testing.T) {
 		t.Fatal("expected db to be nil immediately after PauseForSwap")
 	}
 
-	_, err := store.FindByTokenHash(ctx, "hash-1")
-	localized, ok := sharederrors.AsLocalizedError(err)
-	if !ok || localized.Code != ErrCodeShareLinkStoreUnavailable {
-		t.Fatalf("expected %s, got %v", ErrCodeShareLinkStoreUnavailable, err)
+	queries := []struct {
+		name  string
+		query func() error
+	}{
+		{name: "find by token hash", query: func() error { _, err := store.FindByTokenHash(ctx, "hash-1"); return err }},
 	}
-	if store.db != nil {
-		t.Fatal("a query against a suspended store must not reopen it")
+	for _, tc := range queries {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.query()
+			if loc, ok := sharederrors.AsLocalizedError(err); !ok || loc.Code != ErrCodeShareLinkStoreUnavailable {
+				t.Fatalf("expected %s, got %v", ErrCodeShareLinkStoreUnavailable, err)
+			}
+			if store.db != nil {
+				t.Fatal("a query against a suspended store must not reopen it")
+			}
+		})
 	}
 	if err := store.PauseForSwap(); err != nil {
 		t.Fatalf("second PauseForSwap: %v", err)
