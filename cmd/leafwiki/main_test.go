@@ -1599,6 +1599,7 @@ func TestBuildShareLinksToggle_FlagSetOrUnset_PinsOrLeavesItToAdmins(t *testing.
 		wantEnabled    bool
 		wantEnvManaged bool
 		wantFile       string // share-links.json after startup; "" = missing
+		wantErr        bool
 	}{
 		{name: "unset, no file", wantFile: "{\n  \"enabled\": false\n}"},
 		{name: "unset, switched on before", file: `{"enabled":true}`, wantEnabled: true, wantFile: `{"enabled":true}`},
@@ -1606,6 +1607,14 @@ func TestBuildShareLinksToggle_FlagSetOrUnset_PinsOrLeavesItToAdmins(t *testing.
 		{name: "flag off", args: []string{"--enable-share-links=false"}, wantEnvManaged: true},
 		{name: "env on", env: "true", wantEnabled: true, wantEnvManaged: true},
 		{name: "env off over a switched-on file", env: "false", file: `{"enabled":true}`, wantEnvManaged: true, wantFile: `{"enabled":true}`},
+		{name: "env blank counts as unset", env: "  ", file: `{"enabled":true}`, wantEnabled: true, wantFile: `{"enabled":true}`},
+		{name: "env 0 pins off", env: "0", file: `{"enabled":true}`, wantEnvManaged: true, wantFile: `{"enabled":true}`},
+		{name: "env yes pins on", env: "yes", wantEnabled: true, wantEnvManaged: true},
+		{name: "flag off wins over env on", args: []string{"--enable-share-links=false"}, env: "true", wantEnvManaged: true},
+		{name: "unset, switched off before", file: `{"enabled":false}`, wantFile: `{"enabled":false}`},
+		{name: "unset, corrupt file is an error", file: `{"enabled":`, wantErr: true, wantFile: `{"enabled":`},
+		{name: "unset, wrong type is an error", file: `{"enabled":"true"}`, wantErr: true, wantFile: `{"enabled":"true"}`},
+		{name: "flag over a corrupt file ignores it", args: []string{"--enable-share-links"}, file: `{"enabled":`, wantEnabled: true, wantEnvManaged: true, wantFile: `{"enabled":`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1629,6 +1638,12 @@ func TestBuildShareLinksToggle_FlagSetOrUnset_PinsOrLeavesItToAdmins(t *testing.
 			cmd.Writer, cmd.ErrWriter = io.Discard, io.Discard
 			cmd.Action = func(_ context.Context, cmd *cli.Command) error {
 				toggle, err := buildShareLinksToggle(cmd, cfg)
+				if tc.wantErr {
+					if err == nil {
+						t.Errorf("buildShareLinksToggle succeeded, want an error")
+					}
+					return nil
+				}
 				if err != nil {
 					t.Fatalf("buildShareLinksToggle: %v", err)
 				}

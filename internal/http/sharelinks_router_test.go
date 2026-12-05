@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -356,6 +358,10 @@ func TestShareLinks_SwitchRouteInvalidBody_Is400(t *testing.T) {
 		{name: "enabled as a number", body: `{"enabled":0}`},
 		{name: "JSON array", body: `[]`},
 		{name: "malformed JSON", body: `{"enabled":`},
+		{name: "JSON null", body: `null`},
+		{name: "bare boolean", body: `false`},
+		{name: "enabled nested", body: `{"settings":{"enabled":false}}`},
+		{name: "key with a trailing space", body: `{"ENABLED ":false}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1275,5 +1281,114 @@ func TestShareLinks_ListAll_FollowsStoredRowsAndPages(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// While a restore holds the write gate, switching is refused before the
+// handler runs and share-links.json is left alone, so the swap can't race a
+// write of the file.
+func TestShareLinks_SwitchWhileWriteGateEngaged_Is503AndKeepsTheSwitch(t *testing.T) {
+	f := newShareLinksFixture(t)
+	gate := restore.NewWriteGate()
+	router := newTestRouter(f.w, func(o *httpinternal.RouterOptions) { o.WriteGate = gate })
+	admin := loginSession(t, router, "admin", "adminpassword")
+	path := filepath.Join(f.storageDir, "share-links.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	gate.Engage()
+	rec := admin.send(router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(`{"enabled":false}`))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"restore_writes_disabled"`) {
+		t.Fatalf("got %d %s, want 503 restore_writes_disabled", rec.Code, rec.Body.String())
+	}
+	if !f.shareLinks.Enabled() {
+		t.Error("switch turned off while the gate is engaged")
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+		t.Errorf("share-links.json = %q (err %v), want %q kept", after, err, before)
+	}
+
+	gate.Disengage()
+	if rec := admin.send(router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(`{"enabled":false}`)); rec.Code != http.StatusOK {
+		t.Fatalf("switch after the gate opened = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// Parallel switches all succeed and leave the file and the in-memory value
+// agreeing, with no temp files left behind (atomic writes on Windows too).
+func TestShareLinks_ConcurrentSwitches_LeaveFileAndValueInAgreement(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	const n = 20
+	codes := make([]int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			body := `{"enabled":` + strconv.FormatBool(i%2 == 0) + `}`
+			codes[i] = admin.send(f.router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(body)).Code
+		}(i)
+	}
+	wg.Wait()
+
+	// On Windows a rename onto the file another PUT just replaced can fail
+	// with "Access is denied": that PUT answers 500 and changes nothing, so
+	// file and value still agree. Elsewhere every PUT must succeed.
+	succeeded := 0
+	for i, code := range codes {
+		switch {
+		case code == http.StatusOK:
+			succeeded++
+		case code == http.StatusInternalServerError && runtime.GOOS == "windows":
+		default:
+			t.Errorf("switch %d = %d, want 200 (or 500 for a failed write)", i, code)
+		}
+	}
+	if succeeded == 0 {
+		t.Error("no switch succeeded")
+	}
+	data, err := os.ReadFile(filepath.Join(f.storageDir, "share-links.json"))
+	if err != nil {
+		t.Fatalf("read share-links.json: %v", err)
+	}
+	var stored struct{ Enabled bool }
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatalf("share-links.json = %q, want valid JSON: %v", data, err)
+	}
+	if stored.Enabled != f.shareLinks.Enabled() {
+		t.Errorf("share-links.json says %v, the switch says %v", stored.Enabled, f.shareLinks.Enabled())
+	}
+	leftovers, err := filepath.Glob(filepath.Join(f.storageDir, ".tmp-*"))
+	if err != nil || len(leftovers) != 0 {
+		t.Errorf("temp files left behind: %v (err %v)", leftovers, err)
+	}
+}
+
+// A switch that can't be saved answers 500 without the cause and keeps its
+// value: a directory in place of share-links.json defeats the atomic rename
+// on every platform.
+func TestShareLinks_SwitchWriteFailure_Is500AndKeepsTheSwitch(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	path := filepath.Join(f.storageDir, "share-links.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove %s: %v", path, err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "blocker"), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+
+	rec := admin.send(f.router, http.MethodPut, shareLinksSwitchURL, strings.NewReader(`{"enabled":false}`))
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"code":"share_link_internal_error"`) {
+		t.Fatalf("switch = %d %s, want 500 share_link_internal_error", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "share-links.json") || strings.Contains(rec.Body.String(), f.storageDir) {
+		t.Errorf("answer leaks the cause: %s", rec.Body.String())
+	}
+	if !f.shareLinks.Enabled() {
+		t.Error("a failed save switched share links off")
 	}
 }
