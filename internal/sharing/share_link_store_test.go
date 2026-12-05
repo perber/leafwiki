@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,28 +23,16 @@ func newTestStore(t *testing.T) *ShareLinkStore {
 	return store
 }
 
-// storedLinkIDs returns the IDs of every stored link, newest first. Listing
-// every link is not part of the store's API yet; it arrives with its first caller.
+// storedLinkIDs returns the IDs of every stored link, newest first.
 func storedLinkIDs(t *testing.T, store *ShareLinkStore) []string {
 	t.Helper()
-	var ids []string
-	err := store.withDB(func(db *sql.DB) error {
-		rows, err := db.Query(`SELECT id FROM share_links ORDER BY created_at DESC, id`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			ids = append(ids, id)
-		}
-		return rows.Err()
-	})
+	links, err := store.ListAll(context.Background())
 	if err != nil {
 		t.Fatalf("storedLinkIDs: %v", err)
+	}
+	var ids []string
+	for _, l := range links {
+		ids = append(ids, l.ID)
 	}
 	return ids
 }
@@ -163,6 +150,7 @@ func TestShareLinkStore_PauseForSwap_ClosesDBAndBlocksQueries(t *testing.T) {
 	}{
 		{name: "find by token hash", query: func() error { _, err := store.FindByTokenHash(ctx, "hash-1"); return err }},
 		{name: "list a page's links", query: func() error { _, err := store.ListByPage(ctx, "page-1"); return err }},
+		{name: "list all links", query: func() error { _, err := store.ListAll(ctx); return err }},
 	}
 	for _, tc := range queries {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,8 +224,9 @@ func TestNewShareLinkStore_CorruptFileIsQuarantined(t *testing.T) {
 	test_utils.AssertSQLiteQuarantined(t, dbPath, files)
 }
 
-// A page's links are newest first (ties by ID) and never carry the token hash.
-func TestShareLinkStore_ListByPage_ReturnsLinksNewestFirstWithoutHash(t *testing.T) {
+// Both lists are newest first (ties by ID) and never carry the token hash;
+// ListByPage keeps only the page's links.
+func TestShareLinkStore_List_ReturnsLinksNewestFirstWithoutHash(t *testing.T) {
 	store := newTestStore(t)
 	ctx := context.Background()
 	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -278,6 +267,7 @@ func TestShareLinkStore_ListByPage_ReturnsLinksNewestFirstWithoutHash(t *testing
 		{name: "same time, ordered by id", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-2") }, wantIDs: []string{"tie-a", "tie-b"}},
 		{name: "a page without links", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-3") }, wantIDs: nil},
 		{name: "sub-second times of different lengths", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-4") }, wantIDs: []string{"b-half-second", "c-0.45s", "d-1ns", "a-whole-second"}},
+		{name: "all links", list: func() ([]*ShareLink, error) { return store.ListAll(ctx) }, wantIDs: []string{"tie-a", "tie-b", "new", "middle", "b-half-second", "c-0.45s", "d-1ns", "a-whole-second", "old"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -306,5 +296,14 @@ func TestShareLinkStore_ListByPage_ReturnsLinksNewestFirstWithoutHash(t *testing
 	if got.PageID != "page-1" || !got.IncludeDescendants || got.CreatedBy != "editor-1" ||
 		!got.CreatedAt.Equal(base.Add(2*time.Hour)) || got.ExpiresAt == nil || !got.ExpiresAt.Equal(expires) {
 		t.Errorf("listed link = %+v, want every stored field but the hash", got)
+	}
+}
+
+func TestShareLinkStore_ListAll_EmptyStoreIsEmpty(t *testing.T) {
+	store := newTestStore(t)
+
+	links, err := store.ListAll(context.Background())
+	if err != nil || len(links) != 0 {
+		t.Fatalf("ListAll = %v, %v; want no links", links, err)
 	}
 }

@@ -249,6 +249,10 @@ func TestShareLinkService_SuspendedStore_AnswersStoreUnavailable(t *testing.T) {
 			_, err := svc.ListByPage(ctx, link.PageID)
 			return err
 		}},
+		{name: "list all links", call: func(ctx context.Context, svc *ShareLinkService, _ *ShareLink, _ string) error {
+			_, err := svc.ListAll(ctx)
+			return err
+		}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -422,7 +426,7 @@ func TestShareLink_Expired_TrueAtAndAfterTheExpiry(t *testing.T) {
 	}
 }
 
-func TestShareLinkService_ListByPage_ReturnsThePagesLinksNewestFirst(t *testing.T) {
+func TestShareLinkService_List_ReturnsLinksNewestFirst(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
 	first, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
@@ -438,6 +442,7 @@ func TestShareLinkService_ListByPage_ReturnsThePagesLinksNewestFirst(t *testing.
 	}{
 		{name: "a page's links", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-1") }, wantIDs: []string{second.ID, first.ID}},
 		{name: "another page", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-2") }, wantIDs: []string{other.ID}},
+		{name: "all links", list: func() ([]*ShareLink, error) { return svc.ListAll(ctx) }, wantIDs: []string{other.ID, second.ID, first.ID}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
