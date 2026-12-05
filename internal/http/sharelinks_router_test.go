@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -778,6 +779,153 @@ func TestShareLinks_RoutesInEveryAuthMode_FollowTheStandardGuards(t *testing.T) 
 						}
 					})
 				}
+			}
+		})
+	}
+}
+
+// creatorKinds lists the links of url as id -> creatorKind, failing on a
+// createdBy that does not belong to kind user.
+func creatorKinds(t *testing.T, send func(method, url string) *httptest.ResponseRecorder, url string) map[string]string {
+	t.Helper()
+	rec := send(http.MethodGet, url)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	var listed []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	kinds := map[string]string{}
+	for _, l := range listed {
+		kind, _ := l["creatorKind"].(string)
+		if _, has := l["createdBy"]; has != (kind == "user") {
+			t.Errorf("link %v: createdBy present = %v with creatorKind %q", l["id"], has, kind)
+		}
+		kinds[l["id"].(string)] = kind
+	}
+	return kinds
+}
+
+// The creator kind follows the user store through the real flows: a creator
+// deleted through the admin API after the create answer cached its label is
+// deletedUser; while the user store is suspended for a restore an uncached
+// creator is unknown, not deletedUser, and that answer is not cached once
+// the store is back.
+func TestShareLinks_ListCreatorKind_FollowsTheUserStore(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	editor := loginSession(t, f.router, "editor", "editorpassword")
+	// The public editor of a second router lists without a user lookup of its own.
+	authDisabled := newTestRouter(f.w, func(o *httpinternal.RouterOptions) { o.AuthDisabled = true })
+	listAsPublicEditor := func(method, url string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		authDisabled.ServeHTTP(rec, httptest.NewRequest(method, url, nil))
+		return rec
+	}
+	listAsAdmin := func(method, url string) *httptest.ResponseRecorder { return admin.send(f.router, method, url, nil) }
+
+	rec := editor.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`))
+	var created struct {
+		Link struct {
+			ID          string `json:"id"`
+			CreatorKind string `json:"creatorKind"`
+		} `json:"link"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.Link.CreatorKind != "user" {
+		t.Fatalf("create = %d %s, want 201 by a user", rec.Code, rec.Body.String())
+	}
+	if rec := admin.send(f.router, http.MethodDelete, "/api/users/"+f.editor.ID, nil); rec.Code >= 300 {
+		t.Fatalf("delete editor = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := creatorKinds(t, listAsAdmin, f.linksURL())[created.Link.ID]; got != "deletedUser" {
+		t.Fatalf("creatorKind after deleting the creator = %q, want deletedUser", got)
+	}
+
+	later, err := f.w.UserService().CreateUser("later", "later@example.com", "laterpassword", coreauth.RoleEditor)
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	ids := map[string]string{}
+	for name, createdBy := range map[string]string{"uncached user": later.ID, "never a user": "no-such-user"} {
+		link, _, err := f.w.ShareLinkService().Create(context.Background(), sharing.CreateShareLinkInput{PageID: f.pageID, CreatedBy: createdBy})
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		ids[name] = link.ID
+	}
+	ids["deleted, cached miss"] = created.Link.ID
+
+	if err := f.w.AuthService().PauseUserStoreForSwap(); err != nil {
+		t.Fatalf("PauseUserStoreForSwap: %v", err)
+	}
+	suspended := creatorKinds(t, listAsPublicEditor, f.linksURL())
+	if err := f.w.AuthService().ReplaceUserStore(f.storageDir); err != nil {
+		t.Fatalf("ReplaceUserStore: %v", err)
+	}
+	back := creatorKinds(t, listAsPublicEditor, f.linksURL())
+
+	for _, tc := range []struct {
+		name                string
+		wantSuspended, want string
+	}{
+		{name: "uncached user", wantSuspended: "unknown", want: "user"},
+		{name: "never a user", wantSuspended: "unknown", want: "deletedUser"},
+		{name: "deleted, cached miss", wantSuspended: "deletedUser", want: "deletedUser"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := suspended[ids[tc.name]]; got != tc.wantSuspended {
+				t.Errorf("creatorKind while the user store is suspended = %q, want %q", got, tc.wantSuspended)
+			}
+			if got := back[ids[tc.name]]; got != tc.want {
+				t.Errorf("creatorKind once the store is back = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Revoking through the API closes every shared route at once, each with the
+// same answer an unknown token gets there.
+func TestShareLinks_RevokeThroughTheAPI_ClosesEverySharedRoute(t *testing.T) {
+	f := newShareLinksFixture(t)
+	editor := loginSession(t, f.router, "editor", "editorpassword")
+	uploadAssetViaAPI(t, f.router, f.pageID, "logo.png", "shared logo")
+	rec := editor.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{"includeChildren":true,"confirmSubtree":true}`))
+	var created struct {
+		Link  struct{ ID string } `json:"link"`
+		Token string              `json:"token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s (err %v)", rec.Code, rec.Body.String(), err)
+	}
+	unknown := "lws_" + strings.Repeat("A", 43)
+	routes := map[string]func(token string) string{
+		"page":       func(tok string) string { return "/api/shared/" + tok + "/page" },
+		"page by id": func(tok string) string { return "/api/shared/" + tok + "/pages/" + f.pageID },
+		"tree":       func(tok string) string { return "/api/shared/" + tok + "/tree" },
+		"asset":      func(tok string) string { return "/api/shared/" + tok + "/assets/" + f.pageID + "/logo.png" },
+	}
+	client := 0
+	get := func(url string) *httptest.ResponseRecorder {
+		client++ // its own client address, so the failed-lookup limit stays out of the way
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		req.RemoteAddr = "198.51.100." + strconv.Itoa(client) + ":1000"
+		return f.serve(req)
+	}
+	for name, url := range routes {
+		if rec := get(url(created.Token)); rec.Code != http.StatusOK {
+			t.Fatalf("%s before revoke = %d %s, want 200", name, rec.Code, rec.Body.String())
+		}
+	}
+
+	if rec := editor.send(f.router, http.MethodDelete, "/api/share-links/"+created.Link.ID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke = %d %s, want 204", rec.Code, rec.Body.String())
+	}
+	for name, url := range routes {
+		t.Run(name, func(t *testing.T) {
+			got, want := get(url(created.Token)), get(url(unknown))
+			if got.Code != http.StatusNotFound || got.Code != want.Code || got.Body.String() != want.Body.String() {
+				t.Errorf("after revoke = %d %s, want the unknown token's %d %s", got.Code, got.Body.String(), want.Code, want.Body.String())
 			}
 		})
 	}
