@@ -20,6 +20,10 @@ import (
 // treeRootID is the tree's root; sharing it would be public mode, not a link.
 const treeRootID = "root"
 
+// SwitchFile is the file in the data directory that holds the switch when no
+// flag pins it. The name is part of the snapshot format.
+const SwitchFile = "share-links.json"
+
 // ShareLink is a stored share link. Its token is returned once by Create and
 // never stored; tokenHash is only set inside this package.
 type ShareLink struct {

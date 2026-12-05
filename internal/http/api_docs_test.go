@@ -817,7 +817,10 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	create.okStatus = "201"
 	create.okRef = "sharelinks.CreatedShareLinkResponse"
 	create.okProps = map[string]string{"link": "", "token": "string"}
+	create.descriptionMentions = append(create.descriptionMentions, "share_link_disabled")
 	create.refs["400"] = "ErrorResponse"
+	delete(create.refs, "403")
+	create.broad["403"] = []string{"ErrorResponse", "LegacyError"}
 	create.absent = []string{"200", "404"}
 
 	list := managedShareLinkOp("get", "/pages/{id}/share-links")
@@ -876,6 +879,26 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 			assertProperties(t, model, map[string]string{"title": "string", "path": "string"})
 		}
 	})
+}
+
+// Each shared read says that a switched-off link answers like an unknown one
+// and that pinning share links off removes the route.
+func TestAPIDocs_Shared_DescribeTheSwitch(t *testing.T) {
+	doc := readAPIDocument(t, "swagger.json")
+	for _, path := range []string{"/shared/{token}/page", "/shared/{token}/pages/{id}", "/shared/{token}/tree", "/shared/{token}/assets/{pageId}/{name}"} {
+		t.Run(path, func(t *testing.T) {
+			op := docObject(t, doc, "paths", path, "get")
+			desc := strings.ToLower(docString(op, "description"))
+			for _, want := range []string{"switched share links off", "--enable-share-links=false"} {
+				if !strings.Contains(desc, want) {
+					t.Errorf("description should mention %q: %q", want, desc)
+				}
+			}
+			if notFound := strings.ToLower(docString(docObject(t, op, "responses", "404"), "description")); !strings.Contains(notFound, "switched off") {
+				t.Errorf("404 should mention share links switched off: %q", notFound)
+			}
+		})
+	}
 }
 
 // assertEnum requires the property schema to list exactly want as its enum.
