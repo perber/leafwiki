@@ -3,8 +3,11 @@ package sharelinks
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
+	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/tree"
 	"github.com/perber/wiki/internal/sharing"
 )
@@ -57,6 +60,13 @@ type allShareLinkLister interface {
 // implements it.
 type routeLookup interface {
 	RouteByID(id string) (tree.RouteEntry, error)
+}
+
+// shareLinksSwitch is the "Allow share links" setting. *settings.Toggle
+// implements it.
+type shareLinksSwitch interface {
+	Set(enabled bool) error
+	Enabled() bool
 }
 
 // statusAt is the status of link at now.
@@ -223,4 +233,47 @@ func (uc *ListShareLinksUseCase) Execute(ctx context.Context, _ ListShareLinksIn
 		entries = append(entries, entry)
 	}
 	return &ListShareLinksOutput{Links: entries}, nil
+}
+
+// ─── SetShareLinksEnabledUseCase ─────────────────────────────────────────────
+
+// SetShareLinksEnabledInput is the input for SetShareLinksEnabledUseCase.
+type SetShareLinksEnabledInput struct {
+	Enabled bool
+	ActorID string // the admin who switches, for the log
+}
+
+// SetShareLinksEnabledOutput is the output of SetShareLinksEnabledUseCase.
+type SetShareLinksEnabledOutput struct {
+	Enabled bool
+}
+
+// SetShareLinksEnabledUseCase switches share links on or off for the whole
+// instance. Off, links neither open nor can be created; they stay stored,
+// listed and revocable.
+type SetShareLinksEnabledUseCase struct {
+	sw  shareLinksSwitch
+	log *slog.Logger
+}
+
+// NewSetShareLinksEnabledUseCase constructs a SetShareLinksEnabledUseCase.
+func NewSetShareLinksEnabledUseCase(sw shareLinksSwitch, log *slog.Logger) *SetShareLinksEnabledUseCase {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &SetShareLinksEnabledUseCase{sw: sw, log: log}
+}
+
+// Execute persists in.Enabled; a switch pinned by --enable-share-links
+// answers share_link_env_managed.
+func (uc *SetShareLinksEnabledUseCase) Execute(_ context.Context, in SetShareLinksEnabledInput) (*SetShareLinksEnabledOutput, error) {
+	switch err := uc.sw.Set(in.Enabled); {
+	case errors.Is(err, settings.ErrEnvManaged):
+		return nil, errShareLinkEnvManaged()
+	case err != nil:
+		return nil, fmt.Errorf("switch share links: %w", err)
+	}
+	enabled := uc.sw.Enabled()
+	uc.log.Info("share links switched", "enabled", enabled, "actorID", in.ActorID)
+	return &SetShareLinksEnabledOutput{Enabled: enabled}, nil
 }

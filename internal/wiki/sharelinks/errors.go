@@ -26,6 +26,12 @@ func errInvalidExpiryFormat() error {
 		"The expiry date must be an RFC 3339 timestamp", "the expiry date must be an rfc 3339 timestamp", nil)
 }
 
+func errShareLinkEnvManaged() error {
+	return sharederrors.NewLocalizedError(sharing.ErrCodeShareLinkEnvManaged,
+		"Share links are set by --enable-share-links and cannot be changed here",
+		"share links are set by environment configuration", nil)
+}
+
 func errMissingSubtreeConfirmation() error {
 	return sharederrors.NewLocalizedError(ErrCodeShareLinkMissingSubtreeConfirmation,
 		"Sharing the subpages must be confirmed", "sharing the subpages must be confirmed", nil)
@@ -42,6 +48,8 @@ func shareLinkErrorStatus(code string) (int, bool) {
 	case sharing.ErrCodeShareLinkInvalidPage, sharing.ErrCodeShareLinkInvalidExpiry,
 		ErrCodeShareLinkInvalidRequest, ErrCodeShareLinkMissingSubtreeConfirmation:
 		return http.StatusBadRequest, true
+	case sharing.ErrCodeShareLinkEnvManaged:
+		return http.StatusConflict, true
 	case sharing.ErrCodeShareLinkStoreUnavailable:
 		return http.StatusServiceUnavailable, true
 	default:
