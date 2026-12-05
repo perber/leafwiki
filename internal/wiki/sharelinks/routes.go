@@ -1,5 +1,5 @@
 // Package sharelinks is the API for managing share links (#1252): editors and
-// admins create the links of a page, in a browser session only. Reading
+// admins create and list the links of a page, in a browser session only. Reading
 // through a link, with no identity, is internal/wiki/shares.
 package sharelinks
 
@@ -20,9 +20,14 @@ type shareLinkCreateExecutor interface {
 	Execute(ctx context.Context, in CreateShareLinkInput) (*CreateShareLinkOutput, error)
 }
 
+type pageShareLinksListExecutor interface {
+	Execute(ctx context.Context, in ListPageShareLinksInput) (*ListPageShareLinksOutput, error)
+}
+
 // Routes is the RouteRegistrar for managing share links.
 type Routes struct {
 	create       shareLinkCreateExecutor
+	listPage     pageShareLinksListExecutor
 	userResolver *coreauth.UserResolver
 	authService  *coreauth.AuthService
 	log          *slog.Logger
@@ -30,10 +35,11 @@ type Routes struct {
 
 // RoutesConfig holds the dependencies required to build a Routes instance.
 type RoutesConfig struct {
-	Create       *CreateShareLinkUseCase
-	UserResolver *coreauth.UserResolver
-	AuthService  *coreauth.AuthService
-	Log          *slog.Logger
+	Create             *CreateShareLinkUseCase
+	ListPageShareLinks *ListPageShareLinksUseCase
+	UserResolver       *coreauth.UserResolver
+	AuthService        *coreauth.AuthService
+	Log                *slog.Logger
 }
 
 // NewRoutes constructs the share link management RouteRegistrar.
@@ -44,6 +50,7 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 	}
 	return &Routes{
 		create:       cfg.Create,
+		listPage:     cfg.ListPageShareLinks,
 		userResolver: cfg.UserResolver,
 		authService:  cfg.AuthService,
 		log:          log.With("component", "sharelinks"),
@@ -56,6 +63,7 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g := ctx.APIAuthGroup(r.authService)
 	g.POST("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleCreateShareLink)
+	g.GET("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleListPageShareLinks)
 }
 
 // ─── Handlers ───────────────────────────────────────────────────────────────
@@ -116,4 +124,28 @@ func (r *Routes) handleCreateShareLink(c *gin.Context) {
 		Link:  toShareLinkResponse(out.Link, r.userResolver),
 		Token: out.Token,
 	})
+}
+
+// handleListPageShareLinks handles GET /api/pages/:id/share-links
+//
+//	@Summary		List a page's share links
+//	@Description	Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Public access does not open it. With authentication disabled (--disable-auth) the public editor may use it.
+//	@Tags			share-links
+//	@Produce		json
+//	@Param			id	path		string				true	"Page ID"
+//	@Success		200	{array}		ShareLinkResponse	"The page's links; an empty list when there are none"
+//	@Failure		401	{object}	dto.LegacyError		"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
+//	@Failure		403	{object}	dto.LegacyError		"An API key instead of a browser session, or a viewer"
+//	@Failure		429	{object}	dto.LegacyError		"API-key attempts throttled"
+//	@Failure		500	{object}	object				"Listing the links failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Failure		503	{object}	object				"A live restore is running: an ErrorResponse (code share_link_store_unavailable), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object."
+//	@Router			/pages/{id}/share-links [get]
+func (r *Routes) handleListPageShareLinks(c *gin.Context) {
+	out, err := r.listPage.Execute(c.Request.Context(), ListPageShareLinksInput{PageID: c.Param("id")})
+	if err != nil {
+		r.respondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toShareLinkResponses(out.Links, r.userResolver))
 }
