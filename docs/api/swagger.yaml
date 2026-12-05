@@ -615,7 +615,19 @@ definitions:
       createdBy:
         allOf:
         - $ref: '#/definitions/dto.UserLabel'
-        description: CreatedBy is omitted when the creating user no longer exists.
+        description: CreatedBy is the creating user; set only when CreatorKind is
+          user.
+      creatorKind:
+        description: |-
+          CreatorKind says who created the link: a user (see createdBy), the
+          public editor of --disable-auth (the link outlives enabling
+          authentication), a deletedUser, or unknown when the user lookup failed.
+        enum:
+        - user
+        - publicEditor
+        - deletedUser
+        - unknown
+        type: string
       expiresAt:
         description: ExpiresAt is omitted for a link that never expires.
         example: "2026-12-31T23:59:59Z"
@@ -635,6 +647,7 @@ definitions:
         type: string
     required:
     - createdAt
+    - creatorKind
     - id
     - includeChildren
     - pageId

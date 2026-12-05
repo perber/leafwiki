@@ -33,7 +33,7 @@ type Routes struct {
 	create       shareLinkCreateExecutor
 	listPage     pageShareLinksListExecutor
 	revoke       shareLinkRevokeExecutor
-	userResolver *coreauth.UserResolver
+	userResolver userLabelResolver
 	authService  *coreauth.AuthService
 	log          *slog.Logger
 }
@@ -54,14 +54,17 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Routes{
-		create:       cfg.Create,
-		listPage:     cfg.ListPageShareLinks,
-		revoke:       cfg.Revoke,
-		userResolver: cfg.UserResolver,
-		authService:  cfg.AuthService,
-		log:          log.With("component", "sharelinks"),
+	r := &Routes{
+		create:      cfg.Create,
+		listPage:    cfg.ListPageShareLinks,
+		revoke:      cfg.Revoke,
+		authService: cfg.AuthService,
+		log:         log.With("component", "sharelinks"),
 	}
+	if cfg.UserResolver != nil { // a nil *UserResolver in the interface would not compare nil
+		r.userResolver = cfg.UserResolver
+	}
+	return r
 }
 
 // RegisterRoutes implements RouteRegistrar. Every route is for editors and
