@@ -1358,6 +1358,56 @@ paths:
       tags:
       - revisions
   /pages/{id}/share-links:
+    get:
+      description: |-
+        Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Requires --enable-share-links; without it the route does not exist (404).
+        Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Public access does not open it. With authentication disabled (--disable-auth) the public editor may use it.
+      parameters:
+      - description: Page ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The page's links; an empty list when there are none
+          schema:
+            items:
+              $ref: '#/definitions/sharelinks.ShareLinkResponse'
+            type: array
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: An API key instead of a browser session, or a viewer
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Listing the links failed: the body is an ErrorResponse (code
+            share_link_internal_error). Authentication middleware failures return
+            a LegacyError instead. Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.'
+          schema:
+            type: object
+        "503":
+          description: 'A live restore is running: an ErrorResponse (code share_link_store_unavailable),
+            or a LegacyError when the API-key store is unavailable (when API-key management
+            is enabled). Swagger 2.0 cannot express this alternative, so the schema
+            is a broad object.'
+          schema:
+            type: object
+      summary: List a page's share links
+      tags:
+      - share-links
     post:
       consumes:
       - application/json

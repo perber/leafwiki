@@ -37,11 +37,12 @@ func (c *countingCreator) Create(ctx context.Context, in sharing.CreateShareLink
 	return link, token, err
 }
 
-// testDeps is the create use case over a real share link store, with pages
+// testDeps are the use cases over a real share link store, with pages
 // "page-1" and "page-2".
 type testDeps struct {
 	links  *countingCreator
 	create *CreateShareLinkUseCase
+	list   *ListPageShareLinksUseCase
 }
 
 func newTestDeps(t *testing.T) *testDeps {
@@ -51,8 +52,18 @@ func newTestDeps(t *testing.T) *testDeps {
 		t.Fatalf("NewShareLinkStore: %v", err)
 	}
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
-	links := &countingCreator{links: sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, nil)}
-	return &testDeps{links: links, create: NewCreateShareLinkUseCase(links)}
+	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, nil)
+	links := &countingCreator{links: svc}
+	return &testDeps{links: links, create: NewCreateShareLinkUseCase(links), list: NewListPageShareLinksUseCase(svc)}
+}
+
+func (d *testDeps) mustCreate(t *testing.T, in CreateShareLinkInput) *CreateShareLinkOutput {
+	t.Helper()
+	out, err := d.create.Execute(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	return out
 }
 
 func errorCode(err error) string {
@@ -167,5 +178,56 @@ func TestCreateShareLinkUseCase_Status_FollowsTheClock(t *testing.T) {
 				t.Errorf("status = %q, want %q", out.Link.Status, tc.want)
 			}
 		})
+	}
+}
+
+func TestListPageShareLinksUseCase_Status_FollowsTheClock(t *testing.T) {
+	d := newTestDeps(t)
+	expires := time.Now().Add(time.Hour)
+	expiring := d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", ExpiresAt: &expires, CreatedBy: "editor-1"})
+	permanent := d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	d.mustCreate(t, CreateShareLinkInput{PageID: "page-2", CreatedBy: "editor-1"})
+
+	tests := []struct {
+		name string
+		now  time.Time
+		want map[string]ShareLinkStatus
+	}{
+		{name: "before the expiry", now: expires.Add(-time.Second), want: map[string]ShareLinkStatus{
+			expiring.Link.Link.ID: StatusActive, permanent.Link.Link.ID: StatusActive,
+		}},
+		{name: "at the expiry", now: expires, want: map[string]ShareLinkStatus{
+			expiring.Link.Link.ID: StatusExpired, permanent.Link.Link.ID: StatusActive,
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d.list.now = func() time.Time { return tc.now }
+			out, err := d.list.Execute(context.Background(), ListPageShareLinksInput{PageID: "page-1"})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			// The order is the store's (newest first), tested there.
+			if len(out.Links) != len(tc.want) {
+				t.Fatalf("links = %+v, want the %d links of page-1", out.Links, len(tc.want))
+			}
+			for _, entry := range out.Links {
+				if want, ok := tc.want[entry.Link.ID]; !ok || entry.Status != want {
+					t.Errorf("status of %s = %q, want %q (listed: %v)", entry.Link.ID, entry.Status, want, ok)
+				}
+			}
+		})
+	}
+}
+
+func TestListPageShareLinksUseCase_PageWithoutLinks_IsEmptyNotNil(t *testing.T) {
+	d := newTestDeps(t)
+
+	out, err := d.list.Execute(context.Background(), ListPageShareLinksInput{PageID: "page-2"})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if out.Links == nil || len(out.Links) != 0 {
+		t.Errorf("links = %#v, want an empty, non-nil list", out.Links)
 	}
 }

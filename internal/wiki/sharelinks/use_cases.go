@@ -27,6 +27,11 @@ type shareLinkCreator interface {
 	Create(ctx context.Context, in sharing.CreateShareLinkInput) (*sharing.ShareLink, string, error)
 }
 
+// pageShareLinkLister lists a page's links. *sharing.ShareLinkService implements it.
+type pageShareLinkLister interface {
+	ListByPage(ctx context.Context, pageID string) ([]*sharing.ShareLink, error)
+}
+
 // statusAt is the status of link at now.
 func statusAt(link *sharing.ShareLink, now time.Time) ShareLinkStatus {
 	if link.Expired(now) {
@@ -82,4 +87,41 @@ func (uc *CreateShareLinkUseCase) Execute(ctx context.Context, in CreateShareLin
 		return nil, err
 	}
 	return &CreateShareLinkOutput{Link: ShareLinkEntry{Link: link, Status: statusAt(link, uc.now())}, Token: token}, nil
+}
+
+// ─── ListPageShareLinksUseCase ───────────────────────────────────────────────
+
+// ListPageShareLinksInput is the input for ListPageShareLinksUseCase.
+type ListPageShareLinksInput struct {
+	PageID string
+}
+
+// ListPageShareLinksOutput is the output of ListPageShareLinksUseCase.
+type ListPageShareLinksOutput struct {
+	Links []ShareLinkEntry // newest first; empty, never nil
+}
+
+// ListPageShareLinksUseCase lists a page's links, expired ones included.
+type ListPageShareLinksUseCase struct {
+	links pageShareLinkLister
+	now   func() time.Time
+}
+
+// NewListPageShareLinksUseCase constructs a ListPageShareLinksUseCase.
+func NewListPageShareLinksUseCase(links pageShareLinkLister) *ListPageShareLinksUseCase {
+	return &ListPageShareLinksUseCase{links: links, now: time.Now}
+}
+
+// Execute lists the links of in.PageID with their status now.
+func (uc *ListPageShareLinksUseCase) Execute(ctx context.Context, in ListPageShareLinksInput) (*ListPageShareLinksOutput, error) {
+	links, err := uc.links.ListByPage(ctx, in.PageID)
+	if err != nil {
+		return nil, err
+	}
+	now := uc.now()
+	entries := make([]ShareLinkEntry, 0, len(links))
+	for _, link := range links {
+		entries = append(entries, ShareLinkEntry{Link: link, Status: statusAt(link, now)})
+	}
+	return &ListPageShareLinksOutput{Links: entries}, nil
 }
