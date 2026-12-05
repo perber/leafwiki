@@ -108,12 +108,22 @@ func (f *shareLinksFixture) storedLinks(t *testing.T) int {
 }
 
 // shareLinkRoute is one management route; url builds a request target that
-// succeeds for an allowed caller.
+// succeeds for an allowed caller. adminOnly routes refuse editors with 403.
 type shareLinkRoute struct {
 	method, name string
 	body         string
 	okStatus     int
+	adminOnly    bool
 	url          func(t *testing.T, f *shareLinksFixture) string
+}
+
+// wantFor is the status route answers an allowed caller, or an editor when
+// the route is for admins only.
+func (r shareLinkRoute) wantFor(editor bool) int {
+	if editor && r.adminOnly {
+		return http.StatusForbidden
+	}
+	return r.okStatus
 }
 
 var shareLinkRoutes = []shareLinkRoute{
@@ -126,6 +136,8 @@ var shareLinkRoutes = []shareLinkRoute{
 			link, _ := f.link(t)
 			return "/api/share-links/" + link.ID
 		}},
+	{method: http.MethodGet, name: "list all links", okStatus: http.StatusOK, adminOnly: true,
+		url: func(_ *testing.T, _ *shareLinksFixture) string { return "/api/share-links" }},
 }
 
 func TestShareLinks_RoutesByRole_AllowEditorsAndAdmins(t *testing.T) {
@@ -151,7 +163,7 @@ func TestShareLinks_RoutesByRole_AllowEditorsAndAdmins(t *testing.T) {
 				} else {
 					rec = loginSession(t, f.router, caller.username, caller.password).send(f.router, route.method, url, strings.NewReader(route.body))
 				}
-				want := cmp.Or(caller.wantDenied, route.okStatus)
+				want := cmp.Or(caller.wantDenied, route.wantFor(caller.username == "editor"))
 				if rec.Code != want {
 					t.Fatalf("status = %d, want %d: %s", rec.Code, want, rec.Body.String())
 				}
@@ -213,6 +225,7 @@ func TestShareLinks_RoutesWithShareLinksOff_Are404(t *testing.T) {
 		{http.MethodPost, "/api/pages/" + page.ID + "/share-links"},
 		{http.MethodGet, "/api/pages/" + page.ID + "/share-links"},
 		{http.MethodDelete, "/api/share-links/some-id"},
+		{http.MethodGet, "/api/share-links"},
 	} {
 		if rec := session.send(router, target.method, target.url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404 with share links off", target.method, target.url, rec.Code)
@@ -535,7 +548,7 @@ func TestShareLinks_RoutesWhileStoreSuspended_Are503(t *testing.T) {
 	for _, route := range shareLinkRoutes {
 		t.Run(route.name, func(t *testing.T) {
 			f := newShareLinksFixture(t)
-			session := loginSession(t, f.router, "editor", "editorpassword")
+			session := loginSession(t, f.router, "admin", "adminpassword")
 			url := route.url(t, f)
 			if err := f.w.ShareLinkService().PauseForSwap(); err != nil {
 				t.Fatalf("PauseForSwap: %v", err)
@@ -658,6 +671,61 @@ func TestShareLinks_ConcurrentCreatesAndRevokes_StayConsistent(t *testing.T) {
 	}
 }
 
+// The admin list shows every link with its page's title and path, the same
+// keys as a page's list plus page, and never a token. A link whose page was
+// deleted stays listed as dangling, without a page.
+func TestShareLinks_ListAll_ShowsPagesAndDanglingLinks(t *testing.T) {
+	f := newShareLinksFixture(t)
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+	sectionKind := tree.NodeKindSection
+	section := createPageViaAPI(t, f.router, "Bereich Ü", "bereich-u", nil, &sectionKind)
+	child := createPageViaAPI(t, f.router, "日本語 page", "child", &section.ID, pageNodeKind())
+	kept, token := f.link(t)
+	gone, _, err := f.w.ShareLinkService().Create(context.Background(), sharing.CreateShareLinkInput{PageID: child.ID, CreatedBy: f.editor.ID})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if rec := admin.send(f.router, http.MethodDelete, "/api/pages/"+child.ID+"?version="+child.Version, nil); rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
+		t.Fatalf("delete page = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := admin.send(f.router, http.MethodGet, "/api/share-links", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list all = %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), token[len("lws_"):]) || strings.Contains(strings.ToLower(rec.Body.String()), "hash") {
+		t.Fatalf("list leaks the token or its hash: %s", rec.Body.String())
+	}
+	var listed []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || len(listed) != 2 {
+		t.Fatalf("list all = %s (err %v), want two links", rec.Body.String(), err)
+	}
+	byID := map[string]map[string]any{}
+	for _, l := range listed {
+		byID[l["id"].(string)] = l
+	}
+	active := byID[kept.ID]
+	if got := sortedKeys(active); got != "createdAt,createdBy,creatorKind,id,includeChildren,page,pageId,status" {
+		t.Errorf("active link keys = %s", got)
+	}
+	page, _ := active["page"].(map[string]any)
+	if active["status"] != "active" || sortedKeys(page) != "path,title" || page["title"] != "Customer" || page["path"] != "customer" {
+		t.Errorf("active link = %v, want status active and the page's title and path", active)
+	}
+	dangling := byID[gone.ID]
+	if _, ok := dangling["page"]; ok || dangling["status"] != "dangling" || dangling["pageId"] != child.ID {
+		t.Errorf("link of the deleted page = %v, want status dangling, its pageId and no page", dangling)
+	}
+}
+
+func TestShareLinks_ListAllWithoutLinks_IsAnEmptyArray(t *testing.T) {
+	f := newShareLinksFixture(t)
+	rec := loginSession(t, f.router, "admin", "adminpassword").send(f.router, http.MethodGet, "/api/share-links", nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "[]" {
+		t.Fatalf("list all = %d %s, want 200 []", rec.Code, rec.Body.String())
+	}
+}
+
 // anonymousCSRF fetches a CSRF cookie and token without logging in, as the
 // SPA does with --disable-auth.
 func anonymousCSRF(t *testing.T, router http.Handler, remoteAddr string, headers map[string]string) ([]*http.Cookie, string) {
@@ -683,9 +751,10 @@ func anonymousCSRF(t *testing.T, router http.Handler, remoteAddr string, headers
 }
 
 // The routes follow the standard guards in every auth mode: the public
-// editor of --disable-auth may manage links (with CSRF on writes), public
-// read access opens nothing, and a reverse-proxy identity counts like a
-// session for editors and admins only, and only from a trusted proxy.
+// editor of --disable-auth may manage a page's links (with CSRF on writes)
+// but not list all links, public read access opens nothing, and a
+// reverse-proxy identity counts like a session for editors and admins only,
+// and only from a trusted proxy.
 func TestShareLinks_RoutesInEveryAuthMode_FollowTheStandardGuards(t *testing.T) {
 	const trustedAddr, untrustedAddr = "10.0.0.1:1000", "192.0.2.50:1000"
 	proxy := func(o *httpinternal.RouterOptions, w *wiki.Wiki) {
@@ -705,7 +774,9 @@ func TestShareLinks_RoutesInEveryAuthMode_FollowTheStandardGuards(t *testing.T) 
 		csrf    bool
 		want    map[string]int // route name -> status
 	}
-	allowed := map[string]int{}
+	// The public editor and a proxy editor are editors: admin-only routes
+	// refuse them (RequireAdmin also refuses every caller with auth disabled).
+	asAdmin, asEditor, withoutCSRF := map[string]int{}, map[string]int{}, map[string]int{}
 	all := func(code int) map[string]int {
 		m := map[string]int{}
 		for _, r := range shareLinkRoutes {
@@ -713,12 +784,12 @@ func TestShareLinks_RoutesInEveryAuthMode_FollowTheStandardGuards(t *testing.T) 
 		}
 		return m
 	}
-	withoutCSRF := map[string]int{}
 	for _, r := range shareLinkRoutes {
-		allowed[r.name] = r.okStatus
+		asAdmin[r.name] = r.wantFor(false)
+		asEditor[r.name] = r.wantFor(true)
 		withoutCSRF[r.name] = http.StatusForbidden
 		if r.method == http.MethodGet {
-			withoutCSRF[r.name] = r.okStatus
+			withoutCSRF[r.name] = r.wantFor(true)
 		}
 	}
 	modes := []struct {
@@ -727,15 +798,15 @@ func TestShareLinks_RoutesInEveryAuthMode_FollowTheStandardGuards(t *testing.T) 
 		callers  []caller
 	}{
 		{name: "auth disabled", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.AuthDisabled = true }, callers: []caller{
-			{name: "public editor", addr: untrustedAddr, csrf: true, want: allowed},
+			{name: "public editor", addr: untrustedAddr, csrf: true, want: asEditor},
 			{name: "public editor without CSRF", addr: untrustedAddr, want: withoutCSRF},
 		}},
 		{name: "public read access", override: func(o *httpinternal.RouterOptions, _ *wiki.Wiki) { o.PublicAccess = publicaccess.Fixed(true) }, callers: []caller{
 			{name: "anonymous", addr: untrustedAddr, csrf: true, want: all(http.StatusUnauthorized)},
 		}},
 		{name: "proxy auth", override: proxy, callers: []caller{
-			{name: "proxy editor", addr: trustedAddr, headers: map[string]string{"Remote-User": "editor"}, csrf: true, want: allowed},
-			{name: "proxy admin", addr: trustedAddr, headers: map[string]string{"Remote-User": "admin"}, csrf: true, want: allowed},
+			{name: "proxy editor", addr: trustedAddr, headers: map[string]string{"Remote-User": "editor"}, csrf: true, want: asEditor},
+			{name: "proxy admin", addr: trustedAddr, headers: map[string]string{"Remote-User": "admin"}, csrf: true, want: asAdmin},
 			{name: "proxy viewer", addr: trustedAddr, headers: map[string]string{"Remote-User": "viewer"}, csrf: true, want: all(http.StatusForbidden)},
 			{name: "auto-created proxy user", addr: trustedAddr, headers: map[string]string{"Remote-User": "new-person"}, csrf: true, want: all(http.StatusForbidden)},
 			{name: "proxy editor header from an untrusted address", addr: untrustedAddr, headers: map[string]string{"Remote-User": "editor"}, csrf: true, want: all(http.StatusUnauthorized)},

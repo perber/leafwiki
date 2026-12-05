@@ -23,6 +23,24 @@ func (p fakePages) FindPageByID(id string) (*tree.PageNode, error) {
 	return nil, tree.ErrPageNotFound
 }
 
+// fakeRoutes resolves the routes it holds; a missing ID is a deleted page,
+// and failing makes every lookup fail with that error.
+type fakeRoutes struct {
+	entries map[string]tree.RouteEntry
+	failing error
+}
+
+func (r *fakeRoutes) RouteByID(id string) (tree.RouteEntry, error) {
+	if r.failing != nil {
+		return tree.RouteEntry{}, r.failing
+	}
+	entry, ok := r.entries[id]
+	if !ok {
+		return tree.RouteEntry{}, tree.ErrPageNotFound
+	}
+	return entry, nil
+}
+
 // countingCreator passes creates on to a real share link service and counts
 // the links it stored.
 type countingCreator struct {
@@ -45,6 +63,8 @@ type testDeps struct {
 	create *CreateShareLinkUseCase
 	list   *ListPageShareLinksUseCase
 	revoke *RevokeShareLinkUseCase
+	routes *fakeRoutes
+	all    *ListShareLinksUseCase
 }
 
 func newTestDeps(t *testing.T) *testDeps {
@@ -56,11 +76,17 @@ func newTestDeps(t *testing.T) *testDeps {
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
 	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, nil)
 	links := &countingCreator{links: svc}
+	routes := &fakeRoutes{entries: map[string]tree.RouteEntry{
+		"page-1": {ID: "page-1", Title: "Page 1", RoutePath: "docs/page-1"},
+		"page-2": {ID: "page-2", Title: "Page 2", RoutePath: "page-2"},
+	}}
 	return &testDeps{
 		links:  links,
 		create: NewCreateShareLinkUseCase(links),
 		list:   NewListPageShareLinksUseCase(svc),
 		revoke: NewRevokeShareLinkUseCase(svc),
+		routes: routes,
+		all:    NewListShareLinksUseCase(svc, routes),
 	}
 }
 
@@ -261,5 +287,79 @@ func TestRevokeShareLinkUseCase_UnknownLink_IsNotFound(t *testing.T) {
 	err := d.revoke.Execute(context.Background(), RevokeShareLinkInput{ID: "missing", RevokedBy: "editor-1"})
 	if errorCode(err) != sharing.ErrCodeShareLinkNotFound {
 		t.Fatalf("err = %v, want %s", err, sharing.ErrCodeShareLinkNotFound)
+	}
+}
+
+// Every link is listed with its page; a link whose page is gone is dangling,
+// which wins over expired, and carries no page.
+func TestListShareLinksUseCase_Status_FollowsTheClockAndThePage(t *testing.T) {
+	d := newTestDeps(t)
+	expires := time.Now().Add(time.Hour)
+	expiring := d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", ExpiresAt: &expires, CreatedBy: "editor-1"})
+	permanent := d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	danglingExpiring := d.mustCreate(t, CreateShareLinkInput{PageID: "page-2", ExpiresAt: &expires, CreatedBy: "editor-1"})
+	dangling := d.mustCreate(t, CreateShareLinkInput{PageID: "page-2", CreatedBy: "editor-1"})
+	delete(d.routes.entries, "page-2")
+
+	tests := []struct {
+		name string
+		now  time.Time
+		want map[string]ShareLinkStatus
+	}{
+		{name: "before the expiry", now: expires.Add(-time.Second), want: map[string]ShareLinkStatus{
+			expiring.Link.Link.ID: StatusActive, permanent.Link.Link.ID: StatusActive,
+			danglingExpiring.Link.Link.ID: StatusDangling, dangling.Link.Link.ID: StatusDangling,
+		}},
+		{name: "at the expiry", now: expires, want: map[string]ShareLinkStatus{
+			expiring.Link.Link.ID: StatusExpired, permanent.Link.Link.ID: StatusActive,
+			danglingExpiring.Link.Link.ID: StatusDangling, dangling.Link.Link.ID: StatusDangling,
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d.all.now = func() time.Time { return tc.now }
+			out, err := d.all.Execute(context.Background(), ListShareLinksInput{})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if len(out.Links) != len(tc.want) {
+				t.Fatalf("links = %+v, want all %d links", out.Links, len(tc.want))
+			}
+			for _, entry := range out.Links {
+				if want, ok := tc.want[entry.Link.ID]; !ok || entry.Status != want {
+					t.Errorf("status of %s = %q, want %q (listed: %v)", entry.Link.ID, entry.Status, want, ok)
+				}
+				switch {
+				case entry.Status == StatusDangling && entry.Page != nil:
+					t.Errorf("dangling link %s has page %+v, want none", entry.Link.ID, entry.Page)
+				case entry.Status != StatusDangling && (entry.Page == nil || entry.Page.RoutePath != "docs/page-1" || entry.Page.Title != "Page 1"):
+					t.Errorf("page of %s = %+v, want page-1's route", entry.Link.ID, entry.Page)
+				}
+			}
+		})
+	}
+}
+
+func TestListShareLinksUseCase_NoLinks_IsEmptyNotNil(t *testing.T) {
+	d := newTestDeps(t)
+
+	out, err := d.all.Execute(context.Background(), ListShareLinksInput{})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if out.Links == nil || len(out.Links) != 0 {
+		t.Errorf("links = %#v, want an empty, non-nil list", out.Links)
+	}
+}
+
+// Only a missing page makes a link dangling; any other tree failure (an
+// unloaded tree) fails the list instead of mislabelling every link.
+func TestListShareLinksUseCase_TreeFailure_Propagates(t *testing.T) {
+	d := newTestDeps(t)
+	d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	d.routes.failing = tree.ErrTreeNotLoaded
+
+	if out, err := d.all.Execute(context.Background(), ListShareLinksInput{}); !errors.Is(err, tree.ErrTreeNotLoaded) || out != nil {
+		t.Fatalf("Execute = %+v, %v; want ErrTreeNotLoaded", out, err)
 	}
 }
