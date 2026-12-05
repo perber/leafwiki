@@ -101,7 +101,7 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 // handleCreateShareLink handles POST /api/pages/:id/share-links
 //
 //	@Summary		Create a share link
-//	@Description	Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). While an admin has switched share links off, no link can be created (403 share_link_disabled). Pinned off by --enable-share-links=false, the route does not exist (404).
 //	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
 //	@Tags			share-links
 //	@Accept			json
@@ -111,7 +111,7 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 //	@Success		201		{object}	CreatedShareLinkResponse	"The link and its token"
 //	@Failure		400		{object}	dto.ErrorResponse			"Malformed body (code share_link_invalid_request), an expiry that is not an RFC 3339 timestamp in the future (code share_link_invalid_expiry), includeChildren without confirmSubtree (code share_link_missing_subtree_confirmation), or an unknown page or the tree root (code share_link_invalid_page)"
 //	@Failure		401		{object}	dto.LegacyError				"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
-//	@Failure		403		{object}	dto.LegacyError				"Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer"
+//	@Failure		403		{object}	object						"Share links switched off: an ErrorResponse (code share_link_disabled). Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer: a LegacyError from the middleware. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
 //	@Failure		429		{object}	dto.LegacyError				"API-key attempts throttled"
 //	@Failure		500		{object}	object						"Creating the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object."
 //	@Failure		503		{object}	object						"A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object."
@@ -159,7 +159,7 @@ func (r *Routes) handleCreateShareLink(c *gin.Context) {
 // handleListPageShareLinks handles GET /api/pages/:id/share-links
 //
 //	@Summary		List a page's share links
-//	@Description	Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
 //	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Public access does not open it. With authentication disabled (--disable-auth) the public editor may use it.
 //	@Tags			share-links
 //	@Produce		json
@@ -183,7 +183,7 @@ func (r *Routes) handleListPageShareLinks(c *gin.Context) {
 // handleRevokeShareLink handles DELETE /api/share-links/:id
 //
 //	@Summary		Revoke a share link
-//	@Description	Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
 //	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
 //	@Tags			share-links
 //	@Param			id	path	string	true	"Share link ID"
@@ -210,7 +210,7 @@ func (r *Routes) handleRevokeShareLink(c *gin.Context) {
 // handleListShareLinks handles GET /api/share-links
 //
 //	@Summary		List all share links
-//	@Description	Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Requires --enable-share-links; without it the route does not exist (404).
+//	@Description	Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
 //	@Description	Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
 //	@Tags			share-links
 //	@Produce		json
