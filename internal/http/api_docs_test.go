@@ -776,35 +776,54 @@ func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
 	}
 }
 
-// Creating a share link is a session-only editor write behind APIAuthGroup:
-// no BearerAuth, flat 401/403/429 from the middleware, and 500/503 that are
-// localized from the handler (or the restore write gate) or flat from the
-// middleware.
-func TestAPIDocs_ShareLinks_DescribeCreate(t *testing.T) {
-	create := opSpec{
-		method:              "post",
-		path:                "/pages/{id}/share-links",
-		tag:                 "share-links",
-		onlyOperation:       true,
-		descriptionMentions: []string{"editors and admins", "browser-session only", "--enable-share-links", "csrf", "confirmsubtree", "no-store"},
-		pathParams:          map[string]queryParam{"id": {"string", true}},
-		bodyRef:             "sharelinks.CreateShareLinkRequest",
-		okStatus:            "201",
-		okRef:               "sharelinks.CreatedShareLinkResponse",
-		okProps:             map[string]string{"link": "", "token": "string"},
-		refs:                map[string]string{"400": "ErrorResponse", "401": "LegacyError", "403": "LegacyError", "429": "LegacyError"},
-		broad:               map[string][]string{"500": {"ErrorResponse", "LegacyError"}, "503": {"ErrorResponse", "LegacyError"}},
-		absent:              []string{"200", "404"},
-	}
-	doc := readAPIDocument(t, "swagger.json")
-	assertOperation(t, doc, create)
+// shareLinkProps are the properties of a share link in every management answer.
+var shareLinkProps = map[string]string{
+	"id": "string", "pageId": "string", "includeChildren": "boolean", "createdBy": "",
+	"createdAt": "string", "expiresAt": "string", "status": "string",
+}
 
-	assertProperties(t, docObject(t, doc, "definitions", "sharelinks.CreateShareLinkRequest"), map[string]string{
-		"includeChildren": "boolean", "confirmSubtree": "boolean", "expiresAt": "string",
-	})
-	assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse"), map[string]string{
-		"id": "string", "pageId": "string", "includeChildren": "boolean", "createdBy": "",
-		"createdAt": "string", "expiresAt": "string", "status": "string",
+// managedShareLinkOp is the spec of a share link management route: a
+// session-only editor route behind APIAuthGroup, so no BearerAuth, flat
+// 401/403/429 from the middleware, and 500/503 that are localized from the
+// handler (or the restore write gate) or flat from the middleware.
+func managedShareLinkOp(method, path string) opSpec {
+	return opSpec{
+		method:              method,
+		path:                path,
+		tag:                 "share-links",
+		descriptionMentions: []string{"editors and admins", "browser-session only", "--enable-share-links"},
+		pathParams:          map[string]queryParam{"id": {"string", true}},
+		refs:                map[string]string{"401": "LegacyError", "403": "LegacyError", "429": "LegacyError"},
+		broad:               map[string][]string{"500": {"ErrorResponse", "LegacyError"}, "503": {"ErrorResponse", "LegacyError"}},
+	}
+}
+
+func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
+	create := managedShareLinkOp("post", "/pages/{id}/share-links")
+	create.descriptionMentions = append(create.descriptionMentions, "csrf", "confirmsubtree", "no-store")
+	create.bodyRef = "sharelinks.CreateShareLinkRequest"
+	create.okStatus = "201"
+	create.okRef = "sharelinks.CreatedShareLinkResponse"
+	create.okProps = map[string]string{"link": "", "token": "string"}
+	create.refs["400"] = "ErrorResponse"
+	create.absent = []string{"200", "404"}
+
+	list := managedShareLinkOp("get", "/pages/{id}/share-links")
+	list.descriptionMentions = append(list.descriptionMentions, "public access does not open it", "newest first")
+	list.arrayOf = "sharelinks.ShareLinkResponse"
+	list.arrayOfProps = shareLinkProps
+	list.absent = []string{"400", "404"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{create, list} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	t.Run("nested models", func(t *testing.T) {
+		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.CreateShareLinkRequest"), map[string]string{
+			"includeChildren": "boolean", "confirmSubtree": "boolean", "expiresAt": "string",
+		})
+		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse"), shareLinkProps)
 	})
 }
 
@@ -1212,6 +1231,7 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 	for _, want := range []apiRoute{
 		{"GET", "/api/pages/{id}/revisions"},
 		{"POST", "/api/pages/{id}/share-links"},
+		{"GET", "/api/pages/{id}/share-links"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},
