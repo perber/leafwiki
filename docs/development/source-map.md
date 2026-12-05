@@ -112,8 +112,10 @@ filesystem-canonical (`tree`, `revision`) and SQLite-derived (`links`, `tags`, `
 - **`internal/core/settings`** — shared persistence primitive for the small JSON settings files
   in the data directory (`branding.json`, `public-access.json`, …). `value.go` defines
   `Value[T]` with two implementations: `Managed[T]` (changeable at runtime, persisted) and
-  `Fixed[T]` (pinned by a flag/env var; `Put` returns `ErrEnvManaged`). The SQLite stores are not
-  covered by this.
+  `Fixed[T]` (pinned by a flag/env var; `Put` returns `ErrEnvManaged`). `toggle.go` builds the
+  boolean on/off switch on top of it (`NewToggle` file-backed, missing file at start = off, mode 0600;
+  `NewFixedToggle` pinned), used by `internal/publicaccess`. The SQLite stores are not covered by
+  this.
   Deliberately separate from the SMTP token machinery below.
 - **`internal/core/email`** — optional SMTP integration (`--smtp-host`/etc., CLI/ENV-only —
   [ADR-0011: SMTP as a CLI/ENV-Only Optional Feature](./adr/0011-smtp-cli-env-optional-feature.md)): `config.go` (`Config.Enabled()` =
