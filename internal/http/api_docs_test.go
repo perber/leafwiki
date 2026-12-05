@@ -19,7 +19,6 @@ import (
 	"time"
 
 	coreauth "github.com/perber/wiki/internal/core/auth"
-	"github.com/perber/wiki/internal/core/settings"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/http/dto"
 	authmw "github.com/perber/wiki/internal/http/middleware/auth"
@@ -1275,14 +1274,6 @@ func newAPIDocsRouter(t *testing.T) (*wiki.Wiki, *httpinternal.Router) {
 func newAPIDocsRouterWith(t *testing.T, override func(*httpinternal.RouterOptions, *wiki.Wiki)) (*wiki.Wiki, *httpinternal.Router) {
 	t.Helper()
 	storageDir := t.TempDir()
-	// Share links as an admin switches them on, so the switch route works too.
-	shareLinks, err := settings.NewToggle(storageDir, "share-links.json")
-	if err != nil {
-		t.Fatalf("NewToggle: %v", err)
-	}
-	if err := shareLinks.Set(true); err != nil {
-		t.Fatalf("switch share links on: %v", err)
-	}
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
 		StorageDir:             storageDir,
 		AdminPassword:          "adminpassword",
@@ -1291,7 +1282,8 @@ func newAPIDocsRouterWith(t *testing.T, override func(*httpinternal.RouterOption
 		RefreshTokenTimeout:    7 * 24 * time.Hour,
 		EnableRevision:         true,
 		EnableAPIKeyManagement: true,
-		ShareLinks:             shareLinks,
+		// Switched on by an admin, not pinned, so the switch route works too.
+		ShareLinks: switchedOnShareLinks(t, storageDir),
 	})
 	if err != nil {
 		t.Fatalf("Failed to create wiki instance: %v", err)

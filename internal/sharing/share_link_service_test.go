@@ -34,15 +34,16 @@ func (s *testSwitch) Enabled() bool { return !s.off }
 
 func newTestService(t *testing.T) *ShareLinkService {
 	t.Helper()
-	svc, _ := newSwitchableTestService(t)
+	svc, _ := newSwitchableTestService(t, nil)
 	return svc
 }
 
-// newSwitchableTestService is newTestService with the switch, which starts on.
-func newSwitchableTestService(t *testing.T) (*ShareLinkService, *testSwitch) {
+// newSwitchableTestService is newTestService with the switch, which starts
+// on, logging to log (nil = the default logger).
+func newSwitchableTestService(t *testing.T, log *slog.Logger) (*ShareLinkService, *testSwitch) {
 	t.Helper()
 	sw := &testSwitch{}
-	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true, "page-2": true}, sw, nil)
+	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true, "page-2": true}, sw, log)
 	svc.now = func() time.Time { return testNow }
 	return svc, sw
 }
@@ -386,8 +387,7 @@ func TestShareLinkService_Lifecycle_RevokeTwiceAndClosedStore(t *testing.T) {
 func TestShareLinkService_NeverLogsOrReportsTheToken(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true}, &testSwitch{}, log)
-	svc.now = func() time.Time { return testNow }
+	svc, _ := newSwitchableTestService(t, log)
 	ctx := context.Background()
 
 	link, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
@@ -485,7 +485,7 @@ func TestShareLinkService_List_ReturnsLinksNewestFirst(t *testing.T) {
 func TestShareLinkService_Revoke_LogsWhoRevoked(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true}, &testSwitch{}, log)
+	svc, _ := newSwitchableTestService(t, log)
 	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
 
 	if err := svc.Revoke(context.Background(), RevokeShareLinkInput{ID: link.ID, RevokedBy: "admin-1"}); err != nil {
@@ -501,7 +501,7 @@ func TestShareLinkService_Revoke_LogsWhoRevoked(t *testing.T) {
 // asking the store (a restore in progress would otherwise tell the two apart);
 // switched back on, the link works again.
 func TestShareLinkService_Resolve_SwitchedOffAnswersLikeAnUnknownToken(t *testing.T) {
-	svc, sw := newSwitchableTestService(t)
+	svc, sw := newSwitchableTestService(t, nil)
 	ctx := context.Background()
 	_, valid := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
 	_, unknownErr := svc.Resolve(ctx, tokenPrefix+strings.Repeat("A", tokenLength-len(tokenPrefix)))
@@ -536,7 +536,7 @@ func TestShareLinkService_Resolve_SwitchedOffAnswersLikeAnUnknownToken(t *testin
 // Switched off, no link can be created; the links that exist stay listed and
 // revocable.
 func TestShareLinkService_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing.T) {
-	svc, sw := newSwitchableTestService(t)
+	svc, sw := newSwitchableTestService(t, nil)
 	ctx := context.Background()
 	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
 	sw.off = true
