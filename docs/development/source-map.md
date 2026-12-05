@@ -169,8 +169,9 @@ resync-derived state.
   [ADR-0015](./adr/0015-scoped-read-boundary.md).
 - **`internal/sharing`** — share links (#1252, experimental, `--enable-share-links`):
   `share_link_store.go` (`share_links.db`, own file, real state, part of full backup/restore;
-  only a SHA-256 hash of each token is stored), `share_link_service.go` (create, revoke,
-  resolve a token to a `Grant`; unknown, malformed, expired and revoked tokens all give
+  only a SHA-256 hash of each token is stored; the list queries never select it),
+  `share_link_service.go` (create, list a page's links, revoke with the revoking user
+  in the log, resolve a token to a `Grant`; unknown, malformed, expired and revoked tokens all give
   `share_link_not_found`), `token.go` (256-bit `lws_` tokens). What a resolved link may read is
   decided by the scoped read layer (`internal/scopedread`, ADR-0015).
 - **`internal/pagedisplay`** — the instance-wide page display settings behind the admin
@@ -332,11 +333,15 @@ shape for that domain.
   registered at boot only when share links are enabled; a runtime admin switch would move that
   decision into a provider checked per request.
 - **`internal/wiki/sharelinks`** — managing share links (#1252, `--enable-share-links`):
-  `POST /api/pages/{id}/share-links` for editors and admins in a browser session
-  (`RequireCookieSession`, API keys get 403). The create use case refuses a subtree link without
-  `confirmSubtree`; the answer is an allow-listed DTO (`api_types.go`) with the token, the only
-  time it is returned, and is never cached. Registered next to `shares`, only when share links
-  are enabled.
+  `POST`/`GET /api/pages/{id}/share-links` and `DELETE /api/share-links/{id}` for editors and
+  admins in a browser session (`RequireCookieSession`, API keys get 403); any editor or admin
+  may revoke any link. The create use case refuses a subtree link without `confirmSubtree`.
+  Responses are allow-listed DTOs (`api_types.go`) that never carry the token hash; the token
+  is only in the create answer, which is never cached. Every link carries `creatorKind`
+  (`user`, `publicEditor` for links created under `--disable-auth`, which keep working after
+  authentication is enabled, `deletedUser`, or `unknown` when the user lookup failed),
+  computed in one mapper (`creatorOf`). Registered next to `shares`, only when share links are
+  enabled.
 - **`internal/wiki/apikeys`** — API key CRUD HTTP surface over `core/auth`'s `APIKeyService`.
 - **`internal/wiki/assets`** — per-page asset upload/list/delete HTTP surface over
   `core/assets`.
