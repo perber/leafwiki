@@ -46,7 +46,7 @@ filesystem-canonical (`tree`, `revision`) and SQLite-derived (`links`, `tags`, `
   is the one component allowed to mutate the tree: create/move/delete/copy pages and sections.
   `tree_service.go` holds the type, its lifecycle and the lock helpers; mutations live in
   `tree_mutations.go`, reads in `tree_reads.go` (including the locked route reads `PageRoutes`,
-  `ChildRoutes` and `SubtreeRoutes`), the lookup indexes in `tree_index.go`.
+  `ChildRoutes`, `SubtreeRoutes` and `RouteByID`, which never resolves the tree root), the lookup indexes in `tree_index.go`.
   `node_store.go` holds the `NodeStore` type, page reads and the path/metadata helpers;
   `node_store_reconstruct.go` rebuilds the tree from disk (walks `root/`, reads `leafwiki_id`
   frontmatter); `node_store_write.go` holds the file write paths.
@@ -170,7 +170,7 @@ resync-derived state.
 - **`internal/sharing`** — share links (#1252, experimental, `--enable-share-links`):
   `share_link_store.go` (`share_links.db`, own file, real state, part of full backup/restore;
   only a SHA-256 hash of each token is stored; the list queries never select it),
-  `share_link_service.go` (create, list a page's links, revoke with the revoking user
+  `share_link_service.go` (create, list a page's or all links, revoke with the revoking user
   in the log, resolve a token to a `Grant`; unknown, malformed, expired and revoked tokens all give
   `share_link_not_found`), `token.go` (256-bit `lws_` tokens). What a resolved link may read is
   decided by the scoped read layer (`internal/scopedread`, ADR-0015).
@@ -335,7 +335,10 @@ shape for that domain.
 - **`internal/wiki/sharelinks`** — managing share links (#1252, `--enable-share-links`):
   `POST`/`GET /api/pages/{id}/share-links` and `DELETE /api/share-links/{id}` for editors and
   admins in a browser session (`RequireCookieSession`, API keys get 403); any editor or admin
-  may revoke any link. The create use case refuses a subtree link without `confirmSubtree`.
+  may revoke any link. `GET /api/share-links` lists every link for admins only
+  (`RequireAdmin`, so 403 with `--disable-auth`) with its page's title and path from
+  `RouteByID`; a link whose page was deleted stays listed as `dangling`, without a page.
+  The create use case refuses a subtree link without `confirmSubtree`.
   Responses are allow-listed DTOs (`api_types.go`) that never carry the token hash; the token
   is only in the create answer, which is never cached. Every link carries `creatorKind`
   (`user`, `publicEditor` for links created under `--disable-auth`, which keep working after
