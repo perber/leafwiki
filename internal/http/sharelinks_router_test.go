@@ -41,16 +41,21 @@ type shareLinksFixture struct {
 
 func newShareLinksFixture(t *testing.T) *shareLinksFixture {
 	t.Helper()
-	return newShareLinksFixtureWith(t, func(storageDir string) *settings.Toggle {
-		sw, err := settings.NewToggle(storageDir, "share-links.json")
-		if err != nil {
-			t.Fatalf("NewToggle: %v", err)
-		}
-		if err := sw.Set(true); err != nil {
-			t.Fatalf("switch share links on: %v", err)
-		}
-		return sw
-	})
+	return newShareLinksFixtureWith(t, func(storageDir string) *settings.Toggle { return switchedOnShareLinks(t, storageDir) })
+}
+
+// switchedOnShareLinks is the share links switch in storageDir as an admin
+// switched it on, so tests can switch it off again.
+func switchedOnShareLinks(t *testing.T, storageDir string) *settings.Toggle {
+	t.Helper()
+	sw, err := settings.NewToggle(storageDir, "share-links.json")
+	if err != nil {
+		t.Fatalf("NewToggle: %v", err)
+	}
+	if err := sw.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
+	return sw
 }
 
 // newShareLinksFixtureWith is newShareLinksFixture with another switch, e.g.
@@ -239,7 +244,7 @@ func TestShareLinks_RoutesWithAPIKeyOrWithoutCSRF_Are403(t *testing.T) {
 	}
 }
 
-func TestShareLinks_RoutesWithShareLinksOff_Are404(t *testing.T) {
+func TestShareLinks_RoutesWithShareLinksPinnedOff_Are404(t *testing.T) {
 	w := createWikiTestInstance(t)
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
 	router := newTestRouter(w, nil)
@@ -254,7 +259,7 @@ func TestShareLinks_RoutesWithShareLinksOff_Are404(t *testing.T) {
 		{http.MethodPut, shareLinksSwitchURL},
 	} {
 		if rec := session.send(router, target.method, target.url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
-			t.Errorf("%s %s = %d, want 404 with share links off", target.method, target.url, rec.Code)
+			t.Errorf("%s %s = %d, want 404 with share links pinned off", target.method, target.url, rec.Code)
 		}
 	}
 }

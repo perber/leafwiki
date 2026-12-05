@@ -37,13 +37,7 @@ type sharesFixture struct {
 func newSharesFixture(t *testing.T) *sharesFixture {
 	t.Helper()
 	storageDir := t.TempDir()
-	sw, err := settings.NewToggle(storageDir, "share-links.json")
-	if err != nil {
-		t.Fatalf("NewToggle: %v", err)
-	}
-	if err := sw.Set(true); err != nil {
-		t.Fatalf("switch share links on: %v", err)
-	}
+	sw := switchedOnShareLinks(t, storageDir)
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
 		StorageDir:          storageDir,
 		AdminPassword:       "adminpassword",
@@ -216,7 +210,7 @@ func TestShares_GetSharedPage_LimitsFailedLookupsPerClient(t *testing.T) {
 	}
 }
 
-func TestShares_Routes_AbsentWhenShareLinksAreOff(t *testing.T) {
+func TestShares_Routes_AbsentWhenShareLinksArePinnedOff(t *testing.T) {
 	w := createWikiTestInstance(t)
 	t.Cleanup(func() { _ = w.Close() })
 	router := newTestRouter(w, nil)
@@ -225,7 +219,7 @@ func TestShares_Routes_AbsentWhenShareLinksAreOff(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/shared/lws_"+strings.Repeat("A", 43)+"/page", nil))
 
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 with share links off", rec.Code)
+		t.Fatalf("status = %d, want 404 with share links pinned off", rec.Code)
 	}
 }
 

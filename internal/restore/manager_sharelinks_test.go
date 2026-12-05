@@ -40,49 +40,106 @@ func createShareLink(t *testing.T, svc *sharing.ShareLinkService, pageID string)
 	return token
 }
 
-// A snapshot captures share_links.db and a live restore swaps it in: links
-// from the snapshot work afterwards (same tokens), links created only on the
-// live instance are gone, as with every other state store (ADR-0015).
-func TestManager_Restore_HappyPath_PreservesShareLinks(t *testing.T) {
+// newSnapshotSource returns a data directory with one page and the snapshot
+// admin, for buildSnapshot.
+func newSnapshotSource(t *testing.T) string {
+	t.Helper()
 	src := t.TempDir()
 	test_utils.WriteFile(t, src, "root/welcome.md", "# Snapshot content\n")
 	createRealUsersDB(t, src, "snapshot-admin", "snapshot-admin@example.com", "snapshot-password-123")
-	snapshotLinks := newShareLinkService(t, src)
-	snapshotToken := createShareLink(t, snapshotLinks, "snapshot-page")
+	return src
+}
 
-	snapshotMgr := snapshotSvc.NewManager(snapshotSvc.Config{
-		BackupsDir:   filepath.Join(src, "backups"),
-		RootDir:      filepath.Join(src, "root"),
-		UsersDBPath:  filepath.Join(src, "users.db"),
-		StateDBPaths: []string{filepath.Join(src, "share_links.db")},
-		WikiVersion:  "v1.0.0",
-	})
-	if err := snapshotMgr.RunOnce(context.Background()); err != nil {
+// buildSnapshot snapshots src, its root and users.db plus whatever cfg adds,
+// and returns the manager and the snapshot's ID.
+func buildSnapshot(t *testing.T, src string, cfg snapshotSvc.Config) (*snapshotSvc.Manager, string) {
+	t.Helper()
+	cfg.BackupsDir = filepath.Join(src, "backups")
+	cfg.RootDir = filepath.Join(src, "root")
+	cfg.UsersDBPath = filepath.Join(src, "users.db")
+	cfg.WikiVersion = "v1.0.0"
+	m := snapshotSvc.NewManager(cfg)
+	if err := m.RunOnce(context.Background()); err != nil {
 		t.Fatalf("failed to build fixture snapshot: %v", err)
 	}
-	entries, err := snapshotMgr.List()
+	entries, err := m.List()
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("expected 1 fixture snapshot, got %v (err=%v)", entries, err)
 	}
+	return m, entries[0].ID
+}
 
+// shareLinksSnapshot builds a snapshot whose share_links.db holds one link to
+// snapshot-page, and returns the link's token too.
+func shareLinksSnapshot(t *testing.T) (m *snapshotSvc.Manager, id, token string) {
+	t.Helper()
+	src := newSnapshotSource(t)
+	token = createShareLink(t, newShareLinkService(t, src), "snapshot-page")
+	m, id = buildSnapshot(t, src, snapshotSvc.Config{StateDBPaths: []string{filepath.Join(src, "share_links.db")}})
+	return m, id, token
+}
+
+// shareLinksSwitchSnapshot builds a snapshot whose share-links.json holds
+// content; "" leaves the file out, as in a snapshot taken before the switch
+// existed.
+func shareLinksSwitchSnapshot(t *testing.T, content string) (*snapshotSvc.Manager, string) {
+	t.Helper()
+	src := newSnapshotSource(t)
+	if content != "" {
+		test_utils.WriteFile(t, src, "share-links.json", content)
+	}
+	return buildSnapshot(t, src, snapshotSvc.Config{SettingsFiles: []string{filepath.Join(src, "share-links.json")}})
+}
+
+// newLiveDataDir returns the live data directory a test restores into, with
+// the live admin.
+func newLiveDataDir(t *testing.T) string {
+	t.Helper()
 	dataDir := t.TempDir()
 	createRealUsersDB(t, dataDir, "live-admin", "live-admin@example.com", "live-password-123")
-	liveLinks := newShareLinkService(t, dataDir)
-	liveToken := createShareLink(t, liveLinks, "live-page")
+	return dataDir
+}
 
-	manager := NewManager(Config{
-		SnapshotManager: snapshotMgr,
-		DataDir:         dataDir,
-		WikiVersion:     "v1.0.0",
-		WriteGate:       NewWriteGate(),
-		Stores:          []LiveStore{{File: "share_links.db", Store: liveLinks}},
-	})
-	if err := manager.TriggerRestore(entries[0].ID); err != nil {
+// restoreSnapshot restores id into cfg.DataDir with cfg's stores and
+// reloadables, and fails the test unless the restore succeeds.
+func restoreSnapshot(t *testing.T, m *snapshotSvc.Manager, id string, cfg Config) {
+	t.Helper()
+	cfg.SnapshotManager = m
+	cfg.WikiVersion = "v1.0.0"
+	cfg.WriteGate = NewWriteGate()
+	manager := NewManager(cfg)
+	if err := manager.TriggerRestore(id); err != nil {
 		t.Fatalf("TriggerRestore failed: %v", err)
 	}
 	if status := waitForRestoreDone(t, manager); status.Error != "" {
 		t.Fatalf("expected successful restore, got error: %s", status.Error)
 	}
+}
+
+// runtimeShareLinksSwitch is the share links switch an admin set to enabled
+// in dataDir.
+func runtimeShareLinksSwitch(t *testing.T, dataDir string, enabled bool) *settings.Toggle {
+	t.Helper()
+	toggle, err := settings.NewToggle(dataDir, "share-links.json")
+	if err != nil {
+		t.Fatalf("NewToggle: %v", err)
+	}
+	if err := toggle.Set(enabled); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	return toggle
+}
+
+// A snapshot captures share_links.db and a live restore swaps it in: links
+// from the snapshot work afterwards (same tokens), links created only on the
+// live instance are gone, as with every other state store (ADR-0015).
+func TestManager_Restore_HappyPath_PreservesShareLinks(t *testing.T) {
+	m, id, snapshotToken := shareLinksSnapshot(t)
+	dataDir := newLiveDataDir(t)
+	liveLinks := newShareLinkService(t, dataDir)
+	liveToken := createShareLink(t, liveLinks, "live-page")
+
+	restoreSnapshot(t, m, id, Config{DataDir: dataDir, Stores: []LiveStore{{File: "share_links.db", Store: liveLinks}}})
 
 	grant, err := liveLinks.Resolve(context.Background(), snapshotToken)
 	if err != nil {
@@ -96,97 +153,18 @@ func TestManager_Restore_HappyPath_PreservesShareLinks(t *testing.T) {
 	}
 }
 
-// The live instance runs with share links off (no store registered, no
+// The live instance runs with share links pinned off (no store registered, no
 // share_links.db) but the snapshot has the file: the restore must still put it
-// on disk, so enabling the flag later finds the snapshot's links.
-func TestManager_Restore_ShareLinksFlagOffLive_StillSwapsFileOnDisk(t *testing.T) {
-	src := t.TempDir()
-	test_utils.WriteFile(t, src, "root/welcome.md", "# Snapshot content\n")
-	createRealUsersDB(t, src, "snapshot-admin", "snapshot-admin@example.com", "snapshot-password-123")
-	snapshotLinks := newShareLinkService(t, src)
-	snapshotToken := createShareLink(t, snapshotLinks, "snapshot-page")
+// on disk, so allowing share links later finds the snapshot's links.
+func TestManager_Restore_ShareLinksPinnedOffLive_StillSwapsFileOnDisk(t *testing.T) {
+	m, id, snapshotToken := shareLinksSnapshot(t)
+	dataDir := newLiveDataDir(t)
 
-	snapshotMgr := snapshotSvc.NewManager(snapshotSvc.Config{
-		BackupsDir:   filepath.Join(src, "backups"),
-		RootDir:      filepath.Join(src, "root"),
-		UsersDBPath:  filepath.Join(src, "users.db"),
-		StateDBPaths: []string{filepath.Join(src, "share_links.db")},
-		WikiVersion:  "v1.0.0",
-	})
-	if err := snapshotMgr.RunOnce(context.Background()); err != nil {
-		t.Fatalf("failed to build fixture snapshot: %v", err)
-	}
-	entries, err := snapshotMgr.List()
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("expected 1 fixture snapshot, got %v (err=%v)", entries, err)
-	}
-
-	dataDir := t.TempDir()
-	createRealUsersDB(t, dataDir, "live-admin", "live-admin@example.com", "live-password-123")
-	manager := NewManager(Config{
-		SnapshotManager: snapshotMgr,
-		DataDir:         dataDir,
-		WikiVersion:     "v1.0.0",
-		WriteGate:       NewWriteGate(),
-	})
-	if err := manager.TriggerRestore(entries[0].ID); err != nil {
-		t.Fatalf("TriggerRestore failed: %v", err)
-	}
-	if status := waitForRestoreDone(t, manager); status.Error != "" {
-		t.Fatalf("expected successful restore, got error: %s", status.Error)
-	}
+	restoreSnapshot(t, m, id, Config{DataDir: dataDir})
 
 	restored := newShareLinkService(t, dataDir)
 	if _, err := restored.Resolve(context.Background(), snapshotToken); err != nil {
 		t.Fatalf("snapshot link must resolve from the swapped-in file: %v", err)
-	}
-}
-
-// shareLinksSwitchSnapshot builds a snapshot whose share-links.json holds
-// content; "" leaves the file out, as in a snapshot taken before the switch
-// existed.
-func shareLinksSwitchSnapshot(t *testing.T, content string) (*snapshotSvc.Manager, string) {
-	t.Helper()
-	src := t.TempDir()
-	test_utils.WriteFile(t, src, "root/welcome.md", "# Snapshot content\n")
-	createRealUsersDB(t, src, "snapshot-admin", "snapshot-admin@example.com", "snapshot-password-123")
-	switchFile := filepath.Join(src, "share-links.json")
-	if content != "" {
-		test_utils.WriteFile(t, src, "share-links.json", content)
-	}
-	m := snapshotSvc.NewManager(snapshotSvc.Config{
-		BackupsDir:    filepath.Join(src, "backups"),
-		RootDir:       filepath.Join(src, "root"),
-		UsersDBPath:   filepath.Join(src, "users.db"),
-		SettingsFiles: []string{switchFile},
-		WikiVersion:   "v1.0.0",
-	})
-	if err := m.RunOnce(context.Background()); err != nil {
-		t.Fatalf("failed to build fixture snapshot: %v", err)
-	}
-	entries, err := m.List()
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("expected 1 fixture snapshot, got %v (err=%v)", entries, err)
-	}
-	return m, entries[0].ID
-}
-
-// restoreWithReloadables restores id into dataDir with reloadables
-// registered and fails the test unless the restore succeeds.
-func restoreWithReloadables(t *testing.T, m *snapshotSvc.Manager, id, dataDir string, reloadables ...settings.Reloadable) {
-	t.Helper()
-	manager := NewManager(Config{
-		SnapshotManager: m,
-		DataDir:         dataDir,
-		WikiVersion:     "v1.0.0",
-		WriteGate:       NewWriteGate(),
-		Reloadables:     reloadables,
-	})
-	if err := manager.TriggerRestore(id); err != nil {
-		t.Fatalf("TriggerRestore failed: %v", err)
-	}
-	if status := waitForRestoreDone(t, manager); status.Error != "" {
-		t.Fatalf("expected successful restore, got error: %s", status.Error)
 	}
 }
 
@@ -201,14 +179,7 @@ func TestManager_Restore_ShareLinksSwitch_FollowsTheSnapshotUnlessPinned(t *test
 		wantEnabled bool
 	}{
 		{name: "runtime switch takes the snapshot's value", live: func(t *testing.T, dataDir string) *settings.Toggle {
-			toggle, err := settings.NewToggle(dataDir, "share-links.json")
-			if err != nil {
-				t.Fatalf("NewToggle: %v", err)
-			}
-			if err := toggle.Set(false); err != nil {
-				t.Fatalf("Set: %v", err)
-			}
-			return toggle
+			return runtimeShareLinksSwitch(t, dataDir, false)
 		}, wantEnabled: true},
 		{name: "pinned off stays off", live: func(*testing.T, string) *settings.Toggle { return settings.NewFixedToggle(false) }},
 		{name: "pinned on stays on", live: func(*testing.T, string) *settings.Toggle { return settings.NewFixedToggle(true) }, wantEnabled: true},
@@ -216,11 +187,10 @@ func TestManager_Restore_ShareLinksSwitch_FollowsTheSnapshotUnlessPinned(t *test
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m, id := shareLinksSwitchSnapshot(t, `{"enabled":true}`)
-			dataDir := t.TempDir()
-			createRealUsersDB(t, dataDir, "live-admin", "live-admin@example.com", "live-password-123")
+			dataDir := newLiveDataDir(t)
 			toggle := tc.live(t, dataDir)
 
-			restoreWithReloadables(t, m, id, dataDir, toggle)
+			restoreSnapshot(t, m, id, Config{DataDir: dataDir, Reloadables: []settings.Reloadable{toggle}})
 
 			if toggle.Enabled() != tc.wantEnabled {
 				t.Errorf("Enabled() = %v, want %v", toggle.Enabled(), tc.wantEnabled)
@@ -235,17 +205,10 @@ func TestManager_Restore_ShareLinksSwitch_FollowsTheSnapshotUnlessPinned(t *test
 // carries it and this only applies to older snapshots.
 func TestManager_Restore_SnapshotWithoutShareLinksSwitch_KeepsTheLiveSwitch(t *testing.T) {
 	m, id := shareLinksSwitchSnapshot(t, "")
-	dataDir := t.TempDir()
-	createRealUsersDB(t, dataDir, "live-admin", "live-admin@example.com", "live-password-123")
-	toggle, err := settings.NewToggle(dataDir, "share-links.json")
-	if err != nil {
-		t.Fatalf("NewToggle: %v", err)
-	}
-	if err := toggle.Set(true); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
+	dataDir := newLiveDataDir(t)
+	toggle := runtimeShareLinksSwitch(t, dataDir, true)
 
-	restoreWithReloadables(t, m, id, dataDir, toggle)
+	restoreSnapshot(t, m, id, Config{DataDir: dataDir, Reloadables: []settings.Reloadable{toggle}})
 
 	if !toggle.Enabled() {
 		t.Error("Enabled() = false, want the live value true")
