@@ -65,3 +65,12 @@ func toShareLinkResponse(entry ShareLinkEntry, users *coreauth.UserResolver) Sha
 	}
 	return resp
 }
+
+// toShareLinkResponses maps entries; an empty list stays an empty JSON array.
+func toShareLinkResponses(entries []ShareLinkEntry, users *coreauth.UserResolver) []ShareLinkResponse {
+	resp := make([]ShareLinkResponse, 0, len(entries))
+	for _, entry := range entries {
+		resp = append(resp, toShareLinkResponse(entry, users))
+	}
+	return resp
+}
