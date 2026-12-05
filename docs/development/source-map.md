@@ -114,7 +114,7 @@ filesystem-canonical (`tree`, `revision`) and SQLite-derived (`links`, `tags`, `
   `Value[T]` with two implementations: `Managed[T]` (changeable at runtime, persisted) and
   `Fixed[T]` (pinned by a flag/env var; `Put` returns `ErrEnvManaged`). `toggle.go` builds the
   boolean on/off switch on top of it (`NewToggle` file-backed, missing file at start = off, mode 0600;
-  `NewFixedToggle` pinned), used by `internal/publicaccess`. The SQLite stores are not covered by
+  `NewFixedToggle` pinned), used by `internal/publicaccess` and for the share links switch. The SQLite stores are not covered by
   this.
   Deliberately separate from the SMTP token machinery below.
 - **`internal/core/email`** — optional SMTP integration (`--smtp-host`/etc., CLI/ENV-only —
@@ -169,13 +169,17 @@ resync-derived state.
   the root, and `AssetReader`, which checks the scope before opening a page's asset. Out of scope,
   unknown and deleted pages are the same `ErrNotFound`.
   [ADR-0015](./adr/0015-scoped-read-boundary.md).
-- **`internal/sharing`** — share links (#1252, experimental, `--enable-share-links`):
+- **`internal/sharing`** — share links (#1252, experimental):
   `share_link_store.go` (`share_links.db`, own file, real state, part of full backup/restore;
   only a SHA-256 hash of each token is stored; the list queries never select it),
   `share_link_service.go` (create, list a page's or all links, revoke with the revoking user
   in the log, resolve a token to a `Grant`; unknown, malformed, expired and revoked tokens all give
-  `share_link_not_found`), `token.go` (256-bit `lws_` tokens). What a resolved link may read is
-  decided by the scoped read layer (`internal/scopedread`, ADR-0015).
+  `share_link_not_found`), `token.go` (256-bit `lws_` tokens). The service is the only reader of the "Allow share
+  links" switch (`Switch`, a `settings.Toggle` in `share-links.json`, `SwitchFile`, or pinned by
+  `--enable-share-links`): switched off, `Resolve` answers every token with `share_link_not_found`
+  before asking the store and `Create` answers `share_link_disabled` (403); listing and revoking keep
+  working. What a resolved link may read is decided by the scoped read layer
+  (`internal/scopedread`, ADR-0015).
 - **`internal/pagedisplay`** — the instance-wide page display settings behind the admin
   "Display" settings page (the "always show table of contents" flag, the page content
   width, an enum validated in `content_width.go`, the "show subpage count" flag and which page
@@ -325,16 +329,17 @@ shape for that domain.
   **`internal/wiki/links`** — thin HTTP slices over the matching top-level `internal/<name>`
   package (search query endpoint, tag listing/filter, property listing/filter, backlink/link-status
   endpoints respectively).
-- **`internal/wiki/shares`** — the public read surface of share links (#1252, `--enable-share-links`):
+- **`internal/wiki/shares`** — the public read surface of share links (#1252):
   `GET /api/shared/{token}/page`, `/pages/{id}`, `/tree` and `/assets/{pageId}/{name}` in a
   capability group ([ADR-0019](./adr/0019-capability-routes-without-identity.md)). The use cases
   resolve the token to a `sharing.Grant`, turn it into a `scopedread.ReadScope` (`resolveScope`)
   and read through `scopedread.PageReader`, `TreeReader` or `AssetReader`
   ([ADR-0015](./adr/0015-scoped-read-boundary.md)); every "no such link or page" is the same 404,
   and failed lookups on any of the routes count towards one per-client limit. The slice is
-  registered at boot only when share links are enabled; a runtime admin switch would move that
-  decision into a provider checked per request.
-- **`internal/wiki/sharelinks`** — managing share links (#1252, `--enable-share-links`):
+  registered unless `--enable-share-links=false` pins share links off; while an admin has
+  switched them off, `sharing` answers every link like an unknown one, so the routes need no
+  check of their own.
+- **`internal/wiki/sharelinks`** — managing share links (#1252):
   `POST`/`GET /api/pages/{id}/share-links` and `DELETE /api/share-links/{id}` for editors and
   admins in a browser session (`RequireCookieSession`, API keys get 403); any editor or admin
   may revoke any link. `GET /api/share-links` lists every link for admins only
@@ -345,8 +350,11 @@ shape for that domain.
   is only in the create answer, which is never cached. Every link carries `creatorKind`
   (`user`, `publicEditor` for links created under `--disable-auth`, which keep working after
   authentication is enabled, `deletedUser`, or `unknown` when the user lookup failed),
-  computed in one mapper (`creatorOf`). Registered next to `shares`, only when share links are
-  enabled.
+  computed in one mapper (`creatorOf`). `PUT /api/admin/settings/share-links` switches share
+  links on or off for admins in a browser session (`SetShareLinksEnabledUseCase`; 409
+  `share_link_env_managed` when `--enable-share-links` pins them); it shares the
+  `/api/admin/settings` prefix with `instancesettings`. Registered next to `shares`, unless share
+  links are pinned off.
 - **`internal/wiki/apikeys`** — API key CRUD HTTP surface over `core/auth`'s `APIKeyService`.
 - **`internal/wiki/assets`** — per-page asset upload/list/delete HTTP surface over
   `core/assets`.
@@ -363,7 +371,8 @@ shape for that domain.
 - **`internal/wiki/avatar`**, **`internal/wiki/usersettings`** — HTTP surfaces over
   `internal/avatar` and `internal/usersettings` (own avatar, own preferences).
 - **`internal/wiki/instancesettings`** — admin-only instance settings changeable at runtime
-  instead of via flag + restart: the public-access toggle and the page display settings.
+  instead of via flag + restart: the public-access toggle and the page display settings (the
+  share links switch is in `sharelinks`).
   `PUT /api/admin/settings/display` takes any subset of the `pagedisplay.Settings` JSON fields
   (strictly decoded) and returns all of them; the older `toc-display` and `content-width`
   routes stay for API clients.
