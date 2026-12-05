@@ -1,8 +1,12 @@
 package sharelinks
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -362,5 +366,81 @@ func TestListShareLinksUseCase_TreeFailure_Propagates(t *testing.T) {
 
 	if out, err := d.all.Execute(context.Background(), ListShareLinksInput{}); !errors.Is(err, tree.ErrTreeNotLoaded) || out != nil {
 		t.Fatalf("Execute = %+v, %v; want ErrTreeNotLoaded", out, err)
+	}
+}
+
+// failingSwitch is a share links switch whose file can't be written.
+type failingSwitch struct{ err error }
+
+func (s failingSwitch) Set(bool) error { return s.err }
+func (s failingSwitch) Enabled() bool  { return false }
+
+// An admin switches share links on and off; the answer is the new state, and
+// the log names it and who changed it.
+func TestSetShareLinksEnabledUseCase_RuntimeSwitch_ChangesAndLogs(t *testing.T) {
+	sw, err := settings.NewToggle(t.TempDir(), "share-links.json")
+	if err != nil {
+		t.Fatalf("NewToggle: %v", err)
+	}
+	var logs bytes.Buffer
+	uc := NewSetShareLinksEnabledUseCase(sw, slog.New(slog.NewTextHandler(&logs, nil)))
+	tests := []struct {
+		name    string
+		enabled bool
+	}{
+		{name: "switch on", enabled: true},
+		{name: "switch off", enabled: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			out, err := uc.Execute(context.Background(), SetShareLinksEnabledInput{Enabled: tc.enabled, ActorID: "admin-1"})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if out.Enabled != tc.enabled || sw.Enabled() != tc.enabled {
+				t.Errorf("out.Enabled = %v, switch = %v, want %v", out.Enabled, sw.Enabled(), tc.enabled)
+			}
+			for _, want := range []string{"level=INFO", "enabled=" + strconv.FormatBool(tc.enabled), "actorID=admin-1"} {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("log lacks %q: %s", want, logs.String())
+				}
+			}
+		})
+	}
+}
+
+// A switch pinned by --enable-share-links can't be changed in either direction.
+func TestSetShareLinksEnabledUseCase_PinnedSwitch_IsEnvManaged(t *testing.T) {
+	tests := []struct {
+		name   string
+		pinned bool
+		set    bool
+	}{
+		{name: "pinned on, switch off", pinned: true, set: false},
+		{name: "pinned on, switch on", pinned: true, set: true},
+		{name: "pinned off, switch on", pinned: false, set: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := settings.NewFixedToggle(tc.pinned)
+			out, err := NewSetShareLinksEnabledUseCase(sw, nil).Execute(context.Background(), SetShareLinksEnabledInput{Enabled: tc.set, ActorID: "admin-1"})
+			if errorCode(err) != sharing.ErrCodeShareLinkEnvManaged || out != nil {
+				t.Fatalf("Execute = %v, %v; want %s", out, err, sharing.ErrCodeShareLinkEnvManaged)
+			}
+			if sw.Enabled() != tc.pinned {
+				t.Errorf("switch = %v, want it pinned at %v", sw.Enabled(), tc.pinned)
+			}
+		})
+	}
+}
+
+// A failed write is no domain error: it reaches the handler unlocalized, which
+// logs it and answers the generic 500.
+func TestSetShareLinksEnabledUseCase_WriteFailure_IsNotLocalized(t *testing.T) {
+	cause := errors.New("write share-links.json: disk full")
+	_, err := NewSetShareLinksEnabledUseCase(failingSwitch{err: cause}, nil).Execute(context.Background(), SetShareLinksEnabledInput{Enabled: true, ActorID: "admin-1"})
+	if !errors.Is(err, cause) || errorCode(err) != "" {
+		t.Fatalf("err = %v (code %q), want the unlocalized cause", err, errorCode(err))
 	}
 }

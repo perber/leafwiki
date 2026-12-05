@@ -186,6 +186,7 @@ func (w *Wiki) initShareLinks(options *WikiOptions) error {
 		return fmt.Errorf("failed to init share links store: %w", err)
 	}
 	w.shareLinks = sharing.NewShareLinkService(store, w.tree, sw, w.log)
+	w.shareLinksSwitch = sw
 	return nil
 }
 

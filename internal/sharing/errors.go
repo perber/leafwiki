@@ -20,6 +20,9 @@ const (
 	// switched off. Reads through a link answer share_link_not_found instead,
 	// so the switch can't be told apart from an unknown token.
 	ErrCodeShareLinkDisabled = "share_link_disabled"
+	// ErrCodeShareLinkEnvManaged answers switching share links on or off
+	// while --enable-share-links pins them.
+	ErrCodeShareLinkEnvManaged = "share_link_env_managed"
 )
 
 // ErrShareLinkNotFound is wrapped by every "no such link" answer (unknown,
