@@ -2613,6 +2613,7 @@
             "type": "object",
             "required": [
                 "createdAt",
+                "creatorKind",
                 "id",
                 "includeChildren",
                 "pageId",
@@ -2624,11 +2625,21 @@
                     "example": "2026-11-29T10:00:00Z"
                 },
                 "createdBy": {
-                    "description": "CreatedBy is omitted when the creating user no longer exists.",
+                    "description": "CreatedBy is the creating user; set only when CreatorKind is user.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/dto.UserLabel"
                         }
+                    ]
+                },
+                "creatorKind": {
+                    "description": "CreatorKind says who created the link: a user (see createdBy), the\npublic editor of --disable-auth (the link outlives enabling\nauthentication), a deletedUser, or unknown when the user lookup failed.",
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "publicEditor",
+                        "deletedUser",
+                        "unknown"
                     ]
                 },
                 "expiresAt": {

@@ -788,7 +788,7 @@ func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
 
 // shareLinkProps are the properties of a share link in every management answer.
 var shareLinkProps = map[string]string{
-	"id": "string", "pageId": "string", "includeChildren": "boolean", "createdBy": "",
+	"id": "string", "pageId": "string", "includeChildren": "boolean", "createdBy": "", "creatorKind": "string",
 	"createdAt": "string", "expiresAt": "string", "status": "string",
 }
 
@@ -842,7 +842,23 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 			"includeChildren": "boolean", "confirmSubtree": "boolean", "expiresAt": "string",
 		})
 		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse"), shareLinkProps)
+		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "creatorKind"),
+			"user", "publicEditor", "deletedUser", "unknown")
+		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "status"), "active", "expired")
 	})
+}
+
+// assertEnum requires the property schema to list exactly want as its enum.
+func assertEnum(t *testing.T, schema map[string]any, want ...string) {
+	t.Helper()
+	raw, _ := schema["enum"].([]any)
+	got := make([]string, 0, len(raw))
+	for _, v := range raw {
+		got = append(got, fmt.Sprint(v))
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("enum = %v, want %v", got, want)
+	}
 }
 
 // documentedModels maps every definition in the spec to the Go type swag
