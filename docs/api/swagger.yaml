@@ -1512,7 +1512,7 @@ paths:
   /pages/{id}/share-links:
     get:
       description: |-
-        Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Requires --enable-share-links; without it the route does not exist (404).
+        Lists the links to the page, newest first, expired ones included. Tokens are never listed. A page without links, and an unknown page ID, answer an empty list. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
         Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Public access does not open it. With authentication disabled (--disable-auth) the public editor may use it.
       parameters:
       - description: Page ID
@@ -1564,7 +1564,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). Requires --enable-share-links; without it the route does not exist (404).
+        Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). While an admin has switched share links off, no link can be created (403 share_link_disabled). Pinned off by --enable-share-links=false, the route does not exist (404).
         Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
       parameters:
       - description: Page ID
@@ -1600,10 +1600,12 @@ paths:
           schema:
             $ref: '#/definitions/dto.LegacyError'
         "403":
-          description: Missing or mismatching CSRF token, an API key instead of a
-            browser session, or a viewer
+          description: 'Share links switched off: an ErrorResponse (code share_link_disabled).
+            Missing or mismatching CSRF token, an API key instead of a browser session,
+            or a viewer: a LegacyError from the middleware. Swagger 2.0 cannot express
+            this alternative, so the schema is a broad object.'
           schema:
-            $ref: '#/definitions/dto.LegacyError'
+            type: object
         "429":
           description: API-key attempts throttled
           schema:
@@ -1853,7 +1855,7 @@ paths:
   /share-links:
     get:
       description: |-
-        Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Requires --enable-share-links; without it the route does not exist (404).
+        Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
         Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
       produces:
       - application/json
@@ -1899,7 +1901,7 @@ paths:
   /share-links/{id}:
     delete:
       description: |-
-        Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Requires --enable-share-links; without it the route does not exist (404).
+        Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
         Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.
       parameters:
       - description: Share link ID
@@ -1950,7 +1952,7 @@ paths:
   /shared/{token}/assets/{pageId}/{name}:
     get:
       description: |-
-        Returns an asset of the shared page or, for a link that includes subpages, of a page below it. The link's scope is checked before the file is opened, so the assets of a page outside the link are unreachable even when a shared page embeds them. The token in the path is the only authorization. A page outside the link, an unknown link and a missing file get the same 404. Requires --enable-share-links.
+        Returns an asset of the shared page or, for a link that includes subpages, of a page below it. The link's scope is checked before the file is opened, so the assets of a page outside the link are unreachable even when a shared page embeds them. The token in the path is the only authorization. A page outside the link, an unknown link and a missing file get the same 404. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
         Responses carry the headers of /assets (X-Content-Type-Options: nosniff, Content-Security-Policy: sandbox except for PDFs, Content-Disposition inline for raster images, audio, video and PDFs, attachment otherwise, SVG included) plus Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store. Range requests are supported.
       parameters:
       - description: Share link token
@@ -1977,7 +1979,7 @@ paths:
             type: file
         "404":
           description: Unknown, malformed, expired or revoked link, a page outside
-            the link, or no such file (code share_link_not_found)
+            the link, no such file, or share links switched off (code share_link_not_found)
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "429":
@@ -1998,7 +2000,7 @@ paths:
   /shared/{token}/page:
     get:
       description: |-
-        Returns the page a share link points to. The token in the path is the only authorization: no session, reverse-proxy identity or API key is used, and none is needed. Unknown, expired and revoked links get the same 404 as a page outside the link. Requires --enable-share-links.
+        Returns the page a share link points to. The token in the path is the only authorization: no session, reverse-proxy identity or API key is used, and none is needed. Unknown, expired and revoked links get the same 404 as a page outside the link. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
         Responses carry Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store.
       parameters:
       - description: Share link token
@@ -2014,8 +2016,8 @@ paths:
           schema:
             $ref: '#/definitions/scopedread.PageView'
         "404":
-          description: Unknown, malformed, expired or revoked link, or the page no
-            longer exists (code share_link_not_found)
+          description: Unknown, malformed, expired or revoked link, the page no longer
+            exists, or share links switched off (code share_link_not_found)
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "429":
@@ -2036,7 +2038,7 @@ paths:
   /shared/{token}/pages/{id}:
     get:
       description: |-
-        Returns a page inside the share link's scope: the shared page itself, or, for a link that includes subpages, any page below it as the tree is now. The token in the path is the only authorization. A page outside the scope gets the same 404 as an unknown link. Requires --enable-share-links.
+        Returns a page inside the share link's scope: the shared page itself, or, for a link that includes subpages, any page below it as the tree is now. The token in the path is the only authorization. A page outside the scope gets the same 404 as an unknown link. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
         Responses carry Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store.
       parameters:
       - description: Share link token
@@ -2057,8 +2059,8 @@ paths:
           schema:
             $ref: '#/definitions/scopedread.PageView'
         "404":
-          description: Unknown, malformed, expired or revoked link, or a page outside
-            the link, unknown or deleted (code share_link_not_found)
+          description: Unknown, malformed, expired or revoked link, a page outside
+            the link, unknown or deleted, or share links switched off (code share_link_not_found)
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "429":
@@ -2079,7 +2081,7 @@ paths:
   /shared/{token}/tree:
     get:
       description: |-
-        Returns the shared page as the top of a tree. For a link that includes subpages, the tree holds every page below it as the tree is now, in navigation order; for a single-page link, the page alone with no children. Nothing above or beside the shared page is included. The token in the path is the only authorization. Unknown, expired and revoked links get the same 404 as the page routes. Requires --enable-share-links.
+        Returns the shared page as the top of a tree. For a link that includes subpages, the tree holds every page below it as the tree is now, in navigation order; for a single-page link, the page alone with no children. Nothing above or beside the shared page is included. The token in the path is the only authorization. Unknown, expired and revoked links get the same 404 as the page routes. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
         Responses carry Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store.
       parameters:
       - description: Share link token
@@ -2095,8 +2097,8 @@ paths:
           schema:
             $ref: '#/definitions/scopedread.TreeNodeView'
         "404":
-          description: Unknown, malformed, expired or revoked link, or the shared
-            page no longer exists (code share_link_not_found)
+          description: Unknown, malformed, expired or revoked link, the shared page
+            no longer exists, or share links switched off (code share_link_not_found)
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "429":
