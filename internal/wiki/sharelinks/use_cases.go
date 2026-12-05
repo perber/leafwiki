@@ -32,6 +32,11 @@ type pageShareLinkLister interface {
 	ListByPage(ctx context.Context, pageID string) ([]*sharing.ShareLink, error)
 }
 
+// shareLinkRevoker deletes a link. *sharing.ShareLinkService implements it.
+type shareLinkRevoker interface {
+	Revoke(ctx context.Context, in sharing.RevokeShareLinkInput) error
+}
+
 // statusAt is the status of link at now.
 func statusAt(link *sharing.ShareLink, now time.Time) ShareLinkStatus {
 	if link.Expired(now) {
@@ -124,4 +129,28 @@ func (uc *ListPageShareLinksUseCase) Execute(ctx context.Context, in ListPageSha
 		entries = append(entries, ShareLinkEntry{Link: link, Status: statusAt(link, now)})
 	}
 	return &ListPageShareLinksOutput{Links: entries}, nil
+}
+
+// ─── RevokeShareLinkUseCase ──────────────────────────────────────────────────
+
+// RevokeShareLinkInput is the input for RevokeShareLinkUseCase.
+type RevokeShareLinkInput struct {
+	ID        string
+	RevokedBy string
+}
+
+// RevokeShareLinkUseCase deletes a link. Roles are global, so any editor or
+// admin may revoke any link.
+type RevokeShareLinkUseCase struct {
+	links shareLinkRevoker
+}
+
+// NewRevokeShareLinkUseCase constructs a RevokeShareLinkUseCase.
+func NewRevokeShareLinkUseCase(links shareLinkRevoker) *RevokeShareLinkUseCase {
+	return &RevokeShareLinkUseCase{links: links}
+}
+
+// Execute revokes the link in.ID; its token stops working on the next request.
+func (uc *RevokeShareLinkUseCase) Execute(ctx context.Context, in RevokeShareLinkInput) error {
+	return uc.links.Revoke(ctx, sharing.RevokeShareLinkInput{ID: in.ID, RevokedBy: in.RevokedBy})
 }

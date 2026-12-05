@@ -1314,6 +1314,65 @@
                 }
             }
         },
+        "/share-links/{id}": {
+            "delete": {
+                "description": "Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Requires --enable-share-links; without it the route does not exist (404).\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.",
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "Revoke a share link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Revoked"
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "No such link (code share_link_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Revoking the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/shared/{token}/assets/{pageId}/{name}": {
             "get": {
                 "description": "Returns an asset of the shared page or, for a link that includes subpages, of a page below it. The link's scope is checked before the file is opened, so the assets of a page outside the link are unreachable even when a shared page embeds them. The token in the path is the only authorization. A page outside the link, an unknown link and a missing file get the same 404. Requires --enable-share-links.\nResponses carry the headers of /assets (X-Content-Type-Options: nosniff, Content-Security-Policy: sandbox except for PDFs, Content-Disposition inline for raster images, audio, video and PDFs, attachment otherwise, SVG included) plus Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store. Range requests are supported.",

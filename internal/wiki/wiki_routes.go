@@ -233,6 +233,7 @@ func (w *Wiki) buildShareLinksRoutes() *wikisharelinks.Routes {
 	return wikisharelinks.NewRoutes(wikisharelinks.RoutesConfig{
 		Create:             wikisharelinks.NewCreateShareLinkUseCase(w.shareLinks),
 		ListPageShareLinks: wikisharelinks.NewListPageShareLinksUseCase(w.shareLinks),
+		Revoke:             wikisharelinks.NewRevokeShareLinkUseCase(w.shareLinks),
 		UserResolver:       w.userResolver,
 		AuthService:        w.auth,
 		Log:                w.log,

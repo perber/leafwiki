@@ -268,6 +268,8 @@ type opSpec struct {
 	// okStatus is the success status whose schema okRef, arrayOf or okFile
 	// describe; empty means "200".
 	okStatus string
+	// okEmpty requires the success response to have no body (a 204).
+	okEmpty bool
 	// consumes, when set, is the exact list of request content types; nil
 	// leaves it unchecked.
 	consumes []string
@@ -439,8 +441,16 @@ func assertOperation(t *testing.T, doc map[string]any, spec opSpec) {
 
 	responses := docObject(t, op, "responses")
 	okStatus := cmp.Or(spec.okStatus, "200")
-	ok := docObject(t, responses, okStatus, "schema")
+	var ok map[string]any
+	if spec.okEmpty {
+		if schema, found := docObject(t, responses, okStatus)["schema"]; found {
+			t.Errorf("%s schema = %v, want no body", okStatus, schema)
+		}
+	} else {
+		ok = docObject(t, responses, okStatus, "schema")
+	}
 	switch {
+	case spec.okEmpty:
 	case spec.okFile:
 		if docString(ok, "type") != "file" || ok["$ref"] != nil {
 			t.Errorf("%s schema = %v, want a file", okStatus, ok)
@@ -814,8 +824,16 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	list.arrayOfProps = shareLinkProps
 	list.absent = []string{"400", "404"}
 
+	revoke := managedShareLinkOp("delete", "/share-links/{id}")
+	revoke.onlyOperation = true
+	revoke.descriptionMentions = append(revoke.descriptionMentions, "csrf", "any editor or admin")
+	revoke.okStatus = "204"
+	revoke.okEmpty = true
+	revoke.refs["404"] = "ErrorResponse"
+	revoke.absent = []string{"200", "400"}
+
 	doc := readAPIDocument(t, "swagger.json")
-	for _, spec := range []opSpec{create, list} {
+	for _, spec := range []opSpec{create, list, revoke} {
 		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
 	}
 
@@ -1232,6 +1250,7 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 		{"GET", "/api/pages/{id}/revisions"},
 		{"POST", "/api/pages/{id}/share-links"},
 		{"GET", "/api/pages/{id}/share-links"},
+		{"DELETE", "/api/share-links/{id}"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},

@@ -2,6 +2,7 @@ package sharelinks
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ type testDeps struct {
 	links  *countingCreator
 	create *CreateShareLinkUseCase
 	list   *ListPageShareLinksUseCase
+	revoke *RevokeShareLinkUseCase
 }
 
 func newTestDeps(t *testing.T) *testDeps {
@@ -54,7 +56,12 @@ func newTestDeps(t *testing.T) *testDeps {
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
 	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, nil)
 	links := &countingCreator{links: svc}
-	return &testDeps{links: links, create: NewCreateShareLinkUseCase(links), list: NewListPageShareLinksUseCase(svc)}
+	return &testDeps{
+		links:  links,
+		create: NewCreateShareLinkUseCase(links),
+		list:   NewListPageShareLinksUseCase(svc),
+		revoke: NewRevokeShareLinkUseCase(svc),
+	}
 }
 
 func (d *testDeps) mustCreate(t *testing.T, in CreateShareLinkInput) *CreateShareLinkOutput {
@@ -229,5 +236,30 @@ func TestListPageShareLinksUseCase_PageWithoutLinks_IsEmptyNotNil(t *testing.T) 
 	}
 	if out.Links == nil || len(out.Links) != 0 {
 		t.Errorf("links = %#v, want an empty, non-nil list", out.Links)
+	}
+}
+
+func TestRevokeShareLinkUseCase_KnownLink_StopsItsToken(t *testing.T) {
+	d := newTestDeps(t)
+	created := d.mustCreate(t, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+
+	if err := d.revoke.Execute(context.Background(), RevokeShareLinkInput{ID: created.Link.Link.ID, RevokedBy: "editor-2"}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	out, err := d.list.Execute(context.Background(), ListPageShareLinksInput{PageID: "page-1"})
+	if err != nil || len(out.Links) != 0 {
+		t.Errorf("links after revoke = %+v (err %v), want none", out, err)
+	}
+	if _, err := d.links.links.Resolve(context.Background(), created.Token); !errors.Is(err, sharing.ErrShareLinkNotFound) {
+		t.Errorf("Resolve after revoke err = %v, want not found", err)
+	}
+}
+
+func TestRevokeShareLinkUseCase_UnknownLink_IsNotFound(t *testing.T) {
+	d := newTestDeps(t)
+
+	err := d.revoke.Execute(context.Background(), RevokeShareLinkInput{ID: "missing", RevokedBy: "editor-1"})
+	if errorCode(err) != sharing.ErrCodeShareLinkNotFound {
+		t.Fatalf("err = %v, want %s", err, sharing.ErrCodeShareLinkNotFound)
 	}
 }
