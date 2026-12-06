@@ -7,7 +7,7 @@ and link reads (`/api/search`, `/api/pages/{id}/links`, `/api/links/broken`), th
 reads (`/api/pages/{id}/revisions/…`), the asset routes (`/api/pages/{id}/assets…`: list,
 upload, rename, delete) and share link management (`POST`/`GET
 /api/pages/{id}/share-links`, `DELETE /api/share-links/{id}`, and the admin list
-`GET /api/share-links`, and the admin switch `PUT /api/admin/settings/share-links`) and the
+`GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`) and the
 share link reads (`/api/shared/{token}/…`) are documented; restoring a revision follows with the page routes.
 Anything may change before v1. Discussion, inconsistencies
 and deferred decisions are tracked in [#1661](https://github.com/perber/leafwiki/issues/1661).

@@ -171,10 +171,14 @@ resync-derived state.
   [ADR-0015](./adr/0015-scoped-read-boundary.md).
 - **`internal/sharing`** — share links (#1252, experimental):
   `share_link_store.go` (`share_links.db`, own file, real state, part of full backup/restore;
-  only a SHA-256 hash of each token is stored; the list queries never select it),
-  `share_link_service.go` (create, list a page's or all links, revoke with the revoking user
+  only a SHA-256 hash of each token is stored; the list queries never select it; views per link
+  and UTC day and the last access, deleted with their link),
+  `share_link_service.go` (create, list a page's or all links, the admin list with views and
+  last access, revoke with the revoking user
   in the log, resolve a token to a `Grant`; unknown, malformed, expired and revoked tokens all give
-  `share_link_not_found`), `token.go` (256-bit `lws_` tokens). The service is the only reader of the "Allow share
+  `share_link_not_found`; `RecordView`), `view_recorder.go` (`ViewRecorder`: counts views in
+  memory and stores them once a minute; owned by the service, which closes, pauses and resumes it
+  with the store, [ADR-0028](./adr/0028-share-links-runtime-switch.md)), `token.go` (256-bit `lws_` tokens). The service is the only reader of the "Allow share
   links" switch (`Switch`, a `settings.Toggle` in `share-links.json`, `SwitchFile`, or pinned by
   `--enable-share-links`): switched off, `Resolve` answers every token with `share_link_not_found`
   before asking the store and `Create` answers `share_link_disabled` (403); listing and revoking keep
@@ -335,7 +339,8 @@ shape for that domain.
   resolve the token to a `sharing.Grant`, turn it into a `scopedread.ReadScope` (`resolveScope`)
   and read through `scopedread.PageReader`, `TreeReader` or `AssetReader`
   ([ADR-0015](./adr/0015-scoped-read-boundary.md)); every "no such link or page" is the same 404,
-  and failed lookups on any of the routes count towards one per-client limit. The slice is
+  and failed lookups on any of the routes count towards one per-client limit. A successful page
+  read (not tree or asset) counts one view through `ShareLinkService.RecordView`. The slice is
   registered unless `--enable-share-links=false` pins share links off; while an admin has
   switched them off, `sharing` answers every link like an unknown one, so the routes need no
   check of their own.
@@ -344,7 +349,8 @@ shape for that domain.
   admins in a browser session (`RequireCookieSession`, API keys get 403); any editor or admin
   may revoke any link. `GET /api/share-links` lists every link for admins only
   (`RequireAdmin`, so 403 with `--disable-auth`) with its page's title and path from
-  `RouteByID`; a link whose page was deleted stays listed as `dangling`, without a page.
+  `RouteByID`; a link whose page was deleted stays listed as `dangling`, without a page. The
+  admin list also shows each link's `views` and `lastAccessedAt` (`null` when never opened).
   The create use case refuses a subtree link without `confirmSubtree`.
   Responses are allow-listed DTOs (`api_types.go`) that never carry the token hash; the token
   is only in the create answer, which is never cached. Every link carries `creatorKind`
