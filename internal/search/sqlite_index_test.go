@@ -1441,7 +1441,8 @@ func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T
 
 	kinds := []string{"foo", "foo*", "(foo)", "(foo*)", "((a", "b))", "(foo", "bar)", "OR", "NOT",
 		`"x :("`, `"y)"*`, "title:foo", "content:a,b", "über", ",", "*", "(", ")", "NEAR(foo bar)",
-		`""`, `"a""b"`, `"foo`, "title:", "NEAR(foo bar, 5)"}
+		`""`, `"a""b"`, `"foo`, "title:", "NEAR(foo bar, 5)", "near(a b)", "NEAR(a, b)", "NEAR(a (b))",
+		"NEAR(a OR b)", "(NOT b)", "(a OR)", "(AND)", "NOT*", `"a"-"b"`, "\"a\x00b\""}
 	var short, long []string
 	for _, a := range kinds {
 		short = append(short, a)
@@ -1745,6 +1746,54 @@ func TestSQLiteIndex_Search_NearFunctionCallStillWorks(t *testing.T) {
 	}
 	if result.Count != 1 || len(result.Items) == 0 || result.Items[0].PageID != "alpha1" {
 		t.Errorf("expected NEAR(...) proximity syntax to still find the page, got count=%d", result.Count)
+	}
+}
+
+// TestSQLiteIndex_Search_QueriesFTS5WouldRejectFindTheirWordsLiterally
+// covers queries whose FTS5 syntax is malformed (a lowercase or malformed
+// NEAR call, a keyword inside a group, several quoted spans in one field, a
+// NUL in a phrase, a group nested too deep for FTS5's parser): instead of an
+// FTS5 error they search for their words.
+func TestSQLiteIndex_Search_QueriesFTS5WouldRejectFindTheirWordsLiterally(t *testing.T) {
+	index := newTestIndex(t)
+	if err := index.IndexPage("notes/alpha", "notes/alpha.md", "alpha1", "Alpha", tree.NodeKindPage,
+		"near NEAR a - b c d x y AND OR NOT"); err != nil {
+		t.Fatalf("failed to index alpha page: %v", err)
+	}
+
+	tests := []struct {
+		name  string
+		query string
+	}{
+		{name: "lowercase NEAR call", query: "near(a b)"},
+		{name: "mixed-case NEAR call with a group", query: "Near(a b) (c)"},
+		{name: "comma between NEAR terms", query: "NEAR(a, b)"},
+		{name: "non-integer NEAR distance", query: "NEAR(a b, x)"},
+		{name: "group inside a NEAR call", query: "NEAR(a (b))"},
+		{name: "keyword inside a NEAR call", query: "NEAR(a OR b)"},
+		{name: "dangling keyword inside a NEAR call", query: "NEAR(a AND )"},
+		{name: "keyword opening a group", query: "(NOT b)"},
+		{name: "keyword closing a group", query: "(a OR)"},
+		{name: "keyword alone in a group", query: "(AND)"},
+		{name: "keyword prefix", query: "NOT*"},
+		{name: "several quoted spans", query: `"a"-"b"`},
+		{name: "NUL in a phrase", query: "\"a\x00b\""},
+		{name: "group too deep for FTS5", query: strings.Repeat("(", 98) + "a" + strings.Repeat(")", 98)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := index.Search(t.Context(), tc.query, nil, 0, 10)
+			if err != nil {
+				t.Fatalf("Search(%q) with MATCH %q: %v", tc.query, buildFuzzyQuery(tc.query), err)
+			}
+			if result.Count != 1 || result.Items[0].PageID != "alpha1" {
+				t.Errorf("Search(%q) found %d pages, want the alpha page", tc.query, result.Count)
+			}
+			ids, err := index.SearchPageIDs(t.Context(), tc.query, nil)
+			if err != nil || !slices.Equal(ids, []string{"alpha1"}) {
+				t.Errorf("SearchPageIDs(%q) = %q, %v; want the alpha page", tc.query, ids, err)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,7 @@
 package search
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -95,6 +96,30 @@ func TestBuildFuzzyQuery_TranslatesFieldsToFTS5(t *testing.T) {
 		{name: "emoji-only query is empty", input: "🙂🙂🙂", want: ""},
 		{name: "no-break space separates words", input: "foo\u00a0bar", want: `"foo"* "bar"*`},
 		{name: "quote inside a word splits it", input: `abc"def`, want: `"abc"* "def"*`},
+		// Queries FTS5 would reject degrade field by field to literal words.
+		{name: "lowercase NEAR call is literal", input: "near(a b)", want: `"near"* "a"* "b"*`},
+		{name: "mixed-case NEAR call is literal", input: "Near(a b)", want: `"Near"* "a"* "b"*`},
+		{name: "lowercase NEAR call with a trailing group is literal", input: "near(a b) (c)", want: `"near"* "a"* "b"* "c"*`},
+		{name: "NEAR call with a comma between terms is literal", input: "NEAR(a, b)", want: `"NEAR"* "a"* "b"*`},
+		{name: "NEAR call with a non-integer distance is literal", input: "NEAR(a b, x)", want: `"NEAR"* "a"* "b"* "x"*`},
+		{name: "NEAR call holding a group is literal", input: "NEAR(a (b))", want: `"NEAR"* "a"* "b"*`},
+		{name: "NEAR call holding a keyword is literal", input: "NEAR(a OR b)", want: `"NEAR"* "a"* "OR"* "b"*`},
+		{name: "NEAR call holding a dangling keyword is literal", input: "NEAR(a AND )", want: `"NEAR"* "a"* "AND"*`},
+		{name: "malformed NEAR call after a valid one is literal", input: "NEAR(a b) NEAR(c, d)", want: `NEAR(a b) AND "NEAR"* "c"* "d"*`},
+		{name: "keyword opening a group is literal", input: "(NOT b)", want: `"NOT"* "b"*`},
+		{name: "keyword closing a group is literal", input: "(a OR)", want: `"a"* "OR"*`},
+		{name: "keyword alone in a group is literal", input: "(AND)", want: `"AND"*`},
+		{name: "keyword prefix is literal", input: "NOT*", want: `"NOT"*`},
+		{name: "keyword prefix after a word is literal", input: "foo NOT*", want: `"foo"* "NOT"*`},
+		{name: "keyword in a group keeps an unrelated group literal", input: "(a) (NOT", want: `"a"* "NOT"*`},
+		{name: "field of several quoted spans is literal", input: `"a"-"b"`, want: `"a"* "-"* "b"*`},
+		{name: "quoted spans around an unknown column are literal", input: `"x"c:"y"`, want: `"x"* "c"* "y"*`},
+		{name: "quoted spans FTS5 reads as one AND are trusted", input: `"a"b"c"`, want: `"a"b"c"`},
+		{name: "NUL in a phrase is a separator", input: "\"a\x00b\"", want: `"a"* "b"*`},
+		{name: "column name folded outside ASCII is literal", input: "\u212Aind:x", want: "\"\u212Aind\"* \"x\"*"},
+		{name: "deepest group FTS5 can parse is trusted", input: strings.Repeat("(", 97) + "a" + strings.Repeat(")", 97), want: strings.Repeat("(", 97) + "a" + strings.Repeat(")", 97)},
+		{name: "group too deep for FTS5's parser is literal", input: strings.Repeat("(", 98) + "a" + strings.Repeat(")", 98), want: `"a"*`},
+		{name: "keyword chain too deep for FTS5's parser keeps the keywords", input: strings.Repeat("(a OR ", 33) + "b" + strings.Repeat(")", 33), want: strings.Repeat(`"a"* OR `, 33) + `"b"*`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,6 +158,14 @@ func TestParseSearchQuery_LiteralOnlyPerFieldKind(t *testing.T) {
 		{name: "emoji-only query has no words but is literal", input: "🙂", want: true},
 		{name: "lowercase keyword is an ordinary word", input: "foo and bar", want: true},
 		{name: "quote inside a word", input: `abc"def`, want: true},
+		{name: "lowercase NEAR call falls back to literal", input: "near(a b)", want: true},
+		{name: "malformed NEAR call falls back to literal", input: "NEAR(a, b)", want: true},
+		{name: "keyword in a group falls back to literal", input: "(NOT b)", want: true},
+		{name: "keyword prefix falls back to literal", input: "NOT*", want: true},
+		{name: "field of several quoted spans falls back to literal", input: `"a"-"b"`, want: true},
+		{name: "phrase with a NUL falls back to literal", input: "\"a\x00b\"", want: true},
+		{name: "group too deep for FTS5 falls back to literal", input: strings.Repeat("(", 98) + "a" + strings.Repeat(")", 98), want: true},
+		{name: "malformed NEAR call next to a valid one", input: "NEAR(a b) NEAR(c, d)", want: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -238,6 +271,11 @@ func TestQueryTermCount_CountsSearchTermsPerFieldKind(t *testing.T) {
 		{name: "NEAR call with a trailing group counts both", input: "NEAR(a b) (c)", want: 3},
 		{name: "keyword next to a field without words is a literal word", input: "foo OR ,", want: 2},
 		{name: "NEAR call split by a unicode61 separator counts its tokens", input: "NEAR(" + strings.Repeat("aᦰ", 120) + "a)", want: 121},
+		{name: "lowercase NEAR call counts its literal words", input: "near(a b)", want: 3},
+		{name: "malformed NEAR call counts NEAR as a word", input: "NEAR(a b c d e f g h i j k, x)", want: 13},
+		{name: "keyword in a group counts as a word", input: "(NOT b)", want: 2},
+		{name: "field of several quoted spans counts its literal words", input: `"a"-"b"`, want: 3},
+		{name: "malformed NEAR call next to a valid one counts both", input: "NEAR(a b) NEAR(c, d)", want: 5},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,4 +284,41 @@ func TestQueryTermCount_CountsSearchTermsPerFieldKind(t *testing.T) {
 			}
 		})
 	}
+}
+
+// BenchmarkParseSearchQuery measures parseSearchQuery on worst cases at the
+// search use case's 256-rune cap and on 100,000-rune inputs, which core
+// search has no cap against: the cost must grow linearly with the input.
+// Groups too deep for FTS5 and fields of several quoted spans take the
+// fallback parses.
+func BenchmarkParseSearchQuery(b *testing.B) {
+	shapes := []struct {
+		name  string
+		build func(n int) string // a query of about n runes
+	}{
+		{name: "nested groups", build: func(n int) string { return nested("(", "a", ")", n/2) }},
+		{name: "nested OR groups", build: func(n int) string { return nested("(a OR ", "b", ")", n/7) }},
+		{name: "open quote", build: func(n int) string { return strings.Repeat(`"`, n) }},
+		{name: "phrases", build: func(n int) string { return strings.Repeat(`"a b" `, n/6) }},
+		{name: "several quoted spans", build: func(n int) string { return strings.Repeat(`"a"-"b" `, n/8) }},
+		{name: "NEAR calls", build: func(n int) string { return strings.Repeat("NEAR(a b, 5) ", n/13) }},
+		{name: "unclosed NEAR calls", build: func(n int) string { return "NEAR(a b) " + strings.Repeat("NEAR(a ", n/7-2) + ")" }},
+		{name: "words", build: func(n int) string { return strings.Repeat("a ", n/2) }},
+		{name: "keywords around empty fields", build: func(n int) string { return strings.Repeat("a AND , ", n/8) }},
+	}
+	for _, runes := range []int{maxGeneratedQueryRunes, 100_000} {
+		for _, s := range shapes {
+			q := s.build(runes)
+			b.Run(fmt.Sprintf("%s/%d runes", s.name, runes), func(b *testing.B) {
+				for b.Loop() {
+					parseSearchQuery(q)
+				}
+			})
+		}
+	}
+}
+
+// nested returns mid inside n levels of open and close.
+func nested(open, mid, close string, n int) string {
+	return strings.Repeat(open, n) + mid + strings.Repeat(close, n)
 }
