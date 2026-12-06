@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/tree"
@@ -26,7 +27,7 @@ func newShareLinkService(t *testing.T, dataDir string) *sharing.ShareLinkService
 	if err != nil {
 		t.Fatalf("NewShareLinkStore failed: %v", err)
 	}
-	svc := sharing.NewShareLinkService(store, anyPage{}, settings.NewFixedToggle(true), nil)
+	svc := sharing.NewShareLinkService(store, anyPage{}, settings.NewFixedToggle(true), sharing.NewViewRecorder(store, time.Hour, nil), nil)
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(svc.Close, t) })
 	return svc
 }
@@ -150,6 +151,40 @@ func TestManager_Restore_HappyPath_PreservesShareLinks(t *testing.T) {
 	}
 	if _, err := liveLinks.Resolve(context.Background(), liveToken); err == nil {
 		t.Error("a link that only existed on the live instance must be gone after restore")
+	}
+}
+
+// The views of the snapshot's links come back with their links (AC-B1);
+// views counted on the live instance and not stored yet are dropped.
+func TestManager_Restore_HappyPath_PreservesShareLinkViews(t *testing.T) {
+	src := newSnapshotSource(t)
+	srcLinks := newShareLinkService(t, src)
+	token := createShareLink(t, srcLinks, "snapshot-page")
+	grant, err := srcLinks.Resolve(context.Background(), token)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	srcLinks.RecordView(grant.ShareID)
+	srcLinks.RecordView(grant.ShareID)
+	if err := srcLinks.Close(); err != nil { // stores the views
+		t.Fatalf("Close: %v", err)
+	}
+	m, id := buildSnapshot(t, src, snapshotSvc.Config{StateDBPaths: []string{filepath.Join(src, "share_links.db")}})
+	dataDir := newLiveDataDir(t)
+	liveLinks := newShareLinkService(t, dataDir)
+	liveLinks.RecordView(grant.ShareID) // pending when the restore starts
+
+	restoreSnapshot(t, m, id, Config{DataDir: dataDir, Stores: []LiveStore{{File: "share_links.db", Store: liveLinks}}})
+	if err := liveLinks.Close(); err != nil { // stores whatever is still pending
+		t.Fatalf("Close: %v", err)
+	}
+
+	links, err := newShareLinkService(t, dataDir).ListAll(context.Background())
+	if err != nil || len(links) != 1 {
+		t.Fatalf("ListAll = %v, %v; want the snapshot's link", links, err)
+	}
+	if links[0].Views != 2 || links[0].LastAccessedAt == nil {
+		t.Errorf("restored link = %d views, last access %v; want the snapshot's 2 views and a last access", links[0].Views, links[0].LastAccessedAt)
 	}
 }
 
