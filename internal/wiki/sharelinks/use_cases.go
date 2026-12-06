@@ -30,10 +30,12 @@ type ShareLinkEntry struct {
 }
 
 // AdminShareLinkEntry is a link in the admin list with the route of its
-// page; Page is nil when the link is dangling.
+// page and its statistics; Page is nil when the link is dangling.
 type AdminShareLinkEntry struct {
 	ShareLinkEntry
-	Page *tree.RouteEntry
+	Page           *tree.RouteEntry
+	Views          int64      // page reads through the link, all days
+	LastAccessedAt *time.Time // nil = never opened
 }
 
 // shareLinkCreator stores a new link. *sharing.ShareLinkService implements it.
@@ -210,8 +212,8 @@ func NewListShareLinksUseCase(links allShareLinkLister, routes routeLookup) *Lis
 	return &ListShareLinksUseCase{links: links, routes: routes, now: time.Now}
 }
 
-// Execute lists every link with its status now. A link whose page is gone is
-// dangling; any other tree failure fails the list.
+// Execute lists every link with its status now and its statistics. A link
+// whose page is gone is dangling; any other tree failure fails the list.
 func (uc *ListShareLinksUseCase) Execute(ctx context.Context, _ ListShareLinksInput) (*ListShareLinksOutput, error) {
 	links, err := uc.links.ListAll(ctx)
 	if err != nil {
@@ -221,7 +223,11 @@ func (uc *ListShareLinksUseCase) Execute(ctx context.Context, _ ListShareLinksIn
 	entries := make([]AdminShareLinkEntry, 0, len(links))
 	for _, listed := range links {
 		link := listed.ShareLink
-		entry := AdminShareLinkEntry{ShareLinkEntry: ShareLinkEntry{Link: link, Status: statusAt(link, now)}}
+		entry := AdminShareLinkEntry{
+			ShareLinkEntry: ShareLinkEntry{Link: link, Status: statusAt(link, now)},
+			Views:          listed.Views,
+			LastAccessedAt: listed.LastAccessedAt,
+		}
 		route, err := uc.routes.RouteByID(link.PageID)
 		switch {
 		case errors.Is(err, tree.ErrPageNotFound):

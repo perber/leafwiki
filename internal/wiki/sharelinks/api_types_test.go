@@ -1,10 +1,14 @@
 package sharelinks
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	coreauth "github.com/perber/wiki/internal/core/auth"
+	"github.com/perber/wiki/internal/sharing"
 )
 
 // fakeUsers resolves the labels it holds; a nil entry is a cached miss (a
@@ -70,5 +74,43 @@ func TestCreatorOf_PublicEditor_SkipsTheLookup(t *testing.T) {
 func TestCreatorOf_NoResolver_IsUnknown(t *testing.T) {
 	if label, kind := creatorOf(nil, "editor-1"); kind != CreatorUnknown || label != nil {
 		t.Errorf("creatorOf(nil) = %+v, %q; want no label, %q", label, kind, CreatorUnknown)
+	}
+}
+
+// The admin list shows the total views and the last access in UTC RFC 3339,
+// null for a link never opened.
+func TestToAdminShareLinkResponses_Statistics_AreViewsAndLastAccess(t *testing.T) {
+	berlin := time.FixedZone("CET", 3600)
+	opened := time.Date(2026, 11, 30, 9, 15, 30, 0, berlin)
+	tests := []struct {
+		name     string
+		views    int64
+		last     *time.Time
+		wantJSON string
+	}{
+		{name: "never opened", wantJSON: `"lastAccessedAt":null,"views":0`},
+		{name: "opened, in UTC", views: 7, last: &opened, wantJSON: `"lastAccessedAt":"2026-11-30T08:15:30Z","views":7`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := AdminShareLinkEntry{
+				ShareLinkEntry: ShareLinkEntry{Link: &sharing.ShareLink{ID: "l", PageID: "p"}, Status: StatusActive},
+				Views:          tc.views,
+				LastAccessedAt: tc.last,
+			}
+			resp := toAdminShareLinkResponses([]AdminShareLinkEntry{entry}, nil)
+			body, err := json.Marshal(resp[0])
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(body, &fields); err != nil {
+				t.Fatalf("Unmarshal: %v", err)
+			}
+			got := `"lastAccessedAt":` + string(fields["lastAccessedAt"]) + `,"views":` + string(fields["views"])
+			if got != tc.wantJSON || !strings.Contains(string(body), `"lastAccessedAt":`) {
+				t.Errorf("statistics = %s, want %s (body %s)", got, tc.wantJSON, body)
+			}
+		})
 	}
 }

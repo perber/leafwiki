@@ -345,6 +345,48 @@ func TestListShareLinksUseCase_Status_FollowsTheClockAndThePage(t *testing.T) {
 	}
 }
 
+// listedLinks is an admin list as the service returns it.
+type listedLinks []sharing.ListedShareLink
+
+func (l listedLinks) ListAll(context.Context) ([]sharing.ListedShareLink, error) { return l, nil }
+
+// Each link keeps its views and last access, whatever its status.
+func TestListShareLinksUseCase_Statistics_AreCarriedOver(t *testing.T) {
+	lastAccess := time.Date(2026, 11, 30, 8, 15, 0, 0, time.UTC)
+	links := listedLinks{
+		{ShareLink: &sharing.ShareLink{ID: "opened", PageID: "page-1"}, Views: 42, LastAccessedAt: &lastAccess},
+		{ShareLink: &sharing.ShareLink{ID: "never-opened", PageID: "page-1"}},
+		{ShareLink: &sharing.ShareLink{ID: "dangling", PageID: "deleted-page"}, Views: 3, LastAccessedAt: &lastAccess},
+	}
+	routes := &fakeRoutes{entries: map[string]tree.RouteEntry{"page-1": {ID: "page-1", Title: "Page 1", RoutePath: "page-1"}}}
+
+	out, err := NewListShareLinksUseCase(links, routes).Execute(context.Background(), ListShareLinksInput{})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	tests := []struct {
+		name      string
+		views     int64
+		wantLast  *time.Time
+		wantState ShareLinkStatus
+	}{
+		{name: "opened", views: 42, wantLast: &lastAccess, wantState: StatusActive},
+		{name: "never-opened", wantState: StatusActive},
+		{name: "dangling", views: 3, wantLast: &lastAccess, wantState: StatusDangling},
+	}
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := out.Links[i]
+			if got.Link.ID != tc.name || got.Views != tc.views || got.Status != tc.wantState {
+				t.Errorf("entry = %s, %d views, %s; want %s, %d, %s", got.Link.ID, got.Views, got.Status, tc.name, tc.views, tc.wantState)
+			}
+			if (got.LastAccessedAt == nil) != (tc.wantLast == nil) || (tc.wantLast != nil && !got.LastAccessedAt.Equal(*tc.wantLast)) {
+				t.Errorf("last access = %v, want %v", got.LastAccessedAt, tc.wantLast)
+			}
+		})
+	}
+}
+
 func TestListShareLinksUseCase_NoLinks_IsEmptyNotNil(t *testing.T) {
 	d := newTestDeps(t)
 

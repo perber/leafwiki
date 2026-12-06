@@ -854,8 +854,11 @@ func TestShareLinks_ListAll_ShowsPagesAndDanglingLinks(t *testing.T) {
 		byID[l["id"].(string)] = l
 	}
 	active := byID[kept.ID]
-	if got := sortedKeys(active); got != "createdAt,createdBy,creatorKind,id,includeChildren,page,pageId,status" {
+	if got := sortedKeys(active); got != "createdAt,createdBy,creatorKind,id,includeChildren,lastAccessedAt,page,pageId,status,views" {
 		t.Errorf("active link keys = %s", got)
+	}
+	if active["views"] != float64(0) || active["lastAccessedAt"] != nil {
+		t.Errorf("never opened link: views = %v, lastAccessedAt = %v; want 0 and null", active["views"], active["lastAccessedAt"])
 	}
 	page, _ := active["page"].(map[string]any)
 	if active["status"] != "active" || sortedKeys(page) != "path,title" || page["title"] != "Customer" || page["path"] != "customer" {
@@ -864,6 +867,49 @@ func TestShareLinks_ListAll_ShowsPagesAndDanglingLinks(t *testing.T) {
 	dangling := byID[gone.ID]
 	if _, ok := dangling["page"]; ok || dangling["status"] != "dangling" || dangling["pageId"] != child.ID {
 		t.Errorf("link of the deleted page = %v, want status dangling, its pageId and no page", dangling)
+	}
+}
+
+// The admin list shows the stored views of a link, summed over its days, and
+// its last access; a page's list and the create answer show neither.
+func TestShareLinks_ListAll_ShowsViewsAndLastAccess(t *testing.T) {
+	f := newShareLinksFixture(t)
+	link, _ := f.link(t)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(f.storageDir, "share_links.db")))
+	if err != nil {
+		t.Fatalf("open share_links.db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	lastAccess := time.Date(2026, 11, 30, 8, 15, 30, 0, time.UTC)
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO share_link_daily_views (link_id, day, views) VALUES (?, '2026-11-29', 3), (?, '2026-11-30', 4)`, []any{link.ID, link.ID}},
+		{`INSERT INTO share_link_stats (link_id, last_accessed_at) VALUES (?, ?)`, []any{link.ID, lastAccess}},
+	} {
+		if _, err := db.Exec(stmt.sql, stmt.args...); err != nil {
+			t.Fatalf("store statistics: %v", err)
+		}
+	}
+	admin := loginSession(t, f.router, "admin", "adminpassword")
+
+	var listed []map[string]any
+	rec := admin.send(f.router, http.MethodGet, "/api/share-links", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil || rec.Code != http.StatusOK || len(listed) != 1 {
+		t.Fatalf("list all = %d %s (err %v), want one link", rec.Code, rec.Body.String(), err)
+	}
+	if listed[0]["views"] != float64(7) || listed[0]["lastAccessedAt"] != "2026-11-30T08:15:30Z" {
+		t.Errorf("views = %v, lastAccessedAt = %v; want 7 and 2026-11-30T08:15:30Z", listed[0]["views"], listed[0]["lastAccessedAt"])
+	}
+
+	var pageLinks []map[string]any
+	rec = admin.send(f.router, http.MethodGet, f.linksURL(), nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &pageLinks); err != nil || len(pageLinks) != 1 {
+		t.Fatalf("page list = %d %s (err %v), want one link", rec.Code, rec.Body.String(), err)
+	}
+	if got := sortedKeys(pageLinks[0]); got != "createdAt,createdBy,creatorKind,id,includeChildren,pageId,status" {
+		t.Errorf("page list keys = %s, want no statistics", got)
 	}
 }
 

@@ -210,7 +210,7 @@ func (r *Routes) handleRevokeShareLink(c *gin.Context) {
 // handleListShareLinks handles GET /api/share-links
 //
 //	@Summary		List all share links
-//	@Description	Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. Tokens are never listed. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
+//	@Description	Lists every link, newest first, with the title and path of the page it opens. A link whose page was deleted stays listed as dangling, without a page, until it is revoked. creatorKind marks links of the public editor of --disable-auth, which keep working after authentication is enabled, and of deleted users. views counts the page reads through each link (not tree or asset reads) and lastAccessedAt is the last one in UTC, null when never opened; views are stored about once a minute. Nothing about the visitors is kept. Tokens are never listed. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).
 //	@Description	Access: admins only, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) it is refused with 403, like every admin route.
 //	@Tags			share-links
 //	@Produce		json

@@ -843,6 +843,9 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	listAll.arrayOf = "sharelinks.AdminShareLinkResponse"
 	listAll.arrayOfProps = maps.Clone(shareLinkProps)
 	listAll.arrayOfProps["page"] = ""
+	listAll.arrayOfProps["views"] = "integer"
+	listAll.arrayOfProps["lastAccessedAt"] = "string"
+	listAll.descriptionMentions = append(listAll.descriptionMentions, "views", "utc")
 	listAll.absent = []string{"400", "404"}
 
 	setEnabled := managedShareLinkOp("put", "/admin/settings/share-links")
@@ -871,6 +874,9 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 			"user", "publicEditor", "deletedUser", "unknown")
 		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "status"), "active", "expired")
 		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.AdminShareLinkResponse", "properties", "status"), "active", "expired", "dangling")
+		if lastAccess := docObject(t, doc, "definitions", "sharelinks.AdminShareLinkResponse", "properties", "lastAccessedAt"); lastAccess["x-nullable"] != true {
+			t.Errorf("lastAccessedAt = %v, want x-nullable (null for a link never opened)", lastAccess)
+		}
 		page := docObject(t, doc, "definitions", "sharelinks.AdminShareLinkResponse", "properties", "page")
 		if name, model := resolveDefinition(t, doc, page); !strings.HasSuffix(name, "sharelinks.ShareLinkPage") {
 			t.Errorf("page references %q, want sharelinks.ShareLinkPage", name)
