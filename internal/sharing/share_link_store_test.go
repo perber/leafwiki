@@ -2,6 +2,7 @@ package sharing
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func newTestStore(t *testing.T) *ShareLinkStore {
 // storedLinkIDs returns the IDs of every stored link, newest first.
 func storedLinkIDs(t *testing.T, store *ShareLinkStore) []string {
 	t.Helper()
-	links, err := store.ListAll(context.Background())
+	links, err := store.ListAllWithStats(context.Background())
 	if err != nil {
 		t.Fatalf("storedLinkIDs: %v", err)
 	}
@@ -35,6 +36,18 @@ func storedLinkIDs(t *testing.T, store *ShareLinkStore) []string {
 		ids = append(ids, l.ID)
 	}
 	return ids
+}
+
+// linksOf drops the statistics of a listing, for tests that compare links only.
+func linksOf(listed []ListedShareLink, err error) ([]*ShareLink, error) {
+	if err != nil {
+		return nil, err
+	}
+	links := make([]*ShareLink, 0, len(listed))
+	for _, l := range listed {
+		links = append(links, l.ShareLink)
+	}
+	return links, nil
 }
 
 func testLink(id, pageID, tokenHash string) *ShareLink {
@@ -150,7 +163,10 @@ func TestShareLinkStore_PauseForSwap_ClosesDBAndBlocksQueries(t *testing.T) {
 	}{
 		{name: "find by token hash", query: func() error { _, err := store.FindByTokenHash(ctx, "hash-1"); return err }},
 		{name: "list a page's links", query: func() error { _, err := store.ListByPage(ctx, "page-1"); return err }},
-		{name: "list all links", query: func() error { _, err := store.ListAll(ctx); return err }},
+		{name: "list all links", query: func() error { _, err := store.ListAllWithStats(ctx); return err }},
+		{name: "flush views", query: func() error {
+			return store.FlushViews(ctx, map[string]LinkViews{"share-1": viewsOn(testNow, map[string]int64{"2026-10-01": 1})})
+		}},
 	}
 	for _, tc := range queries {
 		t.Run(tc.name, func(t *testing.T) {
@@ -267,7 +283,7 @@ func TestShareLinkStore_List_ReturnsLinksNewestFirstWithoutHash(t *testing.T) {
 		{name: "same time, ordered by id", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-2") }, wantIDs: []string{"tie-a", "tie-b"}},
 		{name: "a page without links", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-3") }, wantIDs: nil},
 		{name: "sub-second times of different lengths", list: func() ([]*ShareLink, error) { return store.ListByPage(ctx, "page-4") }, wantIDs: []string{"b-half-second", "c-0.45s", "d-1ns", "a-whole-second"}},
-		{name: "all links", list: func() ([]*ShareLink, error) { return store.ListAll(ctx) }, wantIDs: []string{"tie-a", "tie-b", "new", "middle", "b-half-second", "c-0.45s", "d-1ns", "a-whole-second", "old"}},
+		{name: "all links", list: func() ([]*ShareLink, error) { return linksOf(store.ListAllWithStats(ctx)) }, wantIDs: []string{"tie-a", "tie-b", "new", "middle", "b-half-second", "c-0.45s", "d-1ns", "a-whole-second", "old"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -299,11 +315,197 @@ func TestShareLinkStore_List_ReturnsLinksNewestFirstWithoutHash(t *testing.T) {
 	}
 }
 
-func TestShareLinkStore_ListAll_EmptyStoreIsEmpty(t *testing.T) {
+func TestShareLinkStore_ListAllWithStats_EmptyStoreIsEmpty(t *testing.T) {
 	store := newTestStore(t)
 
-	links, err := store.ListAll(context.Background())
+	links, err := store.ListAllWithStats(context.Background())
 	if err != nil || len(links) != 0 {
-		t.Fatalf("ListAll = %v, %v; want no links", links, err)
+		t.Fatalf("ListAllWithStats = %v, %v; want no links", links, err)
+	}
+}
+
+// viewsOn is the pending views of one link: views per UTC day and the last access.
+func viewsOn(last time.Time, perDay map[string]int64) LinkViews {
+	return LinkViews{PerDay: perDay, LastAccessedAt: last}
+}
+
+func mustFlush(t *testing.T, store *ShareLinkStore, views map[string]LinkViews) {
+	t.Helper()
+	if err := store.FlushViews(context.Background(), views); err != nil {
+		t.Fatalf("FlushViews: %v", err)
+	}
+}
+
+// dailyViewRows returns every row of share_link_daily_views as "link/day" -> views.
+func dailyViewRows(t *testing.T, store *ShareLinkStore) map[string]int64 {
+	t.Helper()
+	rows := map[string]int64{}
+	err := store.withDB(func(db *sql.DB) error {
+		res, err := db.Query(`SELECT link_id, day, views FROM share_link_daily_views`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = res.Close() }()
+		for res.Next() {
+			var id, day string
+			var views int64
+			if err := res.Scan(&id, &day, &views); err != nil {
+				return err
+			}
+			rows[id+"/"+day] = views
+		}
+		return res.Err()
+	})
+	if err != nil {
+		t.Fatalf("read share_link_daily_views: %v", err)
+	}
+	return rows
+}
+
+// statsRows counts the rows of share_link_stats.
+func statsRows(t *testing.T, store *ShareLinkStore) int {
+	t.Helper()
+	var n int
+	if err := store.withDB(func(db *sql.DB) error {
+		return db.QueryRow(`SELECT COUNT(*) FROM share_link_stats`).Scan(&n)
+	}); err != nil {
+		t.Fatalf("count share_link_stats: %v", err)
+	}
+	return n
+}
+
+// listedByID lists every link with its statistics, keyed by ID.
+func listedByID(t *testing.T, store *ShareLinkStore) map[string]ListedShareLink {
+	t.Helper()
+	links, err := store.ListAllWithStats(context.Background())
+	if err != nil {
+		t.Fatalf("ListAllWithStats: %v", err)
+	}
+	byID := map[string]ListedShareLink{}
+	for _, l := range links {
+		byID[l.ID] = l
+	}
+	return byID
+}
+
+// Flushes add up per link and UTC day; the last access is the latest one
+// flushed, whatever order the flushes come in (AC-T1).
+func TestShareLinkStore_FlushViews_AddsUpPerDayAndKeepsTheLatestAccess(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"opened", "never-opened"} {
+		if err := store.Insert(ctx, testLink(id, "page-1", "hash-"+id)); err != nil {
+			t.Fatalf("Insert %s: %v", id, err)
+		}
+	}
+	late := time.Date(2026, 10, 2, 0, 0, 1, 0, time.UTC)
+	early := time.Date(2026, 10, 1, 23, 59, 59, 0, time.UTC)
+
+	mustFlush(t, store, map[string]LinkViews{"opened": viewsOn(late, map[string]int64{"2026-10-01": 2, "2026-10-02": 1})})
+	mustFlush(t, store, map[string]LinkViews{"opened": viewsOn(early, map[string]int64{"2026-10-01": 3})})
+
+	wantRows := map[string]int64{"opened/2026-10-01": 5, "opened/2026-10-02": 1}
+	if got := dailyViewRows(t, store); len(got) != len(wantRows) || got["opened/2026-10-01"] != 5 || got["opened/2026-10-02"] != 1 {
+		t.Errorf("daily rows = %v, want %v", got, wantRows)
+	}
+	listed := listedByID(t, store)
+	opened, never := listed["opened"], listed["never-opened"]
+	if opened.Views != 6 || opened.LastAccessedAt == nil || !opened.LastAccessedAt.Equal(late) || opened.LastAccessedAt.Location() != time.UTC {
+		t.Errorf("opened = %d views, last access %v; want 6, %v UTC", opened.Views, opened.LastAccessedAt, late)
+	}
+	if never.Views != 0 || never.LastAccessedAt != nil {
+		t.Errorf("never opened = %d views, last access %v; want 0, nil", never.Views, never.LastAccessedAt)
+	}
+	if opened.ShareLink == nil || opened.PageID != "page-1" || opened.CreatedBy != "editor-1" || opened.tokenHash != "" {
+		t.Errorf("listed link = %+v, want the stored fields without the hash", opened.ShareLink)
+	}
+}
+
+// A view recorded before its link was revoked writes nothing once the link
+// is gone, so a revoked link leaves no statistics behind.
+func TestShareLinkStore_FlushViews_ForADeletedLinkWritesNothing(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	if err := store.Insert(ctx, testLink("kept", "page-1", "hash-kept")); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	mustFlush(t, store, map[string]LinkViews{
+		"kept":    viewsOn(testNow, map[string]int64{"2026-10-01": 1}),
+		"deleted": viewsOn(testNow, map[string]int64{"2026-10-01": 4}),
+	})
+
+	if got := dailyViewRows(t, store); len(got) != 1 || got["kept/2026-10-01"] != 1 {
+		t.Errorf("daily rows = %v, want only kept's", got)
+	}
+	if n := statsRows(t, store); n != 1 {
+		t.Errorf("share_link_stats rows = %d, want 1", n)
+	}
+}
+
+// Revoking a link deletes its statistics with it (AC-T4); other links keep theirs.
+func TestShareLinkStore_Delete_RemovesTheLinksStatistics(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"revoked", "kept"} {
+		if err := store.Insert(ctx, testLink(id, "page-1", "hash-"+id)); err != nil {
+			t.Fatalf("Insert %s: %v", id, err)
+		}
+	}
+	mustFlush(t, store, map[string]LinkViews{
+		"revoked": viewsOn(testNow, map[string]int64{"2026-10-01": 1, "2026-10-02": 2}),
+		"kept":    viewsOn(testNow, map[string]int64{"2026-10-01": 3}),
+	})
+
+	if removed, err := store.Delete(ctx, "revoked"); err != nil || !removed {
+		t.Fatalf("Delete = %v, %v; want true, nil", removed, err)
+	}
+
+	if got := dailyViewRows(t, store); len(got) != 1 || got["kept/2026-10-01"] != 3 {
+		t.Errorf("daily rows = %v, want only kept's", got)
+	}
+	if n := statsRows(t, store); n != 1 {
+		t.Errorf("share_link_stats rows = %d, want only kept's", n)
+	}
+}
+
+// The statistics tables hold a link ID, a UTC day, counts and one time per
+// link, nothing about the visitor (AC-T3). Restore only probes share_links,
+// so this is the guard for their shape.
+func TestShareLinkStore_StatisticsTables_HaveExactlyTheseColumns(t *testing.T) {
+	store := newTestStore(t)
+	tests := []struct {
+		name  string
+		table string
+		want  string
+	}{
+		{name: "last access per link", table: "share_link_stats", want: "link_id,last_accessed_at"},
+		{name: "views per link and day", table: "share_link_daily_views", want: "link_id,day,views"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var cols []string
+			err := store.withDB(func(db *sql.DB) error {
+				rows, err := db.Query(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, tc.table)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = rows.Close() }()
+				for rows.Next() {
+					var name string
+					if err := rows.Scan(&name); err != nil {
+						return err
+					}
+					cols = append(cols, name)
+				}
+				return rows.Err()
+			})
+			if err != nil {
+				t.Fatalf("table_info %s: %v", tc.table, err)
+			}
+			if got := strings.Join(cols, ","); got != tc.want {
+				t.Errorf("columns of %s = %s, want %s", tc.table, got, tc.want)
+			}
+		})
 	}
 }
