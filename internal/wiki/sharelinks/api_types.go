@@ -58,6 +58,13 @@ type AdminShareLinkResponse struct {
 	// anything.
 	Status string         `json:"status" enums:"active,expired,dangling"`
 	Page   *ShareLinkPage `json:"page,omitempty"`
+	// Views counts the page reads through the link, the shared page and its
+	// subpages; tree and asset reads don't count. Views are stored about once
+	// a minute, so the newest may be missing.
+	Views int64 `json:"views" example:"42"`
+	// LastAccessedAt is the last page read through the link (UTC, RFC 3339),
+	// null when it was never opened.
+	LastAccessedAt *string `json:"lastAccessedAt" extensions:"x-nullable" example:"2026-11-30T08:15:30Z"`
 }
 
 // ShareLinkPage is the page a link opens, as the admin list shows it.
@@ -161,7 +168,11 @@ func toShareLinkResponses(entries []ShareLinkEntry, users userLabelResolver) []S
 func toAdminShareLinkResponses(entries []AdminShareLinkEntry, users userLabelResolver) []AdminShareLinkResponse {
 	resp := make([]AdminShareLinkResponse, 0, len(entries))
 	for _, entry := range entries {
-		item := AdminShareLinkResponse{shareLinkFields: toShareLinkFields(entry.Link, users), Status: string(entry.Status)}
+		item := AdminShareLinkResponse{shareLinkFields: toShareLinkFields(entry.Link, users), Status: string(entry.Status), Views: entry.Views}
+		if entry.LastAccessedAt != nil {
+			last := entry.LastAccessedAt.UTC().Format(time.RFC3339)
+			item.LastAccessedAt = &last
+		}
 		if entry.Page != nil {
 			item.Page = &ShareLinkPage{Title: entry.Page.Title, Path: entry.Page.RoutePath}
 		}
