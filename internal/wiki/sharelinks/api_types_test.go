@@ -82,6 +82,7 @@ func TestCreatorOf_NoResolver_IsUnknown(t *testing.T) {
 func TestToAdminShareLinkResponses_Statistics_AreViewsAndLastAccess(t *testing.T) {
 	berlin := time.FixedZone("CET", 3600)
 	opened := time.Date(2026, 11, 30, 9, 15, 30, 0, berlin)
+	openedSubSecond := time.Date(2026, 11, 30, 23, 59, 59, 999999999, time.UTC)
 	tests := []struct {
 		name     string
 		views    int64
@@ -90,6 +91,7 @@ func TestToAdminShareLinkResponses_Statistics_AreViewsAndLastAccess(t *testing.T
 	}{
 		{name: "never opened", wantJSON: `"lastAccessedAt":null,"views":0`},
 		{name: "opened, in UTC", views: 7, last: &opened, wantJSON: `"lastAccessedAt":"2026-11-30T08:15:30Z","views":7`},
+		{name: "opened at a fraction of a second, in whole seconds", views: 1 << 40, last: &openedSubSecond, wantJSON: `"lastAccessedAt":"2026-11-30T23:59:59Z","views":1099511627776`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

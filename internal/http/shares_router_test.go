@@ -125,13 +125,21 @@ func TestShares_GetSharedPage_ServesTheLinkScope(t *testing.T) {
 }
 
 // A view is a page read through a link, the shared page or one by ID; tree
-// and asset reads, pages outside the link, unknown links and reads while
-// switched off count nothing (ADR-0028). Closing the service stores the views.
+// and asset reads, pages outside the link, unknown links, HEAD requests and
+// reads while switched off (throttled or not) count nothing (ADR-0028). Closing the service stores the views.
 func TestShares_Reads_CountOnlyPageReadsAsViews(t *testing.T) {
 	f := newSharesFixture(t)
 	uploadAssetViaAPI(t, f.router, f.customer, "logo.png", "customer logo")
+	// throttled has used up its failed lookups; a success resets them, so
+	// its rows stay in this order.
+	const throttled = "203.0.113.7:1000"
+	for i := 0; i < 20; i++ {
+		f.get("/api/shared/not-a-token/page", throttled)
+	}
 	tests := []struct {
 		name        string
+		method      string // "" = GET
+		client      string // remote address, "" = the default
 		path        func(f *sharesFixture) string
 		switchedOff bool
 		wantStatus  int
@@ -143,24 +151,49 @@ func TestShares_Reads_CountOnlyPageReadsAsViews(t *testing.T) {
 		{name: "an asset", path: func(f *sharesFixture) string { return "/assets/" + f.customer + "/logo.png" }, wantStatus: http.StatusOK},
 		{name: "a page outside the link", path: func(f *sharesFixture) string { return "/pages/" + f.internal }, wantStatus: http.StatusNotFound},
 		{name: "the shared page while switched off", path: func(*sharesFixture) string { return "/page" }, switchedOff: true, wantStatus: http.StatusNotFound},
+		{name: "HEAD of the shared page", method: http.MethodHead, path: func(*sharesFixture) string { return "/page" }, wantStatus: http.StatusNotFound},
+		{name: "HEAD of a subpage by id", method: http.MethodHead, path: func(f *sharesFixture) string { return "/pages/" + f.contract }, wantStatus: http.StatusNotFound},
+		{name: "the shared page from a throttled client while switched off", client: throttled, path: func(*sharesFixture) string { return "/page" }, switchedOff: true, wantStatus: http.StatusTooManyRequests},
+		{name: "the shared page from a throttled client", client: throttled, path: func(*sharesFixture) string { return "/page" }, wantStatus: http.StatusOK, wantViews: 1},
 	}
-	linkIDs := make([]string, len(tests))
+	linkIDs, tokens := make([]string, len(tests)), make([]string, len(tests))
 	for i, tc := range tests {
-		token := f.link(t, f.customer, true)
-		grant, err := f.w.ShareLinkService().Resolve(context.Background(), token)
+		tokens[i] = f.link(t, f.customer, true)
+		grant, err := f.w.ShareLinkService().Resolve(context.Background(), tokens[i])
 		if err != nil {
 			t.Fatalf("%s: Resolve: %v", tc.name, err)
 		}
 		linkIDs[i] = grant.ShareID
-		if err := f.shareLinks.Set(!tc.switchedOff); err != nil {
-			t.Fatalf("%s: switch: %v", tc.name, err)
+	}
+	// The switch is written only when a row changes it: a burst of atomic
+	// renames of share-links.json can fail on Windows ("Access is denied").
+	on := true
+	for i, tc := range tests {
+		if on == tc.switchedOff {
+			on = !tc.switchedOff
+			if err := f.shareLinks.Set(on); err != nil {
+				t.Fatalf("%s: switch: %v", tc.name, err)
+			}
 		}
-		if rec := f.get("/api/shared/"+token+tc.path(f), ""); rec.Code != tc.wantStatus {
+		token := tokens[i]
+		method := tc.method
+		if method == "" {
+			method = http.MethodGet
+		}
+		req := httptest.NewRequest(method, "/api/shared/"+token+tc.path(f), nil)
+		if tc.client != "" {
+			req.RemoteAddr = tc.client
+		}
+		rec := httptest.NewRecorder()
+		f.router.ServeHTTP(rec, req)
+		if rec.Code != tc.wantStatus {
 			t.Fatalf("%s: status = %d %s, want %d", tc.name, rec.Code, rec.Body.String(), tc.wantStatus)
 		}
 	}
-	if err := f.shareLinks.Set(true); err != nil {
-		t.Fatalf("switch on: %v", err)
+	if !on {
+		if err := f.shareLinks.Set(true); err != nil {
+			t.Fatalf("switch on: %v", err)
+		}
 	}
 	if rec := f.get("/api/shared/lws_"+strings.Repeat("A", 43)+"/page", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown link: status = %d, want 404", rec.Code)
@@ -183,8 +216,8 @@ func TestShares_Reads_CountOnlyPageReadsAsViews(t *testing.T) {
 		views[l.ID] = l.Views
 		total += l.Views
 	}
-	if total != 2 {
-		t.Errorf("views over all links = %d, want the 2 page reads", total)
+	if total != 3 {
+		t.Errorf("views over all links = %d, want the 3 page reads", total)
 	}
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -3,6 +3,7 @@ package sharing
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"strings"
@@ -161,6 +162,12 @@ func TestViewRecorder_Flush_CountsViewsPerDayAndLastAccess(t *testing.T) {
 			},
 			wantRows: map[string]int64{"a/2026-10-22": 1, "a/2026-10-23": 1},
 			wantLast: map[string]time.Time{"a": time.Date(2026, 10, 23, 0, 0, 1, 0, time.UTC)},
+		},
+		{
+			name:     "a view just before midnight UTC stays on its day, last access in whole seconds",
+			views:    []view{{"a", time.Date(2026, 10, 22, 23, 59, 59, 999999999, time.UTC)}},
+			wantRows: map[string]int64{"a/2026-10-22": 1},
+			wantLast: map[string]time.Time{"a": time.Date(2026, 10, 22, 23, 59, 59, 0, time.UTC)},
 		},
 		{
 			name:     "a view in another zone counts on its UTC day",
@@ -395,5 +402,187 @@ func TestViewRecorder_ConcurrentRecordsAndFlushes_LoseNoView(t *testing.T) {
 
 	if got := store.stored()["a/2026-10-22"]; got != workers*perWorker {
 		t.Errorf("stored %d views, want %d", got, workers*perWorker)
+	}
+}
+
+// doneWithin fails the test unless fn returns within a generous deadline, so
+// a lifecycle deadlock fails instead of hanging the suite.
+func doneWithin(t *testing.T, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	waitFor(t, done, what)
+}
+
+// Close during a flush waits for it, then stores the views counted while it
+// was writing: nothing is lost and nothing is written twice.
+func TestViewRecorder_CloseDuringAFlush_WaitsThenStoresTheRest(t *testing.T) {
+	store := &fakeViewStore{block: make(chan struct{}), entered: make(chan struct{}, 1)}
+	r := newTestRecorder(t, store)
+	r.Record("in-flight")
+	flushed := make(chan struct{})
+	go func() {
+		r.flush()
+		close(flushed)
+	}()
+	waitFor(t, store.entered, "the flush to reach the store")
+	r.Record("during")
+
+	closed := make(chan struct{})
+	go func() {
+		r.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		t.Fatal("Close returned while a flush was still writing")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(store.block)
+	waitFor(t, flushed, "the in-flight flush")
+	waitFor(t, closed, "Close")
+
+	if got := store.stored(); len(got) != 2 || got["in-flight/2026-10-22"] != 1 || got["during/2026-10-22"] != 1 {
+		t.Errorf("stored = %v, want one view each of in-flight and during", got)
+	}
+}
+
+// Every ordering of Pause, Resume and Close returns, and stores exactly the
+// views that were counted while the recorder was live: Close while paused
+// (a shutdown during a restore) stores nothing, the store being suspended.
+func TestViewRecorder_LifecycleOrderings_ReturnAndStoreOnlyLiveViews(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps func(r *testRecorder)
+		want  int64
+	}{
+		{name: "close twice at once", want: 1, steps: func(r *testRecorder) {
+			r.Record("a")
+			var wg sync.WaitGroup
+			for i := 0; i < 2; i++ {
+				wg.Add(1)
+				go func() { defer wg.Done(); r.Close() }()
+			}
+			wg.Wait()
+		}},
+		{name: "close while paused", want: 0, steps: func(r *testRecorder) {
+			r.Record("a")
+			r.Pause()
+			r.Record("a")
+			r.Close()
+		}},
+		{name: "pause, resume, close", want: 1, steps: func(r *testRecorder) {
+			r.Record("dropped-by-pause")
+			r.Pause()
+			r.Resume()
+			r.Record("a")
+			r.Close()
+		}},
+		{name: "pause and resume after close", want: 1, steps: func(r *testRecorder) {
+			r.Record("a")
+			r.Close()
+			r.Pause()
+			r.Resume()
+			r.Record("a")
+			r.flush()
+		}},
+		{name: "resume without pause", want: 1, steps: func(r *testRecorder) {
+			r.Resume()
+			r.Record("a")
+			r.Close()
+		}},
+		{name: "pause twice, resume once", want: 1, steps: func(r *testRecorder) {
+			r.Pause()
+			r.Pause()
+			r.Resume()
+			r.Record("a")
+			r.Close()
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeViewStore{}
+			r := newTestRecorder(t, store)
+			doneWithin(t, tc.name, func() { tc.steps(r) })
+
+			var total int64
+			for key, n := range store.stored() {
+				if key != "a/2026-10-22" {
+					t.Errorf("stored %s = %d, want only a's views", key, n)
+				}
+				total += n
+			}
+			if total != tc.want {
+				t.Errorf("stored %d views of a, want %d", total, tc.want)
+			}
+		})
+	}
+}
+
+// Records, flushes, pauses and resumes from many goroutines never deadlock,
+// and Close returns. Meaningful under go test -race; run with -count.
+func TestViewRecorder_ConcurrentPauseResumeAndFlushes_NeverDeadlock(t *testing.T) {
+	store := &fakeViewStore{}
+	r := newTestRecorder(t, store)
+	var wg sync.WaitGroup
+	for _, op := range []func(){
+		func() { r.Record("a") },
+		func() { r.flush() },
+		func() { r.Pause() },
+		func() { r.Resume() },
+		func() { r.Drop("a") },
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				op()
+			}
+		}()
+	}
+	doneWithin(t, "concurrent lifecycle calls", wg.Wait)
+	doneWithin(t, "Close", r.Close)
+}
+
+// A flush whose transaction fails part way stores nothing of it; the retry
+// stores every view once, together with the newer ones.
+func TestViewRecorder_FailedTransaction_RetryStoresEachViewOnce(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"a", "b", "poison"} {
+		if err := store.Insert(ctx, testLink(id, "page-1", "hash-"+id)); err != nil {
+			t.Fatalf("Insert %s: %v", id, err)
+		}
+	}
+	exec := func(q string) {
+		t.Helper()
+		if err := store.withDB(func(db *sql.DB) error { _, err := db.Exec(q); return err }); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`CREATE TRIGGER fail_poison BEFORE INSERT ON share_link_stats WHEN NEW.link_id = 'poison'
+		BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	r := newTestRecorder(t, store)
+	for _, id := range []string{"a", "a", "b", "poison"} {
+		r.Record(id)
+	}
+
+	r.flush()
+	if got := dailyViewRows(t, store); len(got) != 0 {
+		t.Fatalf("daily rows after a failed flush = %v, want none (rolled back)", got)
+	}
+	exec(`DROP TRIGGER fail_poison`)
+	r.Record("a")
+	r.flush()
+
+	want := map[string]int64{"a/2026-10-22": 3, "b/2026-10-22": 1, "poison/2026-10-22": 1}
+	if got := dailyViewRows(t, store); len(got) != len(want) || got["a/2026-10-22"] != 3 || got["b/2026-10-22"] != 1 || got["poison/2026-10-22"] != 1 {
+		t.Errorf("daily rows after the retry = %v, want %v", got, want)
+	}
+	if n := statsRows(t, store); n != 3 {
+		t.Errorf("share_link_stats rows = %d, want 3", n)
 	}
 }
