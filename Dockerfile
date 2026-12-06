@@ -23,6 +23,9 @@ RUN CGO_ENABLED=0 go build -trimpath -tags nomsgpack \
 
 # Step 3: Final image (small)
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS final
+# The pinned base image can lag behind Alpine's security fixes (e.g. OpenSSL);
+# upgrade its packages so the image ships the patched versions.
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY --from=backend-build /out/leafwiki /app/leafwiki
 
