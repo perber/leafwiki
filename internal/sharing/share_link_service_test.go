@@ -633,3 +633,177 @@ func TestShareLinkService_PauseForSwapAndReplace_DropPendingViewsThenStoreAgain(
 		t.Fatalf("ListAll = %+v, %v; want the one view recorded after Replace", links, err)
 	}
 }
+
+// revokingViewStore revokes a link through svc inside the first flush, as if
+// an admin revoked it while the flush ran, and fails that flush; later
+// flushes reach the real store.
+type revokingViewStore struct {
+	store   *ShareLinkStore
+	svc     *ShareLinkService
+	revoke  string
+	flushes int
+}
+
+func (s *revokingViewStore) FlushViews(ctx context.Context, views map[string]LinkViews) error {
+	s.flushes++
+	if s.flushes == 1 {
+		if err := s.svc.Revoke(ctx, RevokeShareLinkInput{ID: s.revoke, RevokedBy: "admin"}); err != nil {
+			return err
+		}
+		return errors.New("database is locked")
+	}
+	return s.store.FlushViews(ctx, views)
+}
+
+// A link revoked while a flush of its views fails gets those views back for
+// the next try (the flush had taken them before the revoke dropped them),
+// and that next flush must still write nothing for it.
+func TestShareLinkService_RevokeDuringAFailedFlush_LeavesNoStatistics(t *testing.T) {
+	store := newTestStore(t)
+	wrapper := &revokingViewStore{store: store}
+	views := newViewRecorder(wrapper, nil, func() {}, func() time.Time { return testNow }, nil)
+	svc := NewShareLinkService(store, fakePages{"page-1": true}, &testSwitch{}, views, nil)
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(svc.Close, t) })
+	wrapper.svc = svc
+	revoked, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	kept, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	wrapper.revoke = revoked.ID
+	svc.RecordView(revoked.ID)
+	svc.RecordView(kept.ID)
+
+	views.flush() // revokes, then fails: both links' views go back to pending
+	views.flush()
+
+	if got := dailyViewRows(t, store); len(got) != 1 || got[kept.ID+"/2026-10-22"] != 1 {
+		t.Errorf("daily rows = %v, want only the kept link's view", got)
+	}
+	if n := statsRows(t, store); n != 1 {
+		t.Errorf("share_link_stats rows = %d, want only the kept link's", n)
+	}
+}
+
+// Views stored by Close add up with the views of the next run on the same
+// data directory; the last access is the later run's.
+func TestShareLinkService_Close_ViewsAddUpAcrossRestarts(t *testing.T) {
+	dir := t.TempDir()
+	runs := []struct {
+		at    time.Time
+		views int
+	}{
+		{at: testNow, views: 2},
+		{at: testNow.Add(36 * time.Hour), views: 3},
+	}
+	var linkID string
+	for i, run := range runs {
+		store, err := NewShareLinkStore(dir, nil)
+		if err != nil {
+			t.Fatalf("run %d: NewShareLinkStore: %v", i, err)
+		}
+		at := run.at
+		svc := NewShareLinkService(store, fakePages{"page-1": true}, &testSwitch{}, newViewRecorder(store, nil, func() {}, func() time.Time { return at }, nil), nil)
+		if linkID == "" {
+			link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+			linkID = link.ID
+		}
+		for v := 0; v < run.views; v++ {
+			svc.RecordView(linkID)
+		}
+		if err := svc.Close(); err != nil {
+			t.Fatalf("run %d: Close: %v", i, err)
+		}
+	}
+
+	store, err := NewShareLinkStore(dir, nil)
+	if err != nil {
+		t.Fatalf("NewShareLinkStore: %v", err)
+	}
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
+	l := listedByID(t, store)[linkID]
+	if want := runs[1].at; l.Views != 5 || l.LastAccessedAt == nil || !l.LastAccessedAt.Equal(want) {
+		t.Errorf("after two runs = %d views, last access %v; want 5, %v", l.Views, l.LastAccessedAt, want)
+	}
+	if got := dailyViewRows(t, store); len(got) != 2 || got[linkID+"/2026-10-22"] != 2 || got[linkID+"/2026-10-24"] != 3 {
+		t.Errorf("daily rows = %v, want 2 on 2026-10-22 and 3 on 2026-10-24", got)
+	}
+}
+
+// A shutdown during a restore (PauseForSwap, no Replace) closes without
+// hanging or failing, and closing again is a no-op.
+func TestShareLinkService_CloseDuringARestore_ReturnsAndIsIdempotent(t *testing.T) {
+	svc := newTestService(t)
+	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	if err := svc.PauseForSwap(); err != nil {
+		t.Fatalf("PauseForSwap: %v", err)
+	}
+	svc.RecordView(link.ID)
+
+	doneWithin(t, "Close during a restore", func() {
+		if err := svc.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+		if err := svc.Close(); err != nil {
+			t.Errorf("second Close: %v", err)
+		}
+	})
+	svc.RecordView(link.ID) // after Close: ignored, no panic
+}
+
+// Views of one link recorded concurrently with flushes and the revoke of
+// another link are all stored once; the revoked link leaves no statistics,
+// whichever flush its views were in. Meaningful under -race; run with -count.
+func TestShareLinkService_ConcurrentViewsFlushesAndRevoke_KeepCountsExact(t *testing.T) {
+	svc := newTestService(t)
+	kept, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	revoked, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	const workers, perWorker = 4, 100
+
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				svc.RecordView(kept.ID)
+				svc.RecordView(revoked.ID)
+			}
+		}()
+	}
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 10; i++ {
+			svc.views.flush()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := svc.Revoke(context.Background(), RevokeShareLinkInput{ID: revoked.ID, RevokedBy: "admin"}); err != nil {
+			t.Errorf("Revoke: %v", err)
+		}
+	}()
+	wg.Wait()
+	svc.views.flush()
+
+	if got := dailyViewRows(t, svc.store); len(got) != 1 || got[kept.ID+"/2026-10-22"] != workers*perWorker {
+		t.Errorf("daily rows = %v, want %d views of the kept link only", got, workers*perWorker)
+	}
+	if n := statsRows(t, svc.store); n != 1 {
+		t.Errorf("share_link_stats rows = %d, want only the kept link's", n)
+	}
+}
+
+// Views counted before an admin switches share links off are still stored:
+// they were real reads, and the admin list stays available while off.
+func TestShareLinkService_SwitchedOffWithViewsPending_StoresThem(t *testing.T) {
+	svc, sw := newSwitchableTestService(t, nil)
+	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	svc.RecordView(link.ID)
+
+	sw.off = true
+	svc.views.flush()
+
+	links, err := svc.ListAll(context.Background())
+	if err != nil || len(links) != 1 || links[0].Views != 1 {
+		t.Fatalf("ListAll while off = %+v, %v; want the link with its view", links, err)
+	}
+}

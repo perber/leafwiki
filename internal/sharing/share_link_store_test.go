@@ -509,3 +509,128 @@ func TestShareLinkStore_StatisticsTables_HaveExactlyTheseColumns(t *testing.T) {
 		})
 	}
 }
+
+// writeOldShareLinksDB writes dir/share_links.db as an instance before view
+// statistics wrote it: only the share_links table, holding one link "old".
+func writeOldShareLinksDB(t *testing.T, dir string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "share_links.db"))
+	if err != nil {
+		t.Fatalf("open old share_links.db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`
+		CREATE TABLE share_links (
+			id                  TEXT PRIMARY KEY,
+			token_hash          TEXT NOT NULL UNIQUE,
+			page_id             TEXT NOT NULL,
+			include_descendants INTEGER NOT NULL,
+			expires_at          TIMESTAMP NULL,
+			created_by          TEXT NOT NULL,
+			created_at          TIMESTAMP NOT NULL
+		);
+		CREATE INDEX share_links_page_id_idx ON share_links(page_id);`); err != nil {
+		t.Fatalf("create old schema: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO share_links VALUES ('old', 'hash-old', 'page-1', 0, NULL, 'editor-1', ?)`, testNow); err != nil {
+		t.Fatalf("insert old link: %v", err)
+	}
+}
+
+// A share_links.db from before view statistics, opened at startup or swapped
+// in by a restore of an old snapshot, gets the statistics tables: its links
+// list with no views and count views from then on.
+func TestShareLinkStore_OldDatabaseWithoutStatistics_GetsTheTablesOnOpen(t *testing.T) {
+	tests := []struct {
+		name string
+		open func(t *testing.T, oldDir string) *ShareLinkStore
+	}{
+		{name: "opened at startup", open: func(t *testing.T, oldDir string) *ShareLinkStore {
+			store, err := NewShareLinkStore(oldDir, nil)
+			if err != nil {
+				t.Fatalf("NewShareLinkStore: %v", err)
+			}
+			t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
+			return store
+		}},
+		{name: "swapped in by Replace", open: func(t *testing.T, oldDir string) *ShareLinkStore {
+			store := newTestStore(t)
+			if err := store.PauseForSwap(); err != nil {
+				t.Fatalf("PauseForSwap: %v", err)
+			}
+			if err := store.Replace(oldDir); err != nil {
+				t.Fatalf("Replace: %v", err)
+			}
+			return store
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeOldShareLinksDB(t, dir)
+			store := tc.open(t, dir)
+
+			if old := listedByID(t, store)["old"]; old.ShareLink == nil || old.Views != 0 || old.LastAccessedAt != nil {
+				t.Fatalf("old link = %+v; want listed with no views", old)
+			}
+			mustFlush(t, store, map[string]LinkViews{"old": viewsOn(testNow, map[string]int64{"2026-10-22": 2})})
+			if old := listedByID(t, store)["old"]; old.Views != 2 || old.LastAccessedAt == nil {
+				t.Errorf("old link after a flush = %d views, last access %v; want 2 and a time", old.Views, old.LastAccessedAt)
+			}
+		})
+	}
+}
+
+// A link stored again under the ID of a revoked one starts without views:
+// the revoke took the statistics with it.
+func TestShareLinkStore_ReinsertedID_StartsWithoutViews(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	if err := store.Insert(ctx, testLink("same", "page-1", "hash-1")); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+	mustFlush(t, store, map[string]LinkViews{"same": viewsOn(testNow, map[string]int64{"2026-10-22": 5})})
+	if _, err := store.Delete(ctx, "same"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if err := store.Insert(ctx, testLink("same", "page-2", "hash-2")); err != nil {
+		t.Fatalf("Insert again: %v", err)
+	}
+
+	if l := listedByID(t, store)["same"]; l.Views != 0 || l.LastAccessedAt != nil {
+		t.Errorf("re-inserted link = %d views, last access %v; want 0, nil", l.Views, l.LastAccessedAt)
+	}
+}
+
+// Many links, several days each and counts beyond 32 bits go into one flush
+// and come back exactly. The time is logged as a loose check of the cost of
+// one transaction per interval (on a Pi it is the only write per minute).
+func TestShareLinkStore_FlushViews_ManyLinksAndLargeCountsInOneFlush(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	const links = 500
+	const big = int64(1) << 40
+	batch := make(map[string]LinkViews, links)
+	for i := 0; i < links; i++ {
+		id := "link-" + strings.Repeat("x", i%7) + time.Duration(i).String()
+		if err := store.Insert(ctx, testLink(id, "page-1", "hash-"+id)); err != nil {
+			t.Fatalf("Insert %s: %v", id, err)
+		}
+		batch[id] = viewsOn(testNow, map[string]int64{"2026-10-20": 1, "2026-10-21": 2, "2026-10-22": big})
+	}
+
+	start := time.Now()
+	mustFlush(t, store, batch)
+	mustFlush(t, store, batch)
+	t.Logf("two flushes of %d links x 3 days took %v", links, time.Since(start))
+
+	listed := listedByID(t, store)
+	if len(listed) != links {
+		t.Fatalf("listed %d links, want %d", len(listed), links)
+	}
+	for id, l := range listed {
+		if want := 2 * (3 + big); l.Views != want {
+			t.Fatalf("%s: views = %d, want %d", id, l.Views, want)
+		}
+	}
+}
