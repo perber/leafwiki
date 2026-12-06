@@ -2,6 +2,7 @@ package restore
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -298,5 +299,52 @@ func TestManager_Restore_CorruptShareLinksSwitch_RollsBackAndKeepsTheLiveSwitch(
 				t.Errorf("live share-links.json = %q (err %v), want %q", after, err, before)
 			}
 		})
+	}
+}
+
+// A snapshot taken before view statistics has a share_links.db without their
+// tables: it restores, its link lists without views, and views recorded after
+// the restore are stored into the swapped-in file.
+func TestManager_Restore_SnapshotWithoutViewTables_CountsViewsAfterwards(t *testing.T) {
+	src := newSnapshotSource(t)
+	db, err := sql.Open("sqlite", filepath.Join(src, "share_links.db"))
+	if err != nil {
+		t.Fatalf("open old share_links.db: %v", err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE share_links (
+			id                  TEXT PRIMARY KEY,
+			token_hash          TEXT NOT NULL UNIQUE,
+			page_id             TEXT NOT NULL,
+			include_descendants INTEGER NOT NULL,
+			expires_at          TIMESTAMP NULL,
+			created_by          TEXT NOT NULL,
+			created_at          TIMESTAMP NOT NULL
+		);
+		CREATE INDEX share_links_page_id_idx ON share_links(page_id);
+		INSERT INTO share_links VALUES ('old-link', 'hash-old', 'snapshot-page', 0, NULL, 'editor-1', '2026-10-01 12:00:00+00:00');`)
+	if closeErr := db.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		t.Fatalf("write old share_links.db: %v", err)
+	}
+	m, id := buildSnapshot(t, src, snapshotSvc.Config{StateDBPaths: []string{filepath.Join(src, "share_links.db")}})
+	dataDir := newLiveDataDir(t)
+	liveLinks := newShareLinkService(t, dataDir)
+
+	restoreSnapshot(t, m, id, Config{DataDir: dataDir, Stores: []LiveStore{{File: "share_links.db", Store: liveLinks}}})
+	links, err := liveLinks.ListAll(context.Background())
+	if err != nil || len(links) != 1 || links[0].ID != "old-link" || links[0].Views != 0 || links[0].LastAccessedAt != nil {
+		t.Fatalf("ListAll after restore = %+v, %v; want old-link without views", links, err)
+	}
+	liveLinks.RecordView("old-link")
+	if err := liveLinks.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	links, err = newShareLinkService(t, dataDir).ListAll(context.Background())
+	if err != nil || len(links) != 1 || links[0].Views != 1 || links[0].LastAccessedAt == nil {
+		t.Errorf("ListAll after a view = %+v, %v; want old-link with 1 view and a last access", links, err)
 	}
 }
