@@ -2195,10 +2195,6 @@
     @apply prose prose-base text-page-text dark:prose-invert mt-6 max-w-full min-w-0 flex-1 px-4 py-5 leading-relaxed break-words;
   }
 
-  .page-history__preview-body :where(h1, h2, h3, h4, h5, h6) {
-    @apply font-medium;
-  }
-
   .page-history__snapshot-content {
     @apply max-h-[60vh] overflow-auto rounded-xl p-0 font-mono text-sm break-words whitespace-pre-wrap;
   }
@@ -3766,9 +3762,12 @@
     @apply text-headline-anchor-icon;
   }
 
+  /* The heading text sits inside this link; prose gives links weight 500,
+     which flattened every heading level to 500 (#1918). */
   main article .anchor .headline-anchor,
   #markdown-preview-container .anchor .headline-anchor {
     @apply text-page-text;
+    font-weight: inherit;
   }
 
   main article .anchor .headline-anchor--full,
