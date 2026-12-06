@@ -147,6 +147,12 @@
   "pdfEmbed": {
     "defaultTitle": "PDF"
   },
+  "iframeEmbed": {
+    "defaultTitle": "Eingebetteter Inhalt",
+    "blockedHost": "{{host}} steht nicht auf der Liste der Seiten, die dieses Wiki einbettet",
+    "blockedInvalid": "Diese Einbettung kann nicht angezeigt werden",
+    "openInNewTab": "In neuem Tab öffnen"
+  },
   "pageSwitcher": {
     "trigger": "Zu Seite wechseln",
     "triggerWithHotkey": "Zu Seite wechseln ({{hotkey}})",

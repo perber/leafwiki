@@ -32,6 +32,7 @@ import (
 	httpinternal "github.com/perber/wiki/internal/http"
 	httpmetrics "github.com/perber/wiki/internal/http/metrics"
 	authmw "github.com/perber/wiki/internal/http/middleware/auth"
+	"github.com/perber/wiki/internal/iframeembed"
 	"github.com/perber/wiki/internal/pagedisplay"
 	"github.com/perber/wiki/internal/publicaccess"
 	"github.com/perber/wiki/internal/restore"
@@ -234,6 +235,16 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 		fail("Failed to load page display configuration", "error", err)
 	}
 
+	// Validated with the flag already; parsed again here for the hosts.
+	iframeHosts, err := iframeembed.ParseHosts(cfg.frontend.iframeAllowedHosts)
+	if err != nil {
+		fail("Invalid --iframe-allowed-hosts", "error", err)
+	}
+	if len(iframeHosts) > 0 {
+		slog.Default().Info("raw iframe embeds allowed", "hosts", len(iframeHosts))
+	}
+	iframeEmbeds := iframeembed.Fixed(iframeHosts)
+
 	if !cfg.auth.disableAuth {
 		if cfg.auth.jwtSecret == "" {
 			fail("JWT secret is required. Set it using --jwt-secret or LEAFWIKI_JWT_SECRET environment variable.")
@@ -371,7 +382,8 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 
 	router := httpinternal.NewRouter(w.Registrars(), w.FrontendConfig(), httpinternal.RouterOptions{
 		PublicAccess:            publicAccessService,
-		PageDisplay:             pageDisplayService,
+		ConfigFields:            []httpinternal.ConfigFieldsProvider{pageDisplayService, iframeEmbeds},
+		FrameSources:            []httpinternal.FrameSourceProvider{iframeEmbeds},
 		EditorLimit:             cfg.auth.editorLimit,
 		InjectCodeInHeader:      cfg.frontend.injectCodeInHeader,
 		CustomStylesheet:        cfg.frontend.customStylesheet,

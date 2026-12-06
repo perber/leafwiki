@@ -420,30 +420,55 @@ func TestRootCommand_ResolutionPrecedence(t *testing.T) {
 }
 
 func TestRootCommand_DisableSecurityHeaders_ResolvesFlagAndEnv(t *testing.T) {
-	t.Run("headers are on by default", func(t *testing.T) {
-		runRootCommand(t, nil, func(cfg *serverConfig) {
-			if cfg.server.disableSecurityHeaders {
-				t.Fatal("disable-security-headers = true by default, want false")
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want bool
+	}{
+		{name: "headers are on by default", want: false},
+		{name: "flag", args: []string{"--disable-security-headers"}, want: true},
+		{name: "environment variable", env: "true", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("LEAFWIKI_DISABLE_SECURITY_HEADERS", tc.env)
 			}
+			runRootCommand(t, tc.args, func(cfg *serverConfig) {
+				if got := cfg.server.disableSecurityHeaders; got != tc.want {
+					t.Fatalf("disable-security-headers = %v, want %v", got, tc.want)
+				}
+			})
 		})
-	})
+	}
+}
 
-	t.Run("flag", func(t *testing.T) {
-		runRootCommand(t, []string{"--disable-security-headers"}, func(cfg *serverConfig) {
-			if !cfg.server.disableSecurityHeaders {
-				t.Fatal("disable-security-headers = false, want true")
+// The iframe host allowlist is empty unless set, and the flag and the
+// environment variable reach the same option.
+func TestRootCommand_IframeAllowedHosts_ResolvesFlagAndEnv(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{name: "empty by default", want: ""},
+		{name: "flag", args: []string{"--iframe-allowed-hosts=www.youtube-nocookie.com,player.vimeo.com"}, want: "www.youtube-nocookie.com,player.vimeo.com"},
+		{name: "environment variable", env: " player.vimeo.com ", want: "player.vimeo.com"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("LEAFWIKI_IFRAME_ALLOWED_HOSTS", tc.env)
 			}
+			runRootCommand(t, tc.args, func(cfg *serverConfig) {
+				if got := cfg.frontend.iframeAllowedHosts; got != tc.want {
+					t.Fatalf("iframe-allowed-hosts = %q, want %q", got, tc.want)
+				}
+			})
 		})
-	})
-
-	t.Run("environment variable", func(t *testing.T) {
-		t.Setenv("LEAFWIKI_DISABLE_SECURITY_HEADERS", "true")
-		runRootCommand(t, nil, func(cfg *serverConfig) {
-			if !cfg.server.disableSecurityHeaders {
-				t.Fatal("disable-security-headers = false, want true")
-			}
-		})
-	})
+	}
 }
 
 // An environment variable that is declared without a value must not override a
@@ -644,6 +669,8 @@ func TestRootCommand_InvalidEnvVarValueFailsFast(t *testing.T) {
 		{"LEAFWIKI_METRICS_PORT", "-1"},
 		{"LEAFWIKI_SMTP_PORT", "0"},
 		{"LEAFWIKI_SMTP_PORT", "65536"},
+		{"LEAFWIKI_IFRAME_ALLOWED_HOSTS", "https://www.youtube-nocookie.com"},
+		{"LEAFWIKI_IFRAME_ALLOWED_HOSTS", "*.youtube.com"},
 	} {
 		t.Run(tc.envVar+"="+tc.value, func(t *testing.T) {
 			t.Setenv(tc.envVar, tc.value)

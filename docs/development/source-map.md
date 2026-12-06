@@ -12,7 +12,7 @@ where," those answer "how does layer X work" and "how does flow Y run." Part of 
 `internal/core/*` (filesystem/DB primitives — tree, auth, markdown, revision) into the top-level
 derived-index packages (`internal/links`, `internal/tags`, `internal/properties`, `internal/search`,
 `internal/favorites`, `internal/usersettings`, `internal/avatar`, `internal/publicaccess`,
-`internal/pagedisplay`, `internal/snapshot`, `internal/restore`, `internal/backup`,
+`internal/pagedisplay`, `internal/iframeembed`, `internal/snapshot`, `internal/restore`, `internal/backup`,
 `internal/branding`, `internal/importer`), then into the `internal/wiki/<domain>` slices (`pages`,
 `pagesave`, `auth`, `resync`, `revisions`, `search`, `links`, `tags`, `properties`, `apikeys`, `shares`,
 `assets`, `avatar`, `backup`, `branding`, `health`, `importer`, `instancesettings`, `restore`,
@@ -182,9 +182,16 @@ resync-derived state.
   provider pattern (`Provider` returns all of them as one `Settings` value, `Fixed` for tests,
   `Defaults()` for a fresh instance and the router's built-in default). The default-on panel
   flags are pointers on disk, so a file written before they existed reads as shown.
-  `GET /api/config` merges `Settings.ConfigFields()` in flat, so a new display setting needs no
-  change in the HTTP layer. Writes go through `Service.Update(Patch)` (pointer fields, all
+  `Provider` is a `ConfigFieldsProvider` of the router, so `GET /api/config` merges
+  `Settings.ConfigFields()` in flat and a new display setting needs no change in the HTTP layer. Writes go through `Service.Update(Patch)` (pointer fields, all
   validated before one write); `IsInvalidInput` tells the HTTP layer which codes are 400s.
+- **`internal/iframeembed`** — the host allowlist for raw `<iframe>` embeds in page content,
+  pinned by `--iframe-allowed-hosts` / `LEAFWIKI_IFRAME_ALLOWED_HOSTS` (empty by default).
+  `hosts.go` (`ParseHosts`: comma-separated plain DNS host names, lowercased, no scheme, port,
+  path, wildcard, IP or non-ASCII, at most `MaxHosts`; `iframe_embed_invalid_host`),
+  `provider.go` (`Provider`, `Fixed`; a `ConfigFieldsProvider` that sends `iframeAllowedHosts`
+  to `GET /api/config` and a `FrameSourceProvider` for the shell's `frame-src`). Only `Fixed` exists: the list is read once at startup.
+  [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md).
 - **`internal/favorites`** — per-user private favorited-pages list. `favorites_store.go`
   (`favorites.db`, own file). Explicitly documented in its own package doc comment as *not*
   filesystem-derived and therefore never touched by resync.
@@ -233,10 +240,16 @@ resync-derived state.
   from the `ShellContributor`s on `FrontendConfig` (title, head, `#root` markup, `Vary` fields; built-ins for
   the custom stylesheet and `InjectCodeInHeader` last), see
   [ADR-0017](./adr/0017-spa-shell-contributors.md). `shell_csp.go` builds the shell's
-  Content-Security-Policy, see [ADR-0024](./adr/0024-security-response-headers.md).
+  Content-Security-Policy, see [ADR-0024](./adr/0024-security-response-headers.md); its
+  `frame-src` lists `'self'` and the sources of the `FrameSourceProvider`s in
+  `RouterOptions.FrameSources` (the iframe host allowlist,
+  [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md)).
   `reserved_top_level.go` declares the top-level URL namespace (`ReservedTopLevelSegments`:
   server segments, the SPA route segments embedded from `reserved_top_level_spa_routes.json`,
   legacy reservations) that pages directly under the root may not take as their slug.
+  `config_fields.go` defines `ConfigFieldsProvider`: the providers in
+  `RouterOptions.ConfigFields` (filled in `cmd/leafwiki`) add their fields to `GET /api/config`,
+  read per request; the built-in fields are in `baseConfig` (`internal/wiki/auth/routes.go`).
   `registrar.go` defines
   the `RouteRegistrar` interface and `RouterContext` (engine, auth cookie manager, CSRF cookie
   manager, options; `APIAuthGroup`, `APIReadGroup`, and `CapabilityGroup` for identity-free
@@ -432,7 +445,10 @@ light/dark mode application).
   `previewSanitizeSchema.ts`, error boundary in `MarkdownPreviewErrorBoundary.tsx`, pure
   renderer helpers in `previewHelpers.ts`), custom renderers
   (`MarkdownCodeBlock.tsx`, `MarkdownImage.tsx`, `MarkdownLink.tsx`, `MermaidBlock.tsx`,
-  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), rehype/remark plugins
+  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownIframe.tsx`, `MarkdownInlineCode.tsx`;
+  `MarkdownIframe` frames a raw `<iframe>` only when `iframePolicy.ts` accepts its src against
+  `iframeAllowedHosts` from the config store, with sandbox and permissions it sets itself, and
+  shows a card otherwise, [ADR-0028](./adr/0028-raw-iframes-allowlisted-hosts.md)), rehype/remark plugins
   (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
   `remarkImageSize.ts`), markdown normalizers (`normalizeMarkdownBlocks.ts`,
   `normalizeMarkdownListIndentation.ts`), syntax highlighting (`syntaxHighlightLanguages.ts`,
@@ -518,7 +534,8 @@ Per [ADR-0006: Zustand Feature-Local Stores](./adr/0006-zustand-feature-local-st
   `authDisabled`, `enableRevision`, `enableLinkRefactor`, `gitBackupEnabled`, `snapshotEnabled`,
   `maxAssetUploadSizeBytes`, ...), fetched once from `GET /api/config`. The page display
   settings are grouped in `pageDisplay` (`lib/pageDisplay.ts`: type, defaults,
-  `parsePageDisplay`) and changed through `updatePageDisplay(patch)`.
+  `parsePageDisplay`) and changed through `updatePageDisplay(patch)`. `iframeAllowedHosts` is
+  `[]` unless the server sends an array of strings.
 - **`sidebarPanels.ts`** — which sidebar accordion sections (Pinned/Favorites/Pages) are expanded,
   persisted.
 - **`sidebar.ts`** — sidebar visibility, active mode (tree vs. search), and width, persisted.

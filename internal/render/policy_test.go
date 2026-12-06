@@ -88,6 +88,9 @@ func TestRenderHTML_XSSCorpus_IsNeutralized(t *testing.T) {
 		{name: "math mxss", content: `<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>`, wantNot: []string{"<math", "<style", "onerror", "<mglyph"}},
 		{name: "iframe", content: `<iframe src="https://evil.example"></iframe>`, wantNot: []string{"<iframe", "evil"}},
 		{name: "srcdoc iframe", content: `<iframe srcdoc="<script>alert(1)</script>"></iframe>`, wantNot: []string{"<iframe", "srcdoc", "alert"}},
+		{name: "upper-case allowlisted iframe", content: `<IFRAME SRC="https://www.youtube-nocookie.com/embed/x" OnLoad="alert(1)"></IFRAME>`, wantNot: []string{"iframe", "IFRAME", "youtube", "alert"}},
+		{name: "iframe in svg foreignObject", content: `<svg><foreignObject><iframe src="https://www.youtube-nocookie.com/embed/x"></iframe></foreignObject></svg>`, wantNot: []string{"iframe", "foreignObject", "youtube"}},
+		{name: "iframe in details", content: `<details><summary>s</summary><iframe src="https://www.youtube-nocookie.com/embed/x"></iframe></details>`, wantNot: []string{"iframe", "youtube"}},
 		{name: "object and embed", content: `<object data="x.swf"></object><embed src="x.swf">`, wantNot: []string{"<object", "<embed", "x.swf"}},
 		{name: "form with inputs", content: `<form action="https://evil.example"><input name="q" type="text"><button formaction="https://evil.example">go</button></form>`, wantNot: []string{"<form", "action", "name=", "<button", "evil"}},
 		{name: "text input dropped", content: `<input type="text" autofocus onfocus="alert(1)">`, wantNot: []string{"<input", "onfocus", "autofocus"}},
@@ -144,7 +147,7 @@ func TestRenderHTML_XSSCorpus_IsNeutralized(t *testing.T) {
 // policy in policy.go is compared against. When the schema changes, check
 // that the policy is still at least as strict (no id, name, class or style;
 // no media; same schemes), then update the hash.
-const previewSanitizeSchemaSHA256 = "9c1423f4b7cb59a53ef23061409d3550da9be88f9f48f40159aa231bbf7e8ed9"
+const previewSanitizeSchemaSHA256 = "e120ae180d695b8952cf0c2bb1e5f0c082625a9def381b8cbff9e7a3a85d8f3c"
 
 func TestPolicy_FrontendSchema_IsPinned(t *testing.T) {
 	data, err := os.ReadFile("../../ui/leafwiki-ui/src/features/preview/previewSanitizeSchema.ts")
