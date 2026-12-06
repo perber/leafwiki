@@ -35,6 +35,7 @@ import (
 	"github.com/perber/wiki/internal/pagedisplay"
 	"github.com/perber/wiki/internal/publicaccess"
 	"github.com/perber/wiki/internal/restore"
+	"github.com/perber/wiki/internal/sharing"
 	"github.com/perber/wiki/internal/snapshot"
 	"github.com/perber/wiki/internal/wiki"
 	wikibackup "github.com/perber/wiki/internal/wiki/backup"
@@ -229,6 +230,11 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 		slog.Default().Info("set --public-url for canonical links")
 	}
 
+	shareLinks, err := buildShareLinksToggle(cmd, cfg)
+	if err != nil {
+		fail("Failed to load share links configuration", "error", err)
+	}
+
 	pageDisplayService, err := pagedisplay.New(cfg.server.dataDir)
 	if err != nil {
 		fail("Failed to load page display configuration", "error", err)
@@ -269,7 +275,7 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 		AuthDisabled:           cfg.auth.disableAuth,
 		EnableRevision:         cfg.frontend.enableRevision,
 		EnableAPIKeyManagement: cfg.frontend.enableAPIKeyManagement,
-		EnableShareLinks:       cfg.frontend.enableShareLinks,
+		ShareLinks:             shareLinks,
 		MaxRevisionHistory:     cfg.frontend.maxRevisionHistory,
 		EditorLimit:            cfg.auth.editorLimit,
 		RevisionCoalesceWindow: cfg.frontend.revisionCoalesceWindow,
@@ -337,6 +343,7 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 			SettingsFiles: []string{
 				filepath.Join(cfg.server.dataDir, "public-access.json"),
 				filepath.Join(cfg.server.dataDir, pagedisplay.FileName),
+				filepath.Join(cfg.server.dataDir, sharing.SwitchFile),
 			},
 			SchemaFile:     filepath.Join(cfg.server.dataDir, "schema.json"),
 			UsersDBPath:    filepath.Join(cfg.server.dataDir, "users.db"),
@@ -357,7 +364,7 @@ func runServerCommand(_ context.Context, cmd *cli.Command, cfg *serverConfig) er
 			WriteGate:          writeGate,
 			AuthService:        w.AuthService(),
 			Stores:             w.StateStores(),
-			Reloadables:        []settings.Reloadable{w.BrandingService(), publicAccessService, pageDisplayService},
+			Reloadables:        []settings.Reloadable{w.BrandingService(), publicAccessService, pageDisplayService, shareLinks},
 			UserResolver:       w.UserResolver(),
 			TriggerResync:      w.TriggerResyncAsync,
 			MaxUploadSizeBytes: restoreUploadMaxSize,
@@ -457,6 +464,30 @@ func buildPublicAccessService(cmd *cli.Command, cfg *serverConfig) *publicaccess
 		fail("Failed to load public-access configuration", "error", err)
 	}
 	return svc
+}
+
+// buildShareLinksToggle decides whether share links (#1252) are pinned or
+// switched by an admin, like buildPublicAccessService: pinned when
+// --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS was set either way,
+// otherwise read from <data-dir>/share-links.json (absent => off). Pinned off
+// is a real toggle, never nil, because it is also a restore Reloadable.
+func buildShareLinksToggle(cmd *cli.Command, cfg *serverConfig) (*settings.Toggle, error) {
+	if cmd.IsSet("enable-share-links") {
+		return settings.NewFixedToggle(cfg.frontend.enableShareLinks), nil
+	}
+	toggle, err := settings.NewToggle(cfg.server.dataDir, sharing.SwitchFile)
+	if err != nil {
+		return nil, err
+	}
+	// A restore leaves alone what a snapshot lacks. Writing the switch now
+	// puts it in every snapshot, so restoring one taken while share links
+	// were off turns them off again.
+	if _, err := os.Stat(filepath.Join(cfg.server.dataDir, sharing.SwitchFile)); errors.Is(err, os.ErrNotExist) {
+		if err := toggle.Set(false); err != nil {
+			return nil, err
+		}
+	}
+	return toggle, nil
 }
 
 func runServer(

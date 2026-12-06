@@ -42,6 +42,7 @@ import (
 	wikiresync "github.com/perber/wiki/internal/wiki/resync"
 	wikirevisions "github.com/perber/wiki/internal/wiki/revisions"
 	wikisearch "github.com/perber/wiki/internal/wiki/search"
+	wikisharelinks "github.com/perber/wiki/internal/wiki/sharelinks"
 	wikishares "github.com/perber/wiki/internal/wiki/shares"
 	wikisnapshot "github.com/perber/wiki/internal/wiki/snapshot"
 	wikitags "github.com/perber/wiki/internal/wiki/tags"
@@ -56,6 +57,7 @@ type Wiki struct {
 	user              *auth.UserService
 	apiKeys           *auth.APIKeyService
 	shareLinks        *sharing.ShareLinkService
+	shareLinksSwitch  ShareLinksSwitch
 	totp              *auth.TOTPService
 	emailTokenStore   *auth.EmailTokenStore
 	emailTokenService *auth.EmailTokenService
@@ -81,6 +83,7 @@ type Wiki struct {
 	avatarRoutes           *wikiavatar.Routes
 	apiKeysRoutes          *wikiapikeys.Routes
 	sharesRoutes           *wikishares.Routes
+	shareLinksRoutes       *wikisharelinks.Routes
 	importerRoutes         *wikiimporter.Routes
 	healthRoutes           *wikihealth.Routes
 	revision               *revision.Service
@@ -118,7 +121,6 @@ type WikiOptions struct {
 	AuthDisabled            bool          // Whether authentication is disabled
 	EnableRevision          bool          // Whether revision recording/storage is enabled
 	EnableAPIKeyManagement  bool          // Whether the experimental API key management feature is enabled
-	EnableShareLinks        bool          // Whether the experimental share links feature (#1252) is enabled
 	MaxRevisionHistory      int           // Max revisions kept per page; 0 = unlimited
 	EditorLimit             int           // Max admin+editor users allowed; 0 = unlimited
 	MaxAssetUploadSizeBytes int64         // Maximum allowed size in bytes for asset/import uploads; 0 = default
@@ -130,9 +132,21 @@ type WikiOptions struct {
 	// features that serve anonymous visitors (search engine rendering). nil
 	// means public access is off.
 	PublicAccess publicaccess.ReadGate
+	// ShareLinks is the "Allow share links" switch of the experimental share
+	// links feature (#1252). nil means pinned off.
+	ShareLinks ShareLinksSwitch
 	// PublicURL is --public-url, already validated: the only source for
 	// absolute URLs such as canonical links (ADR-0018). "" means none.
 	PublicURL string
+}
+
+// ShareLinksSwitch is whether share links are on, changeable at runtime or
+// pinned by --enable-share-links (Set then fails with settings.ErrEnvManaged).
+// *settings.Toggle implements it.
+type ShareLinksSwitch interface {
+	Enabled() bool
+	EnvManaged() bool
+	Set(enabled bool) error
 }
 
 func NewWiki(options *WikiOptions) (*Wiki, error) {
@@ -272,7 +286,7 @@ func (w *Wiki) UserSettingsService() *usersettings.UserSettingsService {
 }
 
 // ShareLinkService returns the share link service, or nil when share links
-// are disabled.
+// are pinned off.
 func (w *Wiki) ShareLinkService() *sharing.ShareLinkService {
 	return w.shareLinks
 }

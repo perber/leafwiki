@@ -10,11 +10,9 @@ import (
 )
 
 // The slice shares the share_link_ domain with internal/sharing, which owns
-// share_link_not_found and share_link_store_unavailable.
-const (
-	ErrCodeShareLinkInternal        = "share_link_internal_error"
-	ErrCodeShareLinkTooManyAttempts = "share_link_too_many_attempts"
-)
+// share_link_not_found, share_link_store_unavailable and
+// share_link_internal_error.
+const ErrCodeShareLinkTooManyAttempts = "share_link_too_many_attempts"
 
 func errShareLinkNotFound() error {
 	return sharederrors.NewLocalizedError(sharing.ErrCodeShareLinkNotFound,
@@ -45,7 +43,7 @@ func respondWithShareError(c *gin.Context, err error) {
 		}})
 	default:
 		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: dto.ErrorDetail{
-			Code: ErrCodeShareLinkInternal, Message: "Internal server error", Template: "internal server error",
+			Code: sharing.ErrCodeShareLinkInternal, Message: "Internal server error", Template: "internal server error",
 		}})
 	}
 }

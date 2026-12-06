@@ -27,11 +27,25 @@ func (p fakePages) FindPageByID(id string) (*tree.PageNode, error) {
 	return nil, tree.ErrPageNotFound
 }
 
+// testSwitch is the share links switch; tests flip it like an admin.
+type testSwitch struct{ off bool }
+
+func (s *testSwitch) Enabled() bool { return !s.off }
+
 func newTestService(t *testing.T) *ShareLinkService {
 	t.Helper()
-	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true, "page-2": true}, nil)
-	svc.now = func() time.Time { return testNow }
+	svc, _ := newSwitchableTestService(t, nil)
 	return svc
+}
+
+// newSwitchableTestService is newTestService with the switch, which starts
+// on, logging to log (nil = the default logger).
+func newSwitchableTestService(t *testing.T, log *slog.Logger) (*ShareLinkService, *testSwitch) {
+	t.Helper()
+	sw := &testSwitch{}
+	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true, "page-2": true}, sw, log)
+	svc.now = func() time.Time { return testNow }
+	return svc, sw
 }
 
 func mustCreate(t *testing.T, svc *ShareLinkService, in CreateShareLinkInput) (*ShareLink, string) {
@@ -153,7 +167,7 @@ func TestShareLinkService_Resolve_RejectsUniformly(t *testing.T) {
 	expires := testNow.Add(time.Hour)
 	_, expiring := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", ExpiresAt: &expires, CreatedBy: "editor-1"})
 	revokedLink, revoked := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
-	if err := svc.Revoke(ctx, revokedLink.ID); err != nil {
+	if err := svc.Revoke(ctx, RevokeShareLinkInput{ID: revokedLink.ID, RevokedBy: "editor-1"}); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
 	_, valid := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-2", CreatedBy: "editor-1"})
@@ -229,21 +243,43 @@ func TestShareLinkService_Resolve_RejectsStoredRootOrEmptyPage(t *testing.T) {
 
 func TestShareLinkService_Revoke_UnknownIsNotFound(t *testing.T) {
 	svc := newTestService(t)
-	if err := svc.Revoke(context.Background(), "missing"); errorCode(err) != ErrCodeShareLinkNotFound {
+	if err := svc.Revoke(context.Background(), RevokeShareLinkInput{ID: "missing", RevokedBy: "editor-1"}); errorCode(err) != ErrCodeShareLinkNotFound {
 		t.Fatalf("err = %v, want %s", err, ErrCodeShareLinkNotFound)
 	}
 }
 
-func TestShareLinkService_Resolve_StoreUnavailableIsNotNotFound(t *testing.T) {
-	svc := newTestService(t)
-	_, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
-	if err := svc.PauseForSwap(); err != nil {
-		t.Fatalf("PauseForSwap: %v", err)
+// While a restore swaps the store, every read answers store_unavailable; for
+// Resolve that matters most: a restore in progress is not a missing link.
+func TestShareLinkService_SuspendedStore_AnswersStoreUnavailable(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(ctx context.Context, svc *ShareLinkService, link *ShareLink, token string) error
+	}{
+		{name: "resolve", call: func(ctx context.Context, svc *ShareLinkService, _ *ShareLink, token string) error {
+			_, err := svc.Resolve(ctx, token)
+			return err
+		}},
+		{name: "list a page's links", call: func(ctx context.Context, svc *ShareLinkService, link *ShareLink, _ string) error {
+			_, err := svc.ListByPage(ctx, link.PageID)
+			return err
+		}},
+		{name: "list all links", call: func(ctx context.Context, svc *ShareLinkService, _ *ShareLink, _ string) error {
+			_, err := svc.ListAll(ctx)
+			return err
+		}},
 	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService(t)
+			link, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+			if err := svc.PauseForSwap(); err != nil {
+				t.Fatalf("PauseForSwap: %v", err)
+			}
 
-	_, err := svc.Resolve(context.Background(), token)
-	if errorCode(err) != ErrCodeShareLinkStoreUnavailable {
-		t.Fatalf("err = %v, want %s (a restore in progress is not a missing link)", err, ErrCodeShareLinkStoreUnavailable)
+			if err := tc.call(context.Background(), svc, link, token); errorCode(err) != ErrCodeShareLinkStoreUnavailable {
+				t.Fatalf("err = %v, want %s", err, ErrCodeShareLinkStoreUnavailable)
+			}
+		})
 	}
 }
 
@@ -318,10 +354,10 @@ func TestShareLinkService_Lifecycle_RevokeTwiceAndClosedStore(t *testing.T) {
 	ctx := context.Background()
 	link, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
 
-	if err := svc.Revoke(ctx, link.ID); err != nil {
+	if err := svc.Revoke(ctx, RevokeShareLinkInput{ID: link.ID, RevokedBy: "editor-1"}); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if err := svc.Revoke(ctx, link.ID); errorCode(err) != ErrCodeShareLinkNotFound {
+	if err := svc.Revoke(ctx, RevokeShareLinkInput{ID: link.ID, RevokedBy: "editor-1"}); errorCode(err) != ErrCodeShareLinkNotFound {
 		t.Errorf("second Revoke err = %v, want not found", err)
 	}
 	if _, err := svc.Resolve(ctx, token); !errors.Is(err, ErrShareLinkNotFound) {
@@ -342,7 +378,7 @@ func TestShareLinkService_Lifecycle_RevokeTwiceAndClosedStore(t *testing.T) {
 	if _, _, err := svc.Create(ctx, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"}); errorCode(err) != ErrCodeShareLinkStoreUnavailable {
 		t.Errorf("Create on closed store err = %v", err)
 	}
-	if err := svc.Revoke(ctx, "x"); errorCode(err) != ErrCodeShareLinkStoreUnavailable {
+	if err := svc.Revoke(ctx, RevokeShareLinkInput{ID: "x", RevokedBy: "editor-1"}); errorCode(err) != ErrCodeShareLinkStoreUnavailable {
 		t.Errorf("Revoke on closed store err = %v", err)
 	}
 }
@@ -351,14 +387,13 @@ func TestShareLinkService_Lifecycle_RevokeTwiceAndClosedStore(t *testing.T) {
 func TestShareLinkService_NeverLogsOrReportsTheToken(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true}, log)
-	svc.now = func() time.Time { return testNow }
+	svc, _ := newSwitchableTestService(t, log)
 	ctx := context.Background()
 
 	link, token := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
 	_, _ = svc.Resolve(ctx, token)
 	var msgs []string
-	if err := svc.Revoke(ctx, link.ID); err != nil {
+	if err := svc.Revoke(ctx, RevokeShareLinkInput{ID: link.ID, RevokedBy: "editor-1"}); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
 	_, err := svc.Resolve(ctx, token)
@@ -378,5 +413,150 @@ func TestShareLinkService_NeverLogsOrReportsTheToken(t *testing.T) {
 		if strings.Contains(m, secret) {
 			t.Errorf("error message leaks the token: %q", m)
 		}
+	}
+}
+
+func TestShareLink_Expired_TrueAtAndAfterTheExpiry(t *testing.T) {
+	expires := testNow
+	tests := []struct {
+		name      string
+		expiresAt *time.Time
+		now       time.Time
+		want      bool
+	}{
+		{name: "never expires", expiresAt: nil, now: testNow.AddDate(100, 0, 0), want: false},
+		{name: "before the expiry", expiresAt: &expires, now: testNow.Add(-time.Nanosecond), want: false},
+		{name: "exactly at the expiry", expiresAt: &expires, now: testNow, want: true},
+		{name: "after the expiry", expiresAt: &expires, now: testNow.Add(time.Second), want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			link := &ShareLink{ExpiresAt: tc.expiresAt}
+			if got := link.Expired(tc.now); got != tc.want {
+				t.Errorf("Expired(%v) = %v, want %v", tc.now, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestShareLinkService_List_ReturnsLinksNewestFirst(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	first, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	svc.now = func() time.Time { return testNow.Add(time.Minute) }
+	second, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", IncludeDescendants: true, CreatedBy: "editor-2"})
+	svc.now = func() time.Time { return testNow.Add(2 * time.Minute) }
+	other, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-2", CreatedBy: "editor-1"})
+
+	tests := []struct {
+		name    string
+		list    func() ([]*ShareLink, error)
+		wantIDs []string
+	}{
+		{name: "a page's links", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-1") }, wantIDs: []string{second.ID, first.ID}},
+		{name: "another page", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-2") }, wantIDs: []string{other.ID}},
+		{name: "all links", list: func() ([]*ShareLink, error) { return svc.ListAll(ctx) }, wantIDs: []string{other.ID, second.ID, first.ID}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			links, err := tc.list()
+			if err != nil {
+				t.Fatalf("list: %v", err)
+			}
+			var ids []string
+			for _, l := range links {
+				ids = append(ids, l.ID)
+			}
+			if strings.Join(ids, ",") != strings.Join(tc.wantIDs, ",") {
+				t.Fatalf("ids = %v, want %v", ids, tc.wantIDs)
+			}
+		})
+	}
+
+	links, err := svc.ListByPage(ctx, "page-1")
+	if err != nil {
+		t.Fatalf("ListByPage: %v", err)
+	}
+	if got := links[0]; got.ID != second.ID || !got.IncludeDescendants || got.CreatedBy != "editor-2" {
+		t.Errorf("listed link = %+v, want the second link's fields", got)
+	}
+}
+
+func TestShareLinkService_Revoke_LogsWhoRevoked(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	svc, _ := newSwitchableTestService(t, log)
+	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+
+	if err := svc.Revoke(context.Background(), RevokeShareLinkInput{ID: link.ID, RevokedBy: "admin-1"}); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if !strings.Contains(buf.String(), "share link revoked") || !strings.Contains(buf.String(), "shareID="+link.ID) ||
+		!strings.Contains(buf.String(), "revokedBy=admin-1") {
+		t.Errorf("expected the link and the revoker in the log: %s", buf.String())
+	}
+}
+
+// Switched off, a valid token resolves exactly like an unknown one, without
+// asking the store (a restore in progress would otherwise tell the two apart);
+// switched back on, the link works again.
+func TestShareLinkService_Resolve_SwitchedOffAnswersLikeAnUnknownToken(t *testing.T) {
+	svc, sw := newSwitchableTestService(t, nil)
+	ctx := context.Background()
+	_, valid := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	_, unknownErr := svc.Resolve(ctx, tokenPrefix+strings.Repeat("A", tokenLength-len(tokenPrefix)))
+	want, _ := sharederrors.AsLocalizedError(unknownErr)
+	assertLikeUnknown := func(t *testing.T) {
+		t.Helper()
+		grant, err := svc.Resolve(ctx, valid)
+		if grant != nil || !errors.Is(err, ErrShareLinkNotFound) {
+			t.Fatalf("Resolve = %+v, %v; want ErrShareLinkNotFound", grant, err)
+		}
+		got, _ := sharederrors.AsLocalizedError(err)
+		if got == nil || want == nil || got.Code != want.Code || got.Message != want.Message || got.Template != want.Template {
+			t.Errorf("error = %+v, want the unknown token's %+v", got, want)
+		}
+	}
+
+	sw.off = true
+	assertLikeUnknown(t)
+
+	sw.off = false
+	if _, err := svc.Resolve(ctx, valid); err != nil {
+		t.Fatalf("Resolve after switching back on: %v", err)
+	}
+
+	sw.off = true
+	if err := svc.PauseForSwap(); err != nil {
+		t.Fatalf("PauseForSwap: %v", err)
+	}
+	assertLikeUnknown(t) // not share_link_store_unavailable: the store is never asked
+}
+
+// Switched off, no link can be created; the links that exist stay listed and
+// revocable.
+func TestShareLinkService_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing.T) {
+	svc, sw := newSwitchableTestService(t, nil)
+	ctx := context.Background()
+	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	sw.off = true
+
+	created, token, err := svc.Create(ctx, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	if errorCode(err) != ErrCodeShareLinkDisabled || created != nil || token != "" {
+		t.Fatalf("Create = %v, %q, %v; want %s", created, token, err, ErrCodeShareLinkDisabled)
+	}
+	for name, list := range map[string]func() ([]*ShareLink, error){
+		"a page's links": func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-1") },
+		"all links":      func() ([]*ShareLink, error) { return svc.ListAll(ctx) },
+	} {
+		if links, err := list(); err != nil || len(links) != 1 || links[0].ID != link.ID {
+			t.Errorf("%s = %v, %v; want only %s", name, links, err, link.ID)
+		}
+	}
+	if err := svc.Revoke(ctx, RevokeShareLinkInput{ID: link.ID, RevokedBy: "admin-1"}); err != nil {
+		t.Fatalf("Revoke while switched off: %v", err)
+	}
+	if ids := storedLinkIDs(t, svc.store); len(ids) != 0 {
+		t.Errorf("stored links = %v, want none", ids)
 	}
 }

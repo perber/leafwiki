@@ -3702,6 +3702,35 @@ func TestPublicAccessToggle_EnvManaged_Returns409AndDoesNotChange(t *testing.T) 
 	}
 }
 
+func TestPublicAccessToggle_WriteFailure_Returns500AndDoesNotChange(t *testing.T) {
+	w := createWikiTestInstance(t)
+	defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
+	dir := t.TempDir()
+	svc, err := publicaccess.NewSettingsManaged(dir)
+	if err != nil {
+		t.Fatalf("NewSettingsManaged: %v", err)
+	}
+	// A directory at the file path makes the atomic rename fail on every OS.
+	if err := os.Mkdir(filepath.Join(dir, "public-access.json"), 0o755); err != nil {
+		t.Fatalf("mkdir at file path: %v", err)
+	}
+	router := routerWithPublicAccess(t, w, svc)
+
+	rec := authenticatedRequest(t, router, http.MethodPut, "/api/admin/settings/public-access", strings.NewReader(`{"enabled":true}`))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500 for a failed write, got %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"public_access_update_failed"`) {
+		t.Fatalf("want error code public_access_update_failed in body, got %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "public-access.json") {
+		t.Fatalf("response leaks the underlying write error: %s", rec.Body.String())
+	}
+	if code := anonStatus(router, http.MethodGet, "/api/tree"); code != http.StatusUnauthorized {
+		t.Fatalf("failed write left public access on: anon tree is %d", code)
+	}
+}
+
 func TestPublicAccessToggle_RequiresAdmin(t *testing.T) {
 	w := createWikiTestInstance(t)
 	defer test_utils.WrapCloseWithErrorCheck(w.Close, t)

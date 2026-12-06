@@ -24,6 +24,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	httpmetrics "github.com/perber/wiki/internal/http/metrics"
+	"github.com/perber/wiki/internal/sharing"
 )
 
 // runRootCommand parses args through the real command tree and hands the
@@ -1583,5 +1584,81 @@ func TestViteConfig_ResolvesVersionViaSharedScript(t *testing.T) {
 
 	if !strings.Contains(string(content), "scripts/resolve-version.sh") {
 		t.Fatalf("expected vite.config.ts to resolve its version via scripts/resolve-version.sh, got:\n%s", content)
+	}
+}
+
+// --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS, when set either way,
+// pins share links; unset, an admin switches them in share-links.json, which
+// is written at startup (off) when missing so every snapshot carries it.
+func TestBuildShareLinksToggle_FlagSetOrUnset_PinsOrLeavesItToAdmins(t *testing.T) {
+	tests := []struct {
+		name           string
+		args           []string
+		env            string // LEAFWIKI_ENABLE_SHARE_LINKS; "" = unset
+		file           string // share-links.json before startup; "" = missing
+		wantEnabled    bool
+		wantEnvManaged bool
+		wantFile       string // share-links.json after startup; "" = missing
+		wantErr        bool
+	}{
+		{name: "unset, no file", wantFile: "{\n  \"enabled\": false\n}"},
+		{name: "unset, switched on before", file: `{"enabled":true}`, wantEnabled: true, wantFile: `{"enabled":true}`},
+		{name: "flag on", args: []string{"--enable-share-links"}, wantEnabled: true, wantEnvManaged: true},
+		{name: "flag off", args: []string{"--enable-share-links=false"}, wantEnvManaged: true},
+		{name: "env on", env: "true", wantEnabled: true, wantEnvManaged: true},
+		{name: "env off over a switched-on file", env: "false", file: `{"enabled":true}`, wantEnvManaged: true, wantFile: `{"enabled":true}`},
+		{name: "env blank counts as unset", env: "  ", file: `{"enabled":true}`, wantEnabled: true, wantFile: `{"enabled":true}`},
+		{name: "env 0 pins off", env: "0", file: `{"enabled":true}`, wantEnvManaged: true, wantFile: `{"enabled":true}`},
+		{name: "env yes pins on", env: "yes", wantEnabled: true, wantEnvManaged: true},
+		{name: "flag off wins over env on", args: []string{"--enable-share-links=false"}, env: "true", wantEnvManaged: true},
+		{name: "unset, switched off before", file: `{"enabled":false}`, wantFile: `{"enabled":false}`},
+		{name: "unset, corrupt file is an error", file: `{"enabled":`, wantErr: true, wantFile: `{"enabled":`},
+		{name: "unset, wrong type is an error", file: `{"enabled":"true"}`, wantErr: true, wantFile: `{"enabled":"true"}`},
+		{name: "flag over a corrupt file ignores it", args: []string{"--enable-share-links"}, file: `{"enabled":`, wantEnabled: true, wantEnvManaged: true, wantFile: `{"enabled":`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			path := filepath.Join(dataDir, sharing.SwitchFile)
+			if tc.file != "" {
+				if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
+					t.Fatalf("write %s: %v", path, err)
+				}
+			}
+			// t.Setenv restores the developer's own value afterwards; unsetting
+			// keeps an exported LEAFWIKI_ENABLE_SHARE_LINKS out of the unset rows.
+			t.Setenv("LEAFWIKI_ENABLE_SHARE_LINKS", tc.env)
+			if tc.env == "" {
+				if err := os.Unsetenv("LEAFWIKI_ENABLE_SHARE_LINKS"); err != nil {
+					t.Fatalf("unset LEAFWIKI_ENABLE_SHARE_LINKS: %v", err)
+				}
+			}
+			cfg := &serverConfig{}
+			cmd := newRootCommandWithConfig(cfg)
+			cmd.Writer, cmd.ErrWriter = io.Discard, io.Discard
+			cmd.Action = func(_ context.Context, cmd *cli.Command) error {
+				toggle, err := buildShareLinksToggle(cmd, cfg)
+				if tc.wantErr {
+					if err == nil {
+						t.Errorf("buildShareLinksToggle succeeded, want an error")
+					}
+					return nil
+				}
+				if err != nil {
+					t.Fatalf("buildShareLinksToggle: %v", err)
+				}
+				if toggle.Enabled() != tc.wantEnabled || toggle.EnvManaged() != tc.wantEnvManaged {
+					t.Errorf("Enabled = %v, EnvManaged = %v; want %v, %v", toggle.Enabled(), toggle.EnvManaged(), tc.wantEnabled, tc.wantEnvManaged)
+				}
+				return nil
+			}
+			if err := cmd.Run(context.Background(), append([]string{"leafwiki", "--data-dir", dataDir}, tc.args...)); err != nil {
+				t.Fatalf("cmd.Run: %v", err)
+			}
+			data, err := os.ReadFile(path)
+			if got := strings.TrimSpace(string(data)); (err == nil) != (tc.wantFile != "") || got != tc.wantFile {
+				t.Errorf("share-links.json = %q (err %v), want %q", got, err, tc.wantFile)
+			}
+		})
 	}
 }
