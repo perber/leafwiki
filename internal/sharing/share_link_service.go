@@ -155,10 +155,10 @@ func (s *ShareLinkService) ListByPage(ctx context.Context, pageID string) ([]*Sh
 	return s.store.ListByPage(ctx, pageID)
 }
 
-// ListAll returns every link, newest first, expired ones and links to pages
-// that no longer exist included.
-func (s *ShareLinkService) ListAll(ctx context.Context) ([]*ShareLink, error) {
-	return s.store.ListAll(ctx)
+// ListAll returns every link with its views and last access, newest first,
+// expired ones and links to pages that no longer exist included.
+func (s *ShareLinkService) ListAll(ctx context.Context) ([]ListedShareLink, error) {
+	return s.store.ListAllWithStats(ctx)
 }
 
 // Revoke deletes the link in.ID. The next Resolve of its token fails.

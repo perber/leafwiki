@@ -53,7 +53,7 @@ type shareLinkRevoker interface {
 
 // allShareLinkLister lists every link. *sharing.ShareLinkService implements it.
 type allShareLinkLister interface {
-	ListAll(ctx context.Context) ([]*sharing.ShareLink, error)
+	ListAll(ctx context.Context) ([]sharing.ListedShareLink, error)
 }
 
 // routeLookup finds a page's route, never the tree root's. *tree.TreeService
@@ -219,7 +219,8 @@ func (uc *ListShareLinksUseCase) Execute(ctx context.Context, _ ListShareLinksIn
 	}
 	now := uc.now()
 	entries := make([]AdminShareLinkEntry, 0, len(links))
-	for _, link := range links {
+	for _, listed := range links {
+		link := listed.ShareLink
 		entry := AdminShareLinkEntry{ShareLinkEntry: ShareLinkEntry{Link: link, Status: statusAt(link, now)}}
 		route, err := uc.routes.RouteByID(link.PageID)
 		switch {

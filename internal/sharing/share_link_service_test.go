@@ -455,7 +455,7 @@ func TestShareLinkService_List_ReturnsLinksNewestFirst(t *testing.T) {
 	}{
 		{name: "a page's links", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-1") }, wantIDs: []string{second.ID, first.ID}},
 		{name: "another page", list: func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-2") }, wantIDs: []string{other.ID}},
-		{name: "all links", list: func() ([]*ShareLink, error) { return svc.ListAll(ctx) }, wantIDs: []string{other.ID, second.ID, first.ID}},
+		{name: "all links", list: func() ([]*ShareLink, error) { return linksOf(svc.ListAll(ctx)) }, wantIDs: []string{other.ID, second.ID, first.ID}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -547,7 +547,7 @@ func TestShareLinkService_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing
 	}
 	for name, list := range map[string]func() ([]*ShareLink, error){
 		"a page's links": func() ([]*ShareLink, error) { return svc.ListByPage(ctx, "page-1") },
-		"all links":      func() ([]*ShareLink, error) { return svc.ListAll(ctx) },
+		"all links":      func() ([]*ShareLink, error) { return linksOf(svc.ListAll(ctx)) },
 	} {
 		if links, err := list(); err != nil || len(links) != 1 || links[0].ID != link.ID {
 			t.Errorf("%s = %v, %v; want only %s", name, links, err, link.ID)
