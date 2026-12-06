@@ -78,8 +78,8 @@ func newTestDeps(t *testing.T) *testDeps {
 	if err != nil {
 		t.Fatalf("NewShareLinkStore: %v", err)
 	}
-	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(store.Close, t) })
-	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, settings.NewFixedToggle(true), nil)
+	svc := sharing.NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, settings.NewFixedToggle(true), sharing.NewViewRecorder(store, time.Hour, nil), nil)
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(svc.Close, t) })
 	links := &countingCreator{links: svc}
 	routes := &fakeRoutes{entries: map[string]tree.RouteEntry{
 		"page-1": {ID: "page-1", Title: "Page 1", RoutePath: "docs/page-1"},

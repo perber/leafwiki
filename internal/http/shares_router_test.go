@@ -31,6 +31,7 @@ type sharesFixture struct {
 	w          *wiki.Wiki
 	router     *httpinternal.Router
 	shareLinks *settings.Toggle
+	storageDir string
 	customer   string
 	contract   string
 	internal   string
@@ -58,7 +59,7 @@ func newSharesFixture(t *testing.T) *sharesFixture {
 	customer := createPageViaAPI(t, router, "Customer", "customer", nil, &section)
 	contract := createPageViaAPI(t, router, "Contract", "contract", &customer.ID, nil)
 	internal := createPageViaAPI(t, router, "Internal", "internal", nil, nil)
-	return &sharesFixture{w: w, router: router, shareLinks: sw, customer: customer.ID, contract: contract.ID, internal: internal.ID}
+	return &sharesFixture{w: w, router: router, shareLinks: sw, storageDir: storageDir, customer: customer.ID, contract: contract.ID, internal: internal.ID}
 }
 
 func (f *sharesFixture) link(t *testing.T, pageID string, includeDescendants bool) string {
@@ -118,6 +119,77 @@ func TestShares_GetSharedPage_ServesTheLinkScope(t *testing.T) {
 			}
 			if rec.Header().Get("Referrer-Policy") != "no-referrer" {
 				t.Error("shared responses must carry Referrer-Policy: no-referrer")
+			}
+		})
+	}
+}
+
+// A view is a page read through a link, the shared page or one by ID; tree
+// and asset reads, pages outside the link, unknown links and reads while
+// switched off count nothing (ADR-0028). Closing the service stores the views.
+func TestShares_Reads_CountOnlyPageReadsAsViews(t *testing.T) {
+	f := newSharesFixture(t)
+	uploadAssetViaAPI(t, f.router, f.customer, "logo.png", "customer logo")
+	tests := []struct {
+		name        string
+		path        func(f *sharesFixture) string
+		switchedOff bool
+		wantStatus  int
+		wantViews   int64
+	}{
+		{name: "the shared page", path: func(*sharesFixture) string { return "/page" }, wantStatus: http.StatusOK, wantViews: 1},
+		{name: "a subpage by id", path: func(f *sharesFixture) string { return "/pages/" + f.contract }, wantStatus: http.StatusOK, wantViews: 1},
+		{name: "the tree", path: func(*sharesFixture) string { return "/tree" }, wantStatus: http.StatusOK},
+		{name: "an asset", path: func(f *sharesFixture) string { return "/assets/" + f.customer + "/logo.png" }, wantStatus: http.StatusOK},
+		{name: "a page outside the link", path: func(f *sharesFixture) string { return "/pages/" + f.internal }, wantStatus: http.StatusNotFound},
+		{name: "the shared page while switched off", path: func(*sharesFixture) string { return "/page" }, switchedOff: true, wantStatus: http.StatusNotFound},
+	}
+	linkIDs := make([]string, len(tests))
+	for i, tc := range tests {
+		token := f.link(t, f.customer, true)
+		grant, err := f.w.ShareLinkService().Resolve(context.Background(), token)
+		if err != nil {
+			t.Fatalf("%s: Resolve: %v", tc.name, err)
+		}
+		linkIDs[i] = grant.ShareID
+		if err := f.shareLinks.Set(!tc.switchedOff); err != nil {
+			t.Fatalf("%s: switch: %v", tc.name, err)
+		}
+		if rec := f.get("/api/shared/"+token+tc.path(f), ""); rec.Code != tc.wantStatus {
+			t.Fatalf("%s: status = %d %s, want %d", tc.name, rec.Code, rec.Body.String(), tc.wantStatus)
+		}
+	}
+	if err := f.shareLinks.Set(true); err != nil {
+		t.Fatalf("switch on: %v", err)
+	}
+	if rec := f.get("/api/shared/lws_"+strings.Repeat("A", 43)+"/page", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown link: status = %d, want 404", rec.Code)
+	}
+	if err := f.w.ShareLinkService().Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	store, err := sharing.NewShareLinkStore(f.storageDir, nil)
+	if err != nil {
+		t.Fatalf("NewShareLinkStore: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	listed, err := store.ListAllWithStats(context.Background())
+	if err != nil {
+		t.Fatalf("ListAllWithStats: %v", err)
+	}
+	views, total := map[string]int64{}, int64(0)
+	for _, l := range listed {
+		views[l.ID] = l.Views
+		total += l.Views
+	}
+	if total != 2 {
+		t.Errorf("views over all links = %d, want the 2 page reads", total)
+	}
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := views[linkIDs[i]]; got != tc.wantViews {
+				t.Errorf("views = %d, want %d", got, tc.wantViews)
 			}
 		})
 	}

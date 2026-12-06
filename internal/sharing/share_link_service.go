@@ -74,20 +74,22 @@ type Switch interface {
 	Enabled() bool
 }
 
-// ShareLinkService manages share links on top of a ShareLinkStore.
+// ShareLinkService manages share links on top of a ShareLinkStore and owns
+// the ViewRecorder that counts their views.
 type ShareLinkService struct {
 	store   *ShareLinkStore
 	pages   PageLookup
 	enabled Switch
+	views   *ViewRecorder
 	log     *slog.Logger
 	now     func() time.Time
 }
 
-// NewShareLinkService returns a service over store. While enabled is off,
-// links can't be created or opened; listing and revoking keep working.
-// enabled must not be nil: with share links pinned off the composition root
-// builds no service at all.
-func NewShareLinkService(store *ShareLinkStore, pages PageLookup, enabled Switch, log *slog.Logger) *ShareLinkService {
+// NewShareLinkService returns a service over store that counts views with
+// views and closes it. While enabled is off, links can't be created or
+// opened; listing and revoking keep working. enabled and views must not be
+// nil: with share links pinned off the composition root builds no service.
+func NewShareLinkService(store *ShareLinkStore, pages PageLookup, enabled Switch, views *ViewRecorder, log *slog.Logger) *ShareLinkService {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -95,6 +97,7 @@ func NewShareLinkService(store *ShareLinkStore, pages PageLookup, enabled Switch
 		store:   store,
 		pages:   pages,
 		enabled: enabled,
+		views:   views,
 		log:     log.With("component", "ShareLinkService"),
 		now:     time.Now,
 	}
@@ -170,6 +173,7 @@ func (s *ShareLinkService) Revoke(ctx context.Context, in RevokeShareLinkInput) 
 	if !removed {
 		return errShareLinkNotFound()
 	}
+	s.views.Drop(in.ID)
 	s.log.Info("share link revoked", "shareID", in.ID, "revokedBy", in.RevokedBy)
 	return nil
 }
@@ -195,7 +199,28 @@ func (s *ShareLinkService) Resolve(ctx context.Context, token string) (*Grant, e
 	return &Grant{ShareID: link.ID, PageID: link.PageID, IncludeDescendants: link.IncludeDescendants}, nil
 }
 
-// PauseForSwap, Replace and Close delegate to the store (restore.SwappableStore).
-func (s *ShareLinkService) PauseForSwap() error          { return s.store.PauseForSwap() }
-func (s *ShareLinkService) Replace(dataDir string) error { return s.store.Replace(dataDir) }
-func (s *ShareLinkService) Close() error                 { return s.store.Close() }
+// RecordView counts one view of the link id, after a page was read through
+// it. It never performs a database write.
+func (s *ShareLinkService) RecordView(id string) { s.views.Record(id) }
+
+// PauseForSwap pauses the view recorder, waiting for a flush in progress,
+// then the store (restore.SwappableStore). Views not stored yet are dropped.
+func (s *ShareLinkService) PauseForSwap() error {
+	s.views.Pause()
+	return s.store.PauseForSwap()
+}
+
+// Replace reopens the store after a restore, then resumes the view recorder.
+func (s *ShareLinkService) Replace(dataDir string) error {
+	if err := s.store.Replace(dataDir); err != nil {
+		return err
+	}
+	s.views.Resume()
+	return nil
+}
+
+// Close stores the pending views, then closes the store.
+func (s *ShareLinkService) Close() error {
+	s.views.Close()
+	return s.store.Close()
+}

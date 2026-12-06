@@ -12,6 +12,7 @@ import (
 
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
 	"github.com/perber/wiki/internal/core/tree"
+	"github.com/perber/wiki/internal/test_utils"
 )
 
 var testNow = time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
@@ -43,8 +44,11 @@ func newTestService(t *testing.T) *ShareLinkService {
 func newSwitchableTestService(t *testing.T, log *slog.Logger) (*ShareLinkService, *testSwitch) {
 	t.Helper()
 	sw := &testSwitch{}
-	svc := NewShareLinkService(newTestStore(t), fakePages{"page-1": true, "page-2": true}, sw, log)
+	store := newTestStore(t)
+	views := newViewRecorder(store, nil, func() {}, func() time.Time { return testNow }, log)
+	svc := NewShareLinkService(store, fakePages{"page-1": true, "page-2": true}, sw, views, log)
 	svc.now = func() time.Time { return testNow }
+	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(svc.Close, t) })
 	return svc, sw
 }
 
@@ -558,5 +562,74 @@ func TestShareLinkService_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing
 	}
 	if ids := storedLinkIDs(t, svc.store); len(ids) != 0 {
 		t.Errorf("stored links = %v, want none", ids)
+	}
+}
+
+// A view recorded through the service shows in the admin list once flushed.
+func TestShareLinkService_RecordView_ShowsInTheAdminListAfterAFlush(t *testing.T) {
+	svc := newTestService(t)
+	opened, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	never, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-2", CreatedBy: "editor-1"})
+
+	svc.RecordView(opened.ID)
+	svc.RecordView(opened.ID)
+	svc.views.flush()
+
+	links, err := svc.ListAll(context.Background())
+	if err != nil {
+		t.Fatalf("ListAll: %v", err)
+	}
+	for _, l := range links {
+		switch l.ID {
+		case opened.ID:
+			if l.Views != 2 || l.LastAccessedAt == nil || !l.LastAccessedAt.Equal(testNow) {
+				t.Errorf("opened link = %d views, last access %v; want 2, %v", l.Views, l.LastAccessedAt, testNow)
+			}
+		case never.ID:
+			if l.Views != 0 || l.LastAccessedAt != nil {
+				t.Errorf("unopened link = %d views, last access %v; want 0, nil", l.Views, l.LastAccessedAt)
+			}
+		}
+	}
+}
+
+// Revoking a link forgets its views that are not stored yet.
+func TestShareLinkService_Revoke_DropsPendingViews(t *testing.T) {
+	svc := newTestService(t)
+	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	svc.RecordView(link.ID)
+
+	if err := svc.Revoke(context.Background(), RevokeShareLinkInput{ID: link.ID, RevokedBy: "editor-1"}); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if n := len(svc.views.pending); n != 0 {
+		t.Errorf("pending views after Revoke = %d links, want none", n)
+	}
+}
+
+// Around a restore the recorder pauses with the store: views counted for the
+// old file are dropped, and after Replace views are stored again.
+func TestShareLinkService_PauseForSwapAndReplace_DropPendingViewsThenStoreAgain(t *testing.T) {
+	svc := newTestService(t)
+	dir := t.TempDir()
+	if err := svc.store.Replace(dir); err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	link, _ := mustCreate(t, svc, CreateShareLinkInput{PageID: "page-1", CreatedBy: "editor-1"})
+	svc.RecordView(link.ID)
+
+	if err := svc.PauseForSwap(); err != nil {
+		t.Fatalf("PauseForSwap: %v", err)
+	}
+	svc.views.flush() // skipped: the store is closed
+	if err := svc.Replace(dir); err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	svc.RecordView(link.ID)
+	svc.views.flush()
+
+	links, err := svc.ListAll(context.Background())
+	if err != nil || len(links) != 1 || links[0].Views != 1 {
+		t.Fatalf("ListAll = %+v, %v; want the one view recorded after Replace", links, err)
 	}
 }
