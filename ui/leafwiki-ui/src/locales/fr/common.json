@@ -14,7 +14,8 @@
     "heading": "Page introuvable",
     "body": "La page que vous recherchez n'existe pas.",
     "createPrompt": "Créez la page en cliquant sur le bouton ci-dessous.",
-    "createButton": "Créer la page"
+    "createButton": "Créer la page",
+    "suggestionsHeading": "Vouliez-vous dire l'une de ces pages ?"
   },
   "unsavedChangesDialog": {
     "title": "Modifications non enregistrées",

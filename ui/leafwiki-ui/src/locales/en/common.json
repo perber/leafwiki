@@ -14,7 +14,8 @@
     "heading": "Page Not Found",
     "body": "The page you are looking for does not exist.",
     "createPrompt": "Create the page by clicking the button below.",
-    "createButton": "Create Page"
+    "createButton": "Create Page",
+    "suggestionsHeading": "Did you mean one of these pages?"
   },
   "unsavedChangesDialog": {
     "title": "Unsaved Changes",

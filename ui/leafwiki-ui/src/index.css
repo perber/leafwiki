@@ -684,6 +684,14 @@
     @apply text-page-text text-sm;
   }
 
+  .page404__suggestions {
+    @apply mt-2 list-disc pl-5 text-sm;
+  }
+
+  .page404__suggestion-link {
+    @apply hover:text-brand underline underline-offset-2;
+  }
+
   /** pagination **/
   .pagination {
     @apply text-interface-text mt-4 flex items-center justify-center gap-2 text-sm;

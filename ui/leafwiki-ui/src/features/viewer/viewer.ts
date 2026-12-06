@@ -11,6 +11,8 @@ interface ViewerState {
   error: string | null
   isLoading: boolean
   notFound: boolean
+  // Lookup path of the last load, so a new route can ignore the previous route's flags.
+  loadedPath: string | null
   page: Page | null
   setError: (error: string | null) => void
   clear: () => void
@@ -23,12 +25,19 @@ export const useViewerStore = create<ViewerState>((set) => ({
   error: null,
   isLoading: false,
   notFound: false,
+  loadedPath: null,
   page: null,
   setError: (error) => set({ error }),
   clear: () => {
     loadController?.abort()
     loadController = null
-    set({ error: null, isLoading: false, notFound: false, page: null })
+    set({
+      error: null,
+      isLoading: false,
+      notFound: false,
+      loadedPath: null,
+      page: null,
+    })
   },
   loadPageData: async (path: string) => {
     loadController?.abort()
@@ -36,7 +45,7 @@ export const useViewerStore = create<ViewerState>((set) => ({
     const { signal } = loadController
 
     useProgressbarStore.getState().setLoading(true)
-    set({ error: null, isLoading: true, notFound: false })
+    set({ error: null, isLoading: true, notFound: false, loadedPath: path })
     try {
       const page = await getPageByPath(path, signal)
       set({ page, notFound: false })
