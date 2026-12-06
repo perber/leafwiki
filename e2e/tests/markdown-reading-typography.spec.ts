@@ -256,3 +256,37 @@ for (const scenario of [
     if (scenario.width >= 1600) expect(article!.width).toBeGreaterThan(680);
   });
 }
+
+// Regression for #1918: heading text sits inside the section anchor link, and
+// prose styles links at font-weight 500, so every heading level rendered at 500.
+for (const surface of surfaces) {
+  test(`${surface.name}: headings keep their level's font weight inside the section anchor`, async ({
+    page,
+  }) => {
+    const response = await page.request.get('/');
+    const href = (await response.text())
+      .match(/<link\b[^>]*\brel=["']stylesheet["'][^>]*>/)?.[0]
+      .match(/\bhref=["']([^"']+)["']/)?.[1];
+    expect(href).toBeTruthy();
+    const stylesheet = new URL(href!, response.url()).href;
+    // Same markup as Headline.tsx renders for a heading with a generated id.
+    const heading = (level: number) =>
+      `<h${level} id="h${level}" class="anchor"><a class="headline-anchor headline-anchor--full" href="#h${level}"><span id="text${level}">Heading ${level}</span><span class="headline-anchor__icon"></span></a></h${level}>`;
+    await page.route('**/__markdown-heading-weight', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><link rel="stylesheet" href="${stylesheet}"></head>
+<body><main><article class="${surface.className}">${[1, 2, 3, 4].map(heading).join('')}</article></main></body></html>`,
+      }),
+    );
+    await page.goto('/__markdown-heading-weight');
+    for (const [level, weight] of [
+      [1, '800'],
+      [2, '700'],
+      [3, '600'],
+      [4, '600'],
+    ] as const) {
+      await expect(page.locator(`#text${level}`)).toHaveCSS('font-weight', weight);
+    }
+  });
+}
