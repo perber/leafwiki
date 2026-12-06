@@ -117,3 +117,71 @@ func TestScheduler_ManualOnlyStillRunsOnStart(t *testing.T) {
 	}
 	waitForSnapshotSuccess(t, m, 2*time.Second)
 }
+
+// Regression for #1920: a restart must not take a snapshot when the newest one
+// is younger than the interval, or count-based retention prunes older
+// snapshots on every restart.
+func TestScheduler_NewestWithinInterval_SkipsStartupRun(t *testing.T) {
+	cfg := newTestConfig(t)
+	cfg.Interval = 72 * time.Hour
+	if err := NewManager(cfg).RunOnce(t.Context()); err != nil {
+		t.Fatalf("seed snapshot: %v", err)
+	}
+
+	m := NewManager(cfg)
+	scheduler := NewScheduler(m)
+	time.Sleep(300 * time.Millisecond)
+	scheduler.Stop()
+
+	entries, err := m.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected the seeded snapshot only, got %d snapshots", len(entries))
+	}
+}
+
+func TestFirstRunDelay_NewestSnapshotAge_ReturnsRemainingInterval(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	interval := 72 * time.Hour
+
+	tests := []struct {
+		name   string
+		newest []SnapshotEntry
+		want   time.Duration
+	}{
+		{name: "no snapshot yet runs now", newest: nil, want: 0},
+		{name: "newest older than interval runs now", newest: []SnapshotEntry{{CreatedAt: now.Add(-73 * time.Hour)}}, want: 0},
+		{name: "newest exactly one interval old runs now", newest: []SnapshotEntry{{CreatedAt: now.Add(-interval)}}, want: 0},
+		{name: "recent snapshot waits for the rest of the interval", newest: []SnapshotEntry{{CreatedAt: now.Add(-24 * time.Hour)}}, want: 48 * time.Hour},
+		{name: "uses the first entry as the newest", newest: []SnapshotEntry{{CreatedAt: now.Add(-24 * time.Hour)}, {CreatedAt: now.Add(-100 * time.Hour)}}, want: 48 * time.Hour},
+		{name: "snapshot from the future waits one interval", newest: []SnapshotEntry{{CreatedAt: now.Add(time.Hour)}}, want: interval},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := firstRunDelay(tt.newest, interval, now); got != tt.want {
+				t.Errorf("firstRunDelay() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The deferred first run fires once the newest snapshot is one interval old.
+func TestScheduler_NewestWithinInterval_RunsWhenIntervalElapses(t *testing.T) {
+	cfg := newTestConfig(t)
+	cfg.Interval = minSnapshotInterval
+	writeSidecarFixture(t, cfg.BackupsDir, SnapshotEntry{
+		ID:        "seeded",
+		CreatedAt: time.Now().UTC().Add(-minSnapshotInterval + 300*time.Millisecond),
+	})
+	m := NewManager(cfg)
+
+	scheduler := NewScheduler(m)
+	defer scheduler.Stop()
+
+	if scheduler.firstRun == nil {
+		t.Fatal("expected the startup run to be deferred")
+	}
+	waitForSnapshotSuccess(t, m, 3*time.Second)
+}
