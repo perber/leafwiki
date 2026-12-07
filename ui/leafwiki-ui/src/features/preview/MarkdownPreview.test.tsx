@@ -4,6 +4,7 @@ import type { PageNode } from '@/lib/api/pages'
 import * as assetSrcModule from '@/lib/assetSrc'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
+import { useConfigStore } from '@/stores/config'
 import { useTreeStore } from '@/stores/tree'
 import { collectHighlights } from './collectHighlights'
 import MarkdownPreview from './MarkdownPreview'
@@ -16,20 +17,36 @@ function renderPreview(content: string) {
   )
 }
 
+function renderRouted(content: string) {
+  return render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <MarkdownPreview content={content} />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+}
+
+// Light design mode, with the matchMedia stub MarkdownPreview reads for the
+// system color scheme (jsdom has no matchMedia).
+function stubLightDesignMode() {
+  localStorage.setItem('design-mode', 'light')
+  useDesignModeStore.setState({ mode: 'light' })
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: query === '(prefers-color-scheme: light)',
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }))
+}
+
 describe('MarkdownPreview syntax highlighting', () => {
   beforeEach(() => {
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   it('highlights bash, shell session, and powershell code fences', () => {
@@ -370,18 +387,7 @@ describe('MarkdownPreview wikilinks with a slash in the title', () => {
 
   beforeEach(() => {
     useTreeStore.setState({ byId: {}, byPath: {} })
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   // Regression for the ADR index bug: [[ADR-0011: SMTP as a CLI/ENV-Only
@@ -399,12 +405,8 @@ describe('MarkdownPreview wikilinks with a slash in the title', () => {
       byPath: { 'ai-gen-infos/adr/adr-0011-smtp': adr },
     })
 
-    const { container } = render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <MarkdownPreview content="[[ADR-0011: SMTP as a CLI/ENV-Only Optional Feature]]" />
-        </TooltipProvider>
-      </MemoryRouter>,
+    const { container } = renderRouted(
+      '[[ADR-0011: SMTP as a CLI/ENV-Only Optional Feature]]',
     )
 
     const link = container.querySelector(
@@ -459,29 +461,8 @@ describe('MarkdownPreview title index refresh', () => {
 describe('MarkdownPreview sanitizes raw HTML', () => {
   beforeEach(() => {
     useTreeStore.setState({ byId: {}, byPath: {} })
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
-
-  function renderRouted(content: string) {
-    return render(
-      <MemoryRouter>
-        <TooltipProvider>
-          <MarkdownPreview content={content} />
-        </TooltipProvider>
-      </MemoryRouter>,
-    )
-  }
 
   function eventHandlerAttributes(root: Element) {
     return Array.from(root.querySelectorAll('*')).flatMap((el) =>
@@ -981,18 +962,7 @@ const a = 1
 
 describe('MarkdownPreview math', () => {
   beforeEach(() => {
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   it.each([
@@ -1066,18 +1036,7 @@ describe('MarkdownPreview plain link tree refresh', () => {
 
   beforeEach(() => {
     useTreeStore.setState({ byId: {}, byPath: {} })
-    localStorage.setItem('design-mode', 'light')
-    useDesignModeStore.setState({ mode: 'light' })
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-color-scheme: light)',
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubLightDesignMode()
   })
 
   function renderTargetLink() {
@@ -1144,4 +1103,187 @@ describe('MarkdownPreview plain link tree refresh', () => {
       expect(link?.textContent).toBe('Target')
     },
   )
+})
+
+describe('MarkdownPreview raw iframes', () => {
+  const allowedSrc = 'https://www.youtube-nocookie.com/embed/abc'
+
+  beforeEach(() => {
+    useTreeStore.setState({ byId: {}, byPath: {} })
+    useConfigStore.setState({
+      iframeAllowedHosts: ['www.youtube-nocookie.com'],
+    })
+    stubLightDesignMode()
+  })
+
+  afterEach(() => {
+    useConfigStore.setState({ iframeAllowedHosts: [] })
+  })
+
+  it('frames an allowed host', () => {
+    const { container } = renderRouted(
+      `<iframe src="${allowedSrc}" title="Intro" width="560" height="315"></iframe>`,
+    )
+
+    const frame = container.querySelector('iframe')
+    expect(frame?.getAttribute('src')).toBe(allowedSrc)
+    expect(frame?.getAttribute('title')).toBe('Intro')
+    expect(frame?.style.height).toBe('315px')
+  })
+
+  it('ignores every attribute the author sets beyond src, title, width and height', () => {
+    const { container } = renderRouted(
+      `<iframe src="${allowedSrc}" sandbox="allow-top-navigation allow-forms" allow="camera; microphone" srcdoc="<script>window.__xss = 1</script>" name="cookie" onload="window.__xss = 1" style="position:fixed;inset:0" class="fixed inset-0 z-50" allowfullscreen="false" referrerpolicy="unsafe-url" loading="eager" credentialless csp="script-src *" id="root"></iframe>`,
+    )
+
+    const frame = container.querySelector('iframe')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('sandbox')).toBe(
+      'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation',
+    )
+    expect(frame?.getAttribute('allow')).toBe(
+      'fullscreen; picture-in-picture; encrypted-media',
+    )
+    expect(frame?.getAttribute('referrerpolicy')).toBe('strict-origin')
+    expect(frame?.getAttribute('loading')).toBe('lazy')
+    for (const attribute of [
+      'srcdoc',
+      'name',
+      'onload',
+      'style',
+      'credentialless',
+      'csp',
+      'id',
+    ]) {
+      expect(frame?.hasAttribute(attribute), attribute).toBe(false)
+    }
+    expect(frame?.className).toBe(
+      'markdown-iframe-embed__frame markdown-iframe-embed__frame--ratio',
+    )
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
+  it('drops script nested inside an iframe', () => {
+    const { container } = renderRouted(
+      `<iframe src="${allowedSrc}"><script>window.__xss = 1</script></iframe>`,
+    )
+
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
+  it.each([
+    { name: 'a host not on the list', src: 'https://evil.example/x' },
+    { name: 'the wiki itself', src: `${window.location.origin}/some-page` },
+    { name: 'a javascript: URL', src: 'javascript:alert(1)' },
+    { name: 'a relative path', src: '/api/pages' },
+  ])('shows a card instead of framing $name', ({ src }) => {
+    const { container } = renderRouted(`<iframe src="${src}"></iframe>`)
+
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('.markdown-iframe-embed')).not.toBeNull()
+  })
+
+  it('shows a card for an allowed host while the allowlist is empty', () => {
+    useConfigStore.setState({ iframeAllowedHosts: [] })
+    const { container } = renderRouted(`<iframe src="${allowedSrc}"></iframe>`)
+
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector(`a[href="${allowedSrc}"]`)).not.toBeNull()
+  })
+
+  // Wherever an iframe ends up after parsing and sanitizing, it only ever
+  // renders through MarkdownIframe: with the renderer's sandbox and none of
+  // the author's other attributes.
+  it.each([
+    {
+      name: 'upper- and mixed-case attributes',
+      content: `<IFRAME SRC="${allowedSrc}" SRCDOC="<script>window.__xss=1</script>" OnLoad="window.__xss=1" SANDBOX="allow-top-navigation" Name="cookie"></IFRAME>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe nested in an iframe',
+      content: `<iframe src="${allowedSrc}"><iframe src="https://evil.example/" srcdoc="<script>window.__xss=1</script>"></iframe></iframe>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside details',
+      content: `<details><summary>s</summary><iframe src="${allowedSrc}" onload="window.__xss=1"></iframe></details>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside a link',
+      content: `<a href="${allowedSrc}"><iframe src="${allowedSrc}" name="x"></iframe></a>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside a table cell',
+      content: `| a |\n|---|\n| <iframe src="${allowedSrc}" sandbox=""></iframe> |`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside svg foreignObject',
+      content: `<svg><foreignObject><iframe src="${allowedSrc}" srcdoc="<script>window.__xss=1</script>"></iframe></foreignObject></svg>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside math',
+      content: `<math><mi><iframe src="${allowedSrc}" onload="window.__xss=1"></iframe></mi></math>`,
+      frames: 1,
+    },
+    {
+      name: 'an iframe inside template',
+      content: `<template><iframe src="${allowedSrc}" srcdoc="x"></iframe></template>`,
+      frames: 0,
+    },
+    {
+      name: 'an iframe inside noscript',
+      // noscript is dropped, its content is kept.
+      content: `<noscript><iframe src="${allowedSrc}" srcdoc="x"></iframe></noscript>`,
+      frames: 1,
+    },
+    {
+      name: 'an entity-encoded javascript: src',
+      content: `<iframe src="jav&#x09;ascript:window.__xss=1"></iframe>`,
+      frames: 0,
+    },
+    {
+      name: 'an iframe in a code fence',
+      content: '```html\n<iframe src="' + allowedSrc + '"></iframe>\n```',
+      frames: 0,
+    },
+    {
+      name: 'an iframe in inline code',
+      content: '`<iframe src="' + allowedSrc + '"></iframe>`',
+      frames: 0,
+    },
+  ])('renders $name only through MarkdownIframe', ({ content, frames }) => {
+    const { container } = renderRouted(content)
+
+    const rendered = Array.from(container.querySelectorAll('iframe'))
+    expect(rendered).toHaveLength(frames)
+    for (const frame of rendered) {
+      expect(frame.getAttribute('sandbox')).toBe(
+        'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation',
+      )
+      expect(frame.getAttribute('src')).toBe(allowedSrc)
+      const attributes = frame.getAttributeNames()
+      expect(
+        attributes.filter(
+          (name) => name.startsWith('on') || ['srcdoc', 'name'].includes(name),
+        ),
+      ).toEqual([])
+    }
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.innerHTML).not.toContain('window.__xss')
+  })
+
+  it.each([
+    { name: 'object', content: `<object data="${allowedSrc}"></object>` },
+    { name: 'embed', content: `<embed src="${allowedSrc}">` },
+  ])('still drops $name', ({ name, content }) => {
+    const { container } = renderRouted(content)
+
+    expect(container.querySelector(name)).toBeNull()
+  })
 })

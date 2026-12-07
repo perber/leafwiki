@@ -23,6 +23,9 @@ type ConfigStore = {
   publicAccessEnvManaged: boolean
   // Instance-wide page display settings (Settings > Display).
   pageDisplay: PageDisplay
+  // Hosts whose pages a raw <iframe> in page content may show
+  // (--iframe-allowed-hosts, see features/preview/iframePolicy.ts).
+  iframeAllowedHosts: string[]
   editorLimit: number
   hideLinkMetadataSection: boolean
   authDisabled: boolean
@@ -79,6 +82,7 @@ export const useConfigStore = create<ConfigStore>((set) => ({
   publicAccess: false,
   publicAccessEnvManaged: false,
   pageDisplay: DEFAULT_PAGE_DISPLAY,
+  iframeAllowedHosts: [],
   editorLimit: 0,
   hideLinkMetadataSection: false,
   authDisabled: false,
@@ -130,6 +134,7 @@ export const useConfigStore = create<ConfigStore>((set) => ({
           publicAccess: config.publicAccess,
           publicAccessEnvManaged: config.publicAccessEnvManaged ?? false,
           pageDisplay: parsePageDisplay(config),
+          iframeAllowedHosts: parseStringList(config.iframeAllowedHosts),
           editorLimit: config.editorLimit ?? 0,
           hideLinkMetadataSection: config.hideLinkMetadataSection,
           authDisabled: config.authDisabled,
@@ -213,3 +218,10 @@ export const useConfigStore = create<ConfigStore>((set) => ({
     set((state) => ({ pageDisplay: { ...state.pageDisplay, ...fromReply } }))
   },
 }))
+
+// parseStringList keeps the strings of an array and turns anything else
+// (an older server without the field, a malformed reply) into [].
+function parseStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string')
+}

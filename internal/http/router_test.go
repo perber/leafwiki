@@ -3598,7 +3598,7 @@ func routerWithTocDisplay(t *testing.T, w *wiki.Wiki, svc *pagedisplay.Service) 
 	w.SetInstanceSettingsRoutes(wikiinstancesettings.NewRoutes(paSvc, svc, w.AuthService(), slog.Default()))
 	return newTestRouter(w, func(o *httpinternal.RouterOptions) {
 		o.PublicAccess = paSvc
-		o.PageDisplay = svc
+		o.ConfigFields = []httpinternal.ConfigFieldsProvider{svc}
 	})
 }
 
@@ -3962,7 +3962,7 @@ func TestContentWidthSetting_AnonymousConfig_CarriesWidthWithOrWithoutPublicAcce
 		t.Run(fmt.Sprintf("public=%v", public), func(t *testing.T) {
 			router := newTestRouter(w, func(o *httpinternal.RouterOptions) {
 				o.PublicAccess = publicaccess.Fixed(public)
-				o.PageDisplay = svc
+				o.ConfigFields = []httpinternal.ConfigFieldsProvider{svc}
 			})
 			cfg := readConfigJSON(t, router)
 			if cfg["contentWidth"] != pagedisplay.ContentWidthWide || cfg["publicAccess"] != public {
