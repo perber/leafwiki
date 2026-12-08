@@ -215,6 +215,33 @@ repo="$(new_repo empty-range)"
 out="$(changelog "$repo")"
 expect_output empty-range "$out" "## 📝 Changelog for v2"
 
+# Rebase-merged and cherry-picked commits have no "(#123)" in the subject:
+# the author comes from the commit's GitHub login, never from the git name
+# (which is a real name or a local user name). A commit without a linked
+# GitHub account still falls back to the git name.
+mkdir -p "$WORK/bin-gh"
+cat > "$WORK/bin-gh/gh" <<'STUB'
+#!/bin/sh
+# Stub for `gh api <path> ...`: PR lookups answer pr-author, commit lookups
+# answer octo-dev, except for commits whose subject mentions "unlinked".
+case "$2" in
+  repos/*/pulls/*) echo "pr-author" ;;
+  repos/*/commits/*)
+    sha="${2##*/}"
+    case "$(git log -1 --format=%s "$sha")" in
+      *unlinked*) echo "" ;;
+      *) echo "octo-dev" ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$WORK/bin-gh/gh"
+repo="$(new_repo handles "fix: rebase merged" "fix: squash merged (#42)" "fix: unlinked email")"
+out="$( (cd "$repo" && PATH="$WORK/bin-gh:$PATH" "$ROOT/scripts/changelog.sh" v1 v2 >/dev/null) && cat "$repo/current_release_changelog.md")"
+expect_line handles "$out" "- fix: rebase merged (@octo-dev)"
+expect_line handles "$out" "- fix: squash merged (#42) (@pr-author)"
+expect_line handles "$out" "- fix: unlinked email (Tester)"
+
 if [[ "$FAILURES" -gt 0 ]]; then
     echo "$FAILURES failure(s)"
     exit 1
