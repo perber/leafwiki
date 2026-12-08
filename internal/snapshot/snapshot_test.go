@@ -630,3 +630,67 @@ func assertLocalizedErrorCode(t *testing.T, err error, wantCode string) {
 		t.Fatalf("localized error code = %q, want %q", localized.Code, wantCode)
 	}
 }
+
+// seedSnapshotFiles writes count snapshots (zip + sidecar), the newest at
+// newest and each older one step before it, and returns their IDs.
+func seedSnapshotFiles(t *testing.T, backupsDir string, count int, newest time.Time, step time.Duration) []string {
+	t.Helper()
+	ids := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		createdAt := newest.Add(-time.Duration(i) * step)
+		id := "snapshot-" + createdAt.Format("20060102-150405")
+		test_utils.WriteFile(t, backupsDir, id+".zip", "zip")
+		writeSidecarFixture(t, backupsDir, SnapshotEntry{ID: id, CreatedAt: createdAt, SizeBytes: 3})
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// assertSnapshotFilesOnDisk checks that every wanted snapshot still has both
+// its zip and its sidecar. It reads the directory directly, so it also works
+// when List fails.
+func assertSnapshotFilesOnDisk(t *testing.T, backupsDir string, want []string) {
+	t.Helper()
+	for _, id := range want {
+		for _, ext := range []string{".zip", ".json"} {
+			if _, err := os.Stat(filepath.Join(backupsDir, id+ext)); err != nil {
+				t.Errorf("snapshot %s lost its %s file: %v", id, ext, err)
+			}
+		}
+	}
+}
+
+// A failed snapshot must not prune: otherwise every failing run would delete
+// one more good snapshot.
+func TestManager_RunOnce_FailedSnapshot_KeepsExistingSnapshots(t *testing.T) {
+	cfg := newTestConfig(t)
+	cfg.RetentionCount = 1
+	seeded := seedSnapshotFiles(t, cfg.BackupsDir, 3, time.Now().UTC().Add(-time.Hour), time.Hour)
+	cfg.UsersDBPath = t.TempDir() // a directory, so copying users.db fails
+	m := NewManager(cfg)
+
+	if err := m.RunOnce(context.Background()); err == nil {
+		t.Fatal("expected RunOnce to fail")
+	}
+
+	assertSnapshotFilesOnDisk(t, cfg.BackupsDir, seeded)
+}
+
+// An unreadable sidecar makes the listing fail, so pruning must stop instead
+// of deleting snapshots it cannot account for.
+func TestManager_RunOnce_UnreadableSidecar_PrunesNothing(t *testing.T) {
+	cfg := newTestConfig(t)
+	cfg.RetentionCount = 1
+	seeded := seedSnapshotFiles(t, cfg.BackupsDir, 3, time.Now().UTC().Add(-time.Hour), time.Hour)
+	test_utils.WriteFile(t, cfg.BackupsDir, "snapshot-broken.json", "{not json")
+	m := NewManager(cfg)
+
+	if err := m.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce failed: %v", err)
+	}
+
+	if m.Status().LastPruneError == "" {
+		t.Error("expected the prune error to be reported in the status")
+	}
+	assertSnapshotFilesOnDisk(t, cfg.BackupsDir, seeded)
+}

@@ -3,6 +3,8 @@ package snapshot
 import (
 	"testing"
 	"time"
+
+	"github.com/perber/wiki/internal/test_utils"
 )
 
 func waitForSnapshotSuccess(t *testing.T, m *Manager, timeout time.Duration) time.Time {
@@ -186,4 +188,52 @@ func TestScheduler_NewestWithinInterval_RunsWhenIntervalElapses(t *testing.T) {
 	// Generous: creating a snapshot alone can take over 10s on the Windows CI
 	// runner; the test only needs the deferred run to happen at all.
 	waitForSnapshotSuccess(t, m, 30*time.Second)
+}
+
+// The full #1920 scenario: with the retention limit reached, restarts within
+// the interval must keep every existing snapshot. Asserts on the queued work
+// right after NewScheduler instead of sleeping, so a slow runner cannot hide a
+// startup run.
+func TestScheduler_RestartsWithinInterval_KeepEverySnapshotUnderRetention(t *testing.T) {
+	cfg := newTestConfig(t)
+	cfg.Interval = 72 * time.Hour
+	cfg.RetentionCount = 7
+	want := seedSnapshotFiles(t, cfg.BackupsDir, 7, time.Now().UTC().Add(-time.Hour), cfg.Interval)
+
+	for restart := 1; restart <= 3; restart++ {
+		m := NewManager(cfg)
+		scheduler := NewScheduler(m)
+		queued := len(scheduler.manual)
+		deferred := scheduler.firstRun != nil
+		scheduler.Stop()
+
+		if queued != 0 || !deferred {
+			t.Fatalf("restart %d: expected the startup run to be deferred, got queued=%d deferred=%v", restart, queued, deferred)
+		}
+		if last := m.Status().LastSnapshotAt; last != nil {
+			t.Fatalf("restart %d: expected no snapshot, got one at %v", restart, last)
+		}
+	}
+
+	assertSnapshotFilesOnDisk(t, cfg.BackupsDir, want)
+}
+
+// When the snapshots cannot be listed, the scheduler still runs at startup,
+// but pruning fails on the same unreadable listing and deletes nothing.
+func TestScheduler_UnreadableSidecar_RunsAtStartupWithoutPruning(t *testing.T) {
+	cfg := newTestConfig(t)
+	cfg.Interval = 72 * time.Hour
+	cfg.RetentionCount = 1
+	seeded := seedSnapshotFiles(t, cfg.BackupsDir, 2, time.Now().UTC().Add(-time.Hour), time.Hour)
+	test_utils.WriteFile(t, cfg.BackupsDir, "snapshot-broken.json", "{not json")
+
+	m := NewManager(cfg)
+	scheduler := NewScheduler(m)
+	waitForSnapshotSuccess(t, m, 30*time.Second)
+	scheduler.Stop()
+
+	if m.Status().LastPruneError == "" {
+		t.Error("expected the prune error to be reported in the status")
+	}
+	assertSnapshotFilesOnDisk(t, cfg.BackupsDir, seeded)
 }
