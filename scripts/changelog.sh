@@ -21,7 +21,9 @@
 #
 # Usage:
 #   ./changelog.sh <previous_tag> <current_tag>
-#   GITHUB_REPOSITORY (owner/repo) sets the compare link; default perber/leafwiki.
+#   GITHUB_REPOSITORY (owner/repo) sets the compare link and the repository
+#   for GitHub handle lookups; default perber/leafwiki. The lookups need an
+#   authenticated `gh` (GH_TOKEN in CI).
 #
 # Output:
 #   Writes a markdown changelog to 'current_release_changelog.md' in the
@@ -57,11 +59,14 @@ else
   echo "⚠️  'gh' not found, falling back to git author names instead of GitHub handles."
 fi
 
+REPOSITORY="${GITHUB_REPOSITORY:-perber/leafwiki}"
+
 declare -A PR_AUTHOR_CACHE
 
-# Resolves a commit subject to "@<github-handle>" via its PR number when
-# possible (GitHub squash-merges append "(#1234)" to the subject); falls back
-# to the git commit author's display name otherwise.
+# Resolves a commit to "@<github-handle>": via its PR when the subject ends
+# in "(#1234)" (squash merges), otherwise via the commit's GitHub author
+# (rebase merges and cherry-picked backports carry no PR number). Falls back
+# to the git author name only when GitHub knows no account for the commit.
 resolve_author() {
   local commit_hash="$1"
   local subject="$2"
@@ -73,10 +78,19 @@ resolve_author() {
 
   if [[ -n "$pr_number" && "$HAVE_GH" -eq 1 ]]; then
     if [[ -z "${PR_AUTHOR_CACHE[$pr_number]+set}" ]]; then
-      PR_AUTHOR_CACHE[$pr_number]=$(gh pr view "$pr_number" --json author -q '.author.login' 2>/dev/null || true)
+      PR_AUTHOR_CACHE[$pr_number]=$(gh api "repos/$REPOSITORY/pulls/$pr_number" --jq '.user.login' 2>/dev/null || true)
     fi
     if [[ -n "${PR_AUTHOR_CACHE[$pr_number]}" ]]; then
       echo "@${PR_AUTHOR_CACHE[$pr_number]}"
+      return
+    fi
+  fi
+
+  if [[ "$HAVE_GH" -eq 1 ]]; then
+    local login
+    login=$(gh api "repos/$REPOSITORY/commits/$commit_hash" --jq '.author.login // empty' 2>/dev/null || true)
+    if [[ -n "$login" ]]; then
+      echo "@$login"
       return
     fi
   fi
@@ -141,7 +155,6 @@ while IFS= read -r commit; do
   esac
 done <<< "$COMMITS"
 
-REPOSITORY="${GITHUB_REPOSITORY:-perber/leafwiki}"
 
 # print_section <heading> <entries>
 print_section() {

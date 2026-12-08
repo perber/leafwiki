@@ -94,6 +94,9 @@ jobs:
         id: changelog
         env:
           PREVIOUS: ${{ steps.latest.outputs.tag }}
+          # Lets changelog.sh look up GitHub handles; without it, gh fails
+          # and every author falls back to the git name.
+          GH_TOKEN: ${{ github.token }}
         run: |
           make changelog PREVIOUS="$PREVIOUS" CURRENT="$GITHUB_REF_NAME"
           echo "changelog<<EOF" >> $GITHUB_OUTPUT
