@@ -183,5 +183,7 @@ func TestScheduler_NewestWithinInterval_RunsWhenIntervalElapses(t *testing.T) {
 	if scheduler.firstRun == nil {
 		t.Fatal("expected the startup run to be deferred")
 	}
-	waitForSnapshotSuccess(t, m, 3*time.Second)
+	// Generous: creating a snapshot alone can take over 10s on the Windows CI
+	// runner; the test only needs the deferred run to happen at all.
+	waitForSnapshotSuccess(t, m, 30*time.Second)
 }
