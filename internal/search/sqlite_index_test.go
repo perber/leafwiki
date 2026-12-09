@@ -1423,14 +1423,16 @@ func TestSQLiteIndex_Search_GroupNextToAnotherFieldIsImplicitAnd(t *testing.T) {
 
 // TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5 checks
 // every sequence of up to three field kinds (literal, prefix operator,
-// group, open and close halves of a group, column filter, quoted phrase,
-// keyword, unbalanced parens), so a join rule that misses one pairing at a
-// group boundary fails here. Up to two fields go through the full Search
-// (rank tiers and substring matches included); three fields only run their
-// MATCH argument, which keeps the test fast. Fields that sanitize to nothing
-// (",", "*", a lone paren) are included: next to a keyword they must not
-// leave it dangling, and between other fields they must not leave a
-// whitespace-only MATCH. A NEAR call first in the query takes the NEAR path.
+// group, open and close halves of a group, column filter (also empty),
+// quoted phrase (also empty, with an escaped quote or half-open), keyword,
+// unbalanced parens, NEAR call with a distance), so a join rule that misses
+// one pairing at a group boundary fails here. Up to two fields go through
+// the full Search (rank tiers and substring matches included); three fields
+// only run their MATCH argument, which keeps the test fast. Fields that
+// sanitize to nothing (",", "*", a lone paren) are included: next to a
+// keyword they must not leave it dangling, and between other fields they
+// must not leave a whitespace-only MATCH. A NEAR call first in the query
+// takes the NEAR path.
 func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T) {
 	index := newTestIndex(t)
 	if err := index.IndexPage("notes/a", "notes/a.md", "a1", "Foo Bar", tree.NodeKindPage, "foo bar baz alpha"); err != nil {
@@ -1438,7 +1440,8 @@ func TestSQLiteIndex_Search_EveryCombinationOfFieldKindsIsValidFTS5(t *testing.T
 	}
 
 	kinds := []string{"foo", "foo*", "(foo)", "(foo*)", "((a", "b))", "(foo", "bar)", "OR", "NOT",
-		`"x :("`, `"y)"*`, "title:foo", "content:a,b", "über", ",", "*", "(", ")", "NEAR(foo bar)"}
+		`"x :("`, `"y)"*`, "title:foo", "content:a,b", "über", ",", "*", "(", ")", "NEAR(foo bar)",
+		`""`, `"a""b"`, `"foo`, "title:", "NEAR(foo bar, 5)"}
 	var short, long []string
 	for _, a := range kinds {
 		short = append(short, a)
