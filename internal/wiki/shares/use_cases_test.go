@@ -37,6 +37,11 @@ func (f *fakeReader) Page(_ context.Context, scope scopedread.ReadScope, id stri
 	return &scopedread.PageView{ID: id, Title: "T", Kind: "page", UpdatedAt: time.Unix(0, 0)}, nil
 }
 
+// fakeViews records the links whose views were counted.
+type fakeViews struct{ ids []string }
+
+func (f *fakeViews) RecordView(id string) { f.ids = append(f.ids, id) }
+
 func errorCode(err error) string {
 	if loc, ok := sharederrors.AsLocalizedError(err); ok {
 		return loc.Code
@@ -44,7 +49,7 @@ func errorCode(err error) string {
 	return ""
 }
 
-func TestGetSharedPageUseCase_Execute_ReadsThroughTheLinkScope(t *testing.T) {
+func TestGetSharedPageUseCase_Execute_ReadsThroughTheLinkScopeAndCountsAView(t *testing.T) {
 	grant := &sharing.Grant{ShareID: "share-1", PageID: "customer", IncludeDescendants: true}
 
 	tests := []struct {
@@ -59,7 +64,8 @@ func TestGetSharedPageUseCase_Execute_ReadsThroughTheLinkScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			links := &fakeResolver{grant: grant}
 			pages := &fakeReader{}
-			uc := NewGetSharedPageUseCase(links, pages)
+			views := &fakeViews{}
+			uc := NewGetSharedPageUseCase(links, pages, views)
 
 			out, err := uc.Execute(context.Background(), GetSharedPageInput{Token: "lws_token", PageID: tc.pageID})
 			if err != nil {
@@ -75,11 +81,14 @@ func TestGetSharedPageUseCase_Execute_ReadsThroughTheLinkScope(t *testing.T) {
 			if pages.gotPageID != tc.wantPageID || out.Page.ID != tc.wantPageID {
 				t.Errorf("read page %q (out %q), want %q", pages.gotPageID, out.Page.ID, tc.wantPageID)
 			}
+			if strings.Join(views.ids, ",") != "share-1" {
+				t.Errorf("counted views of %v, want one of share-1", views.ids)
+			}
 		})
 	}
 }
 
-func TestGetSharedPageUseCase_Execute_MapsErrors(t *testing.T) {
+func TestGetSharedPageUseCase_Execute_MapsErrorsWithoutCountingAView(t *testing.T) {
 	grant := &sharing.Grant{ShareID: "share-1", PageID: "customer"}
 	storeDown := sharederrors.NewLocalizedError(sharing.ErrCodeShareLinkStoreUnavailable, "m", "t", nil)
 	linkGone := sharederrors.NewLocalizedError(sharing.ErrCodeShareLinkNotFound, "m", "t", sharing.ErrShareLinkNotFound)
@@ -104,11 +113,15 @@ func TestGetSharedPageUseCase_Execute_MapsErrors(t *testing.T) {
 			if tc.resolveErr != nil {
 				links.grant = nil
 			}
-			uc := NewGetSharedPageUseCase(links, &fakeReader{err: tc.readErr})
+			views := &fakeViews{}
+			uc := NewGetSharedPageUseCase(links, &fakeReader{err: tc.readErr}, views)
 
 			out, err := uc.Execute(context.Background(), GetSharedPageInput{Token: "lws_token"})
 			if out != nil {
 				t.Errorf("out = %+v, want nil on error", out)
+			}
+			if len(views.ids) != 0 {
+				t.Errorf("counted views of %v, want none for a failed read", views.ids)
 			}
 			if tc.wantCode != "" && errorCode(err) != tc.wantCode {
 				t.Errorf("error code = %q (err %v), want %q", errorCode(err), err, tc.wantCode)

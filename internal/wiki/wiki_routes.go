@@ -23,6 +23,7 @@ import (
 	wikiresync "github.com/perber/wiki/internal/wiki/resync"
 	wikirevisions "github.com/perber/wiki/internal/wiki/revisions"
 	wikisearch "github.com/perber/wiki/internal/wiki/search"
+	wikisharelinks "github.com/perber/wiki/internal/wiki/sharelinks"
 	wikishares "github.com/perber/wiki/internal/wiki/shares"
 	wikisnapshot "github.com/perber/wiki/internal/wiki/snapshot"
 	wikitags "github.com/perber/wiki/internal/wiki/tags"
@@ -44,11 +45,12 @@ func (w *Wiki) buildRoutes(options *WikiOptions) {
 	w.apiKeysRoutes = w.buildAPIKeysRoutes()
 	if w.shareLinks != nil {
 		w.sharesRoutes = wikishares.NewRoutes(wikishares.RoutesConfig{
-			GetPage:  wikishares.NewGetSharedPageUseCase(w.shareLinks, scopedread.NewPageReader(w.tree)),
+			GetPage:  wikishares.NewGetSharedPageUseCase(w.shareLinks, scopedread.NewPageReader(w.tree), w.shareLinks),
 			GetTree:  wikishares.NewGetSharedTreeUseCase(w.shareLinks, scopedread.NewTreeReader(w.tree)),
 			GetAsset: wikishares.NewGetSharedAssetUseCase(w.shareLinks, scopedread.NewAssetReader(w.tree, w.asset)),
 			Log:      w.log,
 		})
+		w.shareLinksRoutes = w.buildShareLinksRoutes()
 	}
 	w.importerRoutes = w.buildImporterRoutes(options)
 	w.healthRoutes = wikihealth.NewRoutes(wikihealth.RoutesConfig{
@@ -227,6 +229,19 @@ func (w *Wiki) buildAPIKeysRoutes() *wikiapikeys.Routes {
 	})
 }
 
+func (w *Wiki) buildShareLinksRoutes() *wikisharelinks.Routes {
+	return wikisharelinks.NewRoutes(wikisharelinks.RoutesConfig{
+		Create:             wikisharelinks.NewCreateShareLinkUseCase(w.shareLinks),
+		ListPageShareLinks: wikisharelinks.NewListPageShareLinksUseCase(w.shareLinks),
+		Revoke:             wikisharelinks.NewRevokeShareLinkUseCase(w.shareLinks),
+		ListShareLinks:     wikisharelinks.NewListShareLinksUseCase(w.shareLinks, w.tree),
+		SetEnabled:         wikisharelinks.NewSetShareLinksEnabledUseCase(w.shareLinksSwitch, w.log),
+		UserResolver:       w.userResolver,
+		AuthService:        w.auth,
+		Log:                w.log,
+	})
+}
+
 func (w *Wiki) buildImporterRoutes(options *WikiOptions) *wikiimporter.Routes {
 	importerDir := filepath.Join(options.StorageDir, ".importer")
 	adapter := NewWikiImportAdapter(w)
@@ -279,6 +294,9 @@ func (w *Wiki) Registrars() []httpinternal.RouteRegistrar {
 	}
 	if w.sharesRoutes != nil {
 		registrars = append(registrars, w.sharesRoutes)
+	}
+	if w.shareLinksRoutes != nil {
+		registrars = append(registrars, w.shareLinksRoutes)
 	}
 	if w.instanceSettingsRoutes != nil {
 		registrars = append(registrars, w.instanceSettingsRoutes)

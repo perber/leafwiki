@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/perber/wiki/internal/core/auth"
+	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/shared/sqliteutil"
 	"github.com/perber/wiki/internal/core/tree"
 	httpmetrics "github.com/perber/wiki/internal/http/metrics"
@@ -836,12 +837,12 @@ func TestNewWiki_RelativeDataDir_UsersDB(t *testing.T) {
 // renamed file or a mixed-up label would otherwise drop it from snapshots.
 func TestWiki_StateStores_AreRegisteredForBackupAndRestore(t *testing.T) {
 	tests := []struct {
-		name             string
-		enableAPIKeys    bool
-		enableShareLinks bool
-		wantFiles        []string
+		name          string
+		enableAPIKeys bool
+		shareLinks    ShareLinksSwitch
+		wantFiles     []string
 	}{
-		{name: "optional features on", enableAPIKeys: true, enableShareLinks: true, wantFiles: []string{"api_keys.db", "favorites.db", "usersettings.db", "share_links.db"}},
+		{name: "optional features on", enableAPIKeys: true, shareLinks: settings.NewFixedToggle(true), wantFiles: []string{"api_keys.db", "favorites.db", "usersettings.db", "share_links.db"}},
 		{name: "optional features off", wantFiles: []string{"favorites.db", "usersettings.db"}},
 	}
 	for _, tc := range tests {
@@ -854,7 +855,7 @@ func TestWiki_StateStores_AreRegisteredForBackupAndRestore(t *testing.T) {
 				AccessTokenTimeout:     15 * time.Minute,
 				RefreshTokenTimeout:    7 * 24 * time.Hour,
 				EnableAPIKeyManagement: tc.enableAPIKeys,
-				EnableShareLinks:       tc.enableShareLinks,
+				ShareLinks:             tc.shareLinks,
 			})
 			if err != nil {
 				t.Fatalf("NewWiki: %v", err)
@@ -906,34 +907,60 @@ func TestWiki_StateStores_AreRegisteredForBackupAndRestore(t *testing.T) {
 	}
 }
 
-// Share links are experimental and off by default: with the flag off no
-// share_links.db may be created, with it on the file exists and the service is
-// reachable through the registered store.
-func TestNewWiki_ShareLinksFlag_ControlsDatabaseFile(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		dir := t.TempDir()
-		w, err := NewWiki(&WikiOptions{
-			StorageDir:          dir,
-			AdminPassword:       "adminpassword",
-			JWTSecret:           "secretkey",
-			AccessTokenTimeout:  15 * time.Minute,
-			RefreshTokenTimeout: 7 * 24 * time.Hour,
-			EnableShareLinks:    enabled,
-		})
+// share_links.db and the share link routes exist unless share links are
+// pinned off: a runtime switch may be turned on at any time, so even while it
+// is off they are there. Pinned off (or no switch) behaves as before the
+// switch existed.
+func TestNewWiki_ShareLinksSwitch_ControlsDatabaseAndRoutes(t *testing.T) {
+	runtimeSwitch := func(t *testing.T) ShareLinksSwitch {
+		toggle, err := settings.NewToggle(t.TempDir(), "share-links.json")
 		if err != nil {
-			t.Fatalf("NewWiki(enabled=%v): %v", enabled, err)
+			t.Fatalf("NewToggle: %v", err)
 		}
-		_, statErr := os.Stat(filepath.Join(dir, "share_links.db"))
-		if enabled && statErr != nil {
-			t.Errorf("flag on: share_links.db missing: %v", statErr)
-		}
-		if !enabled && !os.IsNotExist(statErr) {
-			t.Errorf("flag off: share_links.db must not exist, stat err = %v", statErr)
-		}
-		// Close must be safe, and repeatable, in both modes.
-		if err := w.Close(); err != nil {
-			t.Errorf("Close(enabled=%v): %v", enabled, err)
-		}
+		return toggle
+	}
+	tests := []struct {
+		name       string
+		shareLinks func(t *testing.T) ShareLinksSwitch
+		wantOn     bool
+	}{
+		{name: "no switch", shareLinks: func(*testing.T) ShareLinksSwitch { return nil }},
+		{name: "pinned off", shareLinks: func(*testing.T) ShareLinksSwitch { return settings.NewFixedToggle(false) }},
+		{name: "pinned on", shareLinks: func(*testing.T) ShareLinksSwitch { return settings.NewFixedToggle(true) }, wantOn: true},
+		{name: "runtime switch off", shareLinks: runtimeSwitch, wantOn: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			w, err := NewWiki(&WikiOptions{
+				StorageDir:          dir,
+				AdminPassword:       "adminpassword",
+				JWTSecret:           "secretkey",
+				AccessTokenTimeout:  15 * time.Minute,
+				RefreshTokenTimeout: 7 * 24 * time.Hour,
+				ShareLinks:          tc.shareLinks(t),
+			})
+			if err != nil {
+				t.Fatalf("NewWiki: %v", err)
+			}
+			_, statErr := os.Stat(filepath.Join(dir, "share_links.db"))
+			if tc.wantOn && statErr != nil {
+				t.Errorf("share_links.db missing: %v", statErr)
+			}
+			if !tc.wantOn && !os.IsNotExist(statErr) {
+				t.Errorf("share_links.db must not exist, stat err = %v", statErr)
+			}
+			if gotRoutes := w.sharesRoutes != nil && w.shareLinksRoutes != nil; gotRoutes != tc.wantOn {
+				t.Errorf("share link routes registered = %v, want %v", gotRoutes, tc.wantOn)
+			}
+			if gotService := w.ShareLinkService() != nil; gotService != tc.wantOn {
+				t.Errorf("share link service = %v, want %v", gotService, tc.wantOn)
+			}
+			// Close must be safe, and repeatable, in every mode.
+			if err := w.Close(); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		})
 	}
 }
 

@@ -12,6 +12,17 @@ const (
 	ErrCodeShareLinkInvalidPage      = "share_link_invalid_page"
 	ErrCodeShareLinkInvalidExpiry    = "share_link_invalid_expiry"
 	ErrCodeShareLinkStoreUnavailable = "share_link_store_unavailable"
+	// ErrCodeShareLinkInternal is answered by the HTTP slices for any other
+	// failure; the cause is logged, never sent.
+	ErrCodeShareLinkInternal = "share_link_internal_error"
+
+	// ErrCodeShareLinkDisabled (403) answers a create while share links are
+	// switched off. Reads through a link answer share_link_not_found instead,
+	// so the switch can't be told apart from an unknown token.
+	ErrCodeShareLinkDisabled = "share_link_disabled"
+	// ErrCodeShareLinkEnvManaged answers switching share links on or off
+	// while --enable-share-links pins them.
+	ErrCodeShareLinkEnvManaged = "share_link_env_managed"
 )
 
 // ErrShareLinkNotFound is wrapped by every "no such link" answer (unknown,
@@ -42,4 +53,9 @@ func errShareLinkStoreUnavailable() error {
 	return sharederrors.NewLocalizedError(ErrCodeShareLinkStoreUnavailable,
 		"The server is restoring from a backup — please try again in a moment",
 		"share link store is suspended for an in-progress restore", nil)
+}
+
+func errShareLinkDisabled() error {
+	return sharederrors.NewLocalizedError(ErrCodeShareLinkDisabled,
+		"Share links are switched off", "share links are switched off", nil)
 }
