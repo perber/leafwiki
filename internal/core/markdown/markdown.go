@@ -98,13 +98,32 @@ func (mf *MarkdownFile) GetTitle() (string, error) {
 
 func (mf *MarkdownFile) extractTitleFromFirstHeading() (string, error) {
 	lines := strings.Split(mf.content, "\n")
+	// A "# " line inside a fenced code block is code, such as a shell comment.
+	fence := ""
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "# ") {
+		if marker := fenceMarker(line); marker != "" {
+			if fence == "" {
+				fence = marker
+			} else if marker[0] == fence[0] && len(marker) >= len(fence) && strings.TrimLeft(line, marker[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if fence == "" && strings.HasPrefix(line, "# ") {
 			return strings.TrimSpace(strings.TrimPrefix(line, "# ")), nil
 		}
 	}
 	return "", errors.New("no heading found")
+}
+
+// fenceMarker returns the run of three or more ` or ~ that starts line, or "".
+func fenceMarker(line string) string {
+	if !strings.HasPrefix(line, "```") && !strings.HasPrefix(line, "~~~") {
+		return ""
+	}
+	n := len(line) - len(strings.TrimLeft(line, line[:1]))
+	return line[:n]
 }
 
 func (mf *MarkdownFile) GetContent() string {

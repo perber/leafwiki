@@ -26,6 +26,7 @@ type contentTransformer struct {
 	pagesBySource   map[string]importTarget
 	pagesByBasename map[string][]string
 	pagesBySuffix   map[string][]string
+	titlesByTarget  map[string]string
 	assetUploads    map[string]string
 }
 
@@ -35,7 +36,9 @@ func newContentTransformer(plan *PlanResult, sourceBasePath string, assetMaxByte
 	pagesBySource := make(map[string]importTarget, len(plan.Items))
 	pagesByBasename := make(map[string][]string, len(plan.Items))
 	pagesBySuffix := make(map[string][]string, len(plan.Items))
+	titlesByTarget := make(map[string]string, len(plan.Items))
 	for _, item := range plan.Items {
+		titlesByTarget[item.TargetPath] = item.Title
 		normalizedSource := normalizePlanSourcePath(item.SourcePath)
 		pagesBySource[normalizedSource] = importTarget{
 			targetPath: item.TargetPath,
@@ -58,6 +61,7 @@ func newContentTransformer(plan *PlanResult, sourceBasePath string, assetMaxByte
 		pagesBySource:   pagesBySource,
 		pagesByBasename: pagesByBasename,
 		pagesBySuffix:   pagesBySuffix,
+		titlesByTarget:  titlesByTarget,
 		assetUploads:    map[string]string{},
 	}
 }
@@ -245,6 +249,13 @@ func (t *contentTransformer) rewriteWikiLinks(
 			} else if slugged, ok := t.normalizeWikiHrefToRoutePath(targetPart, true); ok {
 				target = slugged
 			}
+		} else if routePath, ok := t.pathWhenTitleDiffers(href, targetPart); ok {
+			// Obsidian links [[Name]] to Name.md, but the page is titled from its
+			// first heading, so a title lookup would miss it. Link its path instead.
+			target = routePath
+			if label == "" {
+				label = targetPart
+			}
 		}
 		out.WriteString("[[")
 		if label != "" {
@@ -259,6 +270,21 @@ func (t *contentTransformer) rewriteWikiLinks(
 	}
 
 	return out.String(), nil
+}
+
+// pathWhenTitleDiffers returns the route path to write for a [[Name]] link whose
+// planned page is not titled Name. A route path needs a "/" to be read as a
+// path hint, so a top-level page keeps its leading slash.
+func (t *contentTransformer) pathWhenTitleDiffers(href string, name string) (string, bool) {
+	routePath := strings.TrimPrefix(href, "/")
+	title, ok := t.titlesByTarget[routePath]
+	if !ok || title == "" || strings.EqualFold(strings.TrimSpace(title), strings.TrimSpace(name)) {
+		return "", false
+	}
+	if !strings.Contains(routePath, "/") {
+		return href, true
+	}
+	return routePath, true
 }
 
 // rewriteDestination keeps the original Markdown destination wrapper and title suffix intact
