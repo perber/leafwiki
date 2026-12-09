@@ -59,6 +59,23 @@ func TestPlanner_extractTitleFromMDFile_FirstHeadingFallback(t *testing.T) {
 	}
 }
 
+func TestPlanner_extractTitleFromMDFile_SkipsFencedCode(t *testing.T) {
+	tmp := t.TempDir()
+	abs := test_utils.WriteFile(t, tmp, "C++ Tips.md", "Some tips.\n\n```bash\n# install deps\n```\n")
+
+	mdFile, err := LoadMarkdownFile(abs)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	title, err := mdFile.GetTitle()
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if title != "C++ Tips" {
+		t.Fatalf("title = %q", title)
+	}
+}
+
 func TestPlanner_extractTitleFromMDFile_FilenameFallback(t *testing.T) {
 	tmp := t.TempDir()
 	abs := test_utils.WriteFile(t, tmp, "some-file.md", "no title")
