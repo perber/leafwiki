@@ -10,7 +10,7 @@ func InjectPublicEditor(authDisabled bool) gin.HandlerFunc {
 		if authDisabled {
 			if _, exists := c.Get("user"); !exists {
 				c.Set("user", &auth.User{
-					ID:       "public-editor",
+					ID:       auth.PublicEditorID,
 					Username: "public-editor",
 					Role:     auth.RoleEditor,
 				})
