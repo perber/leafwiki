@@ -894,6 +894,83 @@
                 }
             }
         },
+        "/pages/{id}/share-links": {
+            "post": {
+                "description": "Creates a link that lets anyone holding it read the page without an account, through the reads under /api/shared/{token}. With includeChildren the link also opens every page below it, including pages added later; that needs confirmSubtree as well. The answer carries the token, the only time it is returned, and is never cached (Cache-Control: no-store). Requires --enable-share-links; without it the route does not exist (404).\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "Create a share link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Page ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Scope and expiry of the link; {} creates a single-page link that never expires",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sharelinks.CreateShareLinkRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "The link and its token",
+                        "schema": {
+                            "$ref": "#/definitions/sharelinks.CreatedShareLinkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed body (code share_link_invalid_request), an expiry that is not an RFC 3339 timestamp in the future (code share_link_invalid_expiry), includeChildren without confirmSubtree (code share_link_missing_subtree_confirmation), or an unknown page or the tree root (code share_link_invalid_page)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "Missing or mismatching CSRF token, an API key instead of a browser session, or a viewer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Creating the link failed: the body is an ErrorResponse (code share_link_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "A live restore is running: an ErrorResponse (code share_link_store_unavailable, or restore_writes_disabled from the write gate), or a LegacyError when the API-key store is unavailable (when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/properties": {
             "get": {
                 "security": [
@@ -2376,6 +2453,86 @@
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "sharelinks.CreateShareLinkRequest": {
+            "type": "object",
+            "properties": {
+                "confirmSubtree": {
+                    "description": "ConfirmSubtree confirms IncludeChildren; without it a subtree link is\nrefused (share_link_missing_subtree_confirmation).",
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is an RFC 3339 timestamp in the future; omitted = never expires.",
+                    "type": "string",
+                    "example": "2026-12-31T23:59:59Z"
+                },
+                "includeChildren": {
+                    "description": "IncludeChildren shares the page's subpages too, including pages added\nbelow it later. Requires ConfirmSubtree.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "sharelinks.CreatedShareLinkResponse": {
+            "type": "object",
+            "required": [
+                "link",
+                "token"
+            ],
+            "properties": {
+                "link": {
+                    "$ref": "#/definitions/sharelinks.ShareLinkResponse"
+                },
+                "token": {
+                    "description": "Token opens the link (the reads under /api/shared/{token}). It is not\nstored and cannot be read again.",
+                    "type": "string"
+                }
+            }
+        },
+        "sharelinks.ShareLinkResponse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "id",
+                "includeChildren",
+                "pageId",
+                "status"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-29T10:00:00Z"
+                },
+                "createdBy": {
+                    "description": "CreatedBy is omitted when the creating user no longer exists.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.UserLabel"
+                        }
+                    ]
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is omitted for a link that never expires.",
+                    "type": "string",
+                    "example": "2026-12-31T23:59:59Z"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "includeChildren": {
+                    "type": "boolean"
+                },
+                "pageId": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is active or expired; an expired link no longer opens the page.",
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "expired"
+                    ]
                 }
             }
         }
