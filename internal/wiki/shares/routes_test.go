@@ -49,7 +49,7 @@ func TestRoutes_HandleGetSharedPage_MapsErrors(t *testing.T) {
 	}{
 		{name: "not found", err: sharederrors.NewLocalizedError(sharing.ErrCodeShareLinkNotFound, "x", "x", nil), wantCode: http.StatusNotFound, wantBody: sharing.ErrCodeShareLinkNotFound},
 		{name: "store unavailable", err: sharederrors.NewLocalizedError(sharing.ErrCodeShareLinkStoreUnavailable, "x", "x", nil), wantCode: http.StatusServiceUnavailable, wantBody: sharing.ErrCodeShareLinkStoreUnavailable},
-		{name: "operational error", err: errors.New("read /data/root/secret.md: permission denied"), wantCode: http.StatusInternalServerError, wantBody: ErrCodeShareLinkInternal},
+		{name: "operational error", err: errors.New("read /data/root/secret.md: permission denied"), wantCode: http.StatusInternalServerError, wantBody: sharing.ErrCodeShareLinkInternal},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -125,8 +125,8 @@ func TestRoutes_HandleGetSharedTree_ReturnsTheTreeView(t *testing.T) {
 func TestRoutes_HandleGetSharedTree_AnswersErrorsGenerically(t *testing.T) {
 	rec := serveSharedTree(t, fakeTreeGetter{err: errors.New("read /data/root: permission denied")})
 
-	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), ErrCodeShareLinkInternal) {
-		t.Fatalf("got %d %s, want 500 %s", rec.Code, rec.Body.String(), ErrCodeShareLinkInternal)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), sharing.ErrCodeShareLinkInternal) {
+		t.Fatalf("got %d %s, want 500 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkInternal)
 	}
 	if strings.Contains(rec.Body.String(), "/data/") {
 		t.Errorf("response leaks the cause: %s", rec.Body.String())
@@ -225,8 +225,8 @@ func TestRoutes_HandleGetSharedAsset_ServesTheFileHardened(t *testing.T) {
 func TestRoutes_HandleGetSharedAsset_AnswersErrorsGenerically(t *testing.T) {
 	rec := serveSharedAsset(t, fakeAssetGetter{err: errors.New("open /data/assets/x: permission denied")}, "x.png")
 
-	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), ErrCodeShareLinkInternal) {
-		t.Fatalf("got %d %s, want 500 %s", rec.Code, rec.Body.String(), ErrCodeShareLinkInternal)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), sharing.ErrCodeShareLinkInternal) {
+		t.Fatalf("got %d %s, want 500 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkInternal)
 	}
 	if strings.Contains(rec.Body.String(), "/data/") {
 		t.Errorf("response leaks the cause: %s", rec.Body.String())

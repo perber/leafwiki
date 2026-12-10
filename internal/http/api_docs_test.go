@@ -32,6 +32,7 @@ import (
 	wikiinstancesettings "github.com/perber/wiki/internal/wiki/instancesettings"
 	wikirestore "github.com/perber/wiki/internal/wiki/restore"
 	"github.com/perber/wiki/internal/wiki/revisions"
+	"github.com/perber/wiki/internal/wiki/sharelinks"
 	wikisnapshot "github.com/perber/wiki/internal/wiki/snapshot"
 	"gopkg.in/yaml.v3"
 )
@@ -267,6 +268,8 @@ type opSpec struct {
 	// okStatus is the success status whose schema okRef, arrayOf or okFile
 	// describe; empty means "200".
 	okStatus string
+	// okEmpty requires the success response to have no body (a 204).
+	okEmpty bool
 	// consumes, when set, is the exact list of request content types; nil
 	// leaves it unchecked.
 	consumes []string
@@ -438,8 +441,16 @@ func assertOperation(t *testing.T, doc map[string]any, spec opSpec) {
 
 	responses := docObject(t, op, "responses")
 	okStatus := cmp.Or(spec.okStatus, "200")
-	ok := docObject(t, responses, okStatus, "schema")
+	var ok map[string]any
+	if spec.okEmpty {
+		if schema, found := docObject(t, responses, okStatus)["schema"]; found {
+			t.Errorf("%s schema = %v, want no body", okStatus, schema)
+		}
+	} else {
+		ok = docObject(t, responses, okStatus, "schema")
+	}
 	switch {
+	case spec.okEmpty:
 	case spec.okFile:
 		if docString(ok, "type") != "file" || ok["$ref"] != nil {
 			t.Errorf("%s schema = %v, want a file", okStatus, ok)
@@ -775,6 +786,81 @@ func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
 	}
 }
 
+// shareLinkProps are the properties of a share link in every management answer.
+var shareLinkProps = map[string]string{
+	"id": "string", "pageId": "string", "includeChildren": "boolean", "createdBy": "", "creatorKind": "string",
+	"createdAt": "string", "expiresAt": "string", "status": "string",
+}
+
+// managedShareLinkOp is the spec of a share link management route: a
+// session-only editor route behind APIAuthGroup, so no BearerAuth, flat
+// 401/403/429 from the middleware, and 500/503 that are localized from the
+// handler (or the restore write gate) or flat from the middleware.
+func managedShareLinkOp(method, path string) opSpec {
+	return opSpec{
+		method:              method,
+		path:                path,
+		tag:                 "share-links",
+		descriptionMentions: []string{"editors and admins", "browser-session only", "--enable-share-links"},
+		pathParams:          map[string]queryParam{"id": {"string", true}},
+		refs:                map[string]string{"401": "LegacyError", "403": "LegacyError", "429": "LegacyError"},
+		broad:               map[string][]string{"500": {"ErrorResponse", "LegacyError"}, "503": {"ErrorResponse", "LegacyError"}},
+	}
+}
+
+func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
+	create := managedShareLinkOp("post", "/pages/{id}/share-links")
+	create.descriptionMentions = append(create.descriptionMentions, "csrf", "confirmsubtree", "no-store")
+	create.bodyRef = "sharelinks.CreateShareLinkRequest"
+	create.okStatus = "201"
+	create.okRef = "sharelinks.CreatedShareLinkResponse"
+	create.okProps = map[string]string{"link": "", "token": "string"}
+	create.refs["400"] = "ErrorResponse"
+	create.absent = []string{"200", "404"}
+
+	list := managedShareLinkOp("get", "/pages/{id}/share-links")
+	list.descriptionMentions = append(list.descriptionMentions, "public access does not open it", "newest first")
+	list.arrayOf = "sharelinks.ShareLinkResponse"
+	list.arrayOfProps = shareLinkProps
+	list.absent = []string{"400", "404"}
+
+	revoke := managedShareLinkOp("delete", "/share-links/{id}")
+	revoke.onlyOperation = true
+	revoke.descriptionMentions = append(revoke.descriptionMentions, "csrf", "any editor or admin")
+	revoke.okStatus = "204"
+	revoke.okEmpty = true
+	revoke.refs["404"] = "ErrorResponse"
+	revoke.absent = []string{"200", "400"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{create, list, revoke} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	t.Run("nested models", func(t *testing.T) {
+		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.CreateShareLinkRequest"), map[string]string{
+			"includeChildren": "boolean", "confirmSubtree": "boolean", "expiresAt": "string",
+		})
+		assertProperties(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse"), shareLinkProps)
+		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "creatorKind"),
+			"user", "publicEditor", "deletedUser", "unknown")
+		assertEnum(t, docObject(t, doc, "definitions", "sharelinks.ShareLinkResponse", "properties", "status"), "active", "expired")
+	})
+}
+
+// assertEnum requires the property schema to list exactly want as its enum.
+func assertEnum(t *testing.T, schema map[string]any, want ...string) {
+	t.Helper()
+	raw, _ := schema["enum"].([]any)
+	got := make([]string, 0, len(raw))
+	for _, v := range raw {
+		got = append(got, fmt.Sprint(v))
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("enum = %v, want %v", got, want)
+	}
+}
+
 // documentedModels maps every definition in the spec to the Go type swag
 // generated it from. A new documented model must be added here, so its
 // required list is checked against the code.
@@ -813,6 +899,9 @@ var documentedModels = map[string]reflect.Type{
 	"scopedread.LinkView":                  reflect.TypeFor[scopedread.LinkView](),
 	"scopedread.PageView":                  reflect.TypeFor[scopedread.PageView](),
 	"scopedread.TreeNodeView":              reflect.TypeFor[scopedread.TreeNodeView](),
+	"sharelinks.CreateShareLinkRequest":    reflect.TypeFor[sharelinks.CreateShareLinkRequest](),
+	"sharelinks.CreatedShareLinkResponse":  reflect.TypeFor[sharelinks.CreatedShareLinkResponse](),
+	"sharelinks.ShareLinkResponse":         reflect.TypeFor[sharelinks.ShareLinkResponse](),
 }
 
 // alwaysPresentJSONFields lists the JSON keys of a struct's fields without
@@ -1175,6 +1264,9 @@ func TestAPIDocs_RouterFixture_IncludesOptionalOperations(t *testing.T) {
 
 	for _, want := range []apiRoute{
 		{"GET", "/api/pages/{id}/revisions"},
+		{"POST", "/api/pages/{id}/share-links"},
+		{"GET", "/api/pages/{id}/share-links"},
+		{"DELETE", "/api/share-links/{id}"},
 		{"POST", "/api/pages/{id}/refactor/apply"},
 		{"GET", "/api/api-keys"},
 		{"POST", "/api/admin/backup/config/test"},
