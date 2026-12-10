@@ -12,6 +12,7 @@ import {
   BlockquoteHTMLAttributes,
   Children,
   ClassAttributes,
+  ComponentProps,
   HTMLAttributes,
   ImgHTMLAttributes,
   VideoHTMLAttributes,
@@ -73,16 +74,10 @@ type Props = {
   onStickyTocChange?: (show: boolean) => void
 }
 
-export default function MarkdownPreview({
-  content,
-  path,
-  resolveAssetUrl,
-  enableHeadlineLinks = true,
-  showToc = false,
-  tocClickable = true,
-  onStickyTocChange,
-}: Props) {
-  const treeById = useTreeStore((s) => s.byId)
+// Reads the theme itself, so a theme switch doesn't remount every image and video.
+function ThemedMermaidBlock(
+  props: Omit<ComponentProps<typeof MermaidBlock>, 'theme'>,
+) {
   const designMode = useDesignModeStore((state) => state.mode)
   const prefersLight = useSyncExternalStore(
     (onStoreChange) => {
@@ -103,11 +98,30 @@ export default function MarkdownPreview({
     () => true,
   )
 
-  // Where mermaid measures labels before the SVG goes into its block.
-  const mermaidSandboxRef = useRef<HTMLDivElement>(null)
-
   const resolvedMode =
     designMode === 'system' ? (prefersLight ? 'light' : 'dark') : designMode
+
+  return (
+    <MermaidBlock
+      {...props}
+      theme={resolvedMode === 'dark' ? 'dark' : 'default'}
+    />
+  )
+}
+
+export default function MarkdownPreview({
+  content,
+  path,
+  resolveAssetUrl,
+  enableHeadlineLinks = true,
+  showToc = false,
+  tocClickable = true,
+  onStickyTocChange,
+}: Props) {
+  const treeById = useTreeStore((s) => s.byId)
+
+  // Where mermaid measures labels before the SVG goes into its block.
+  const mermaidSandboxRef = useRef<HTMLDivElement>(null)
 
   const markdownLink = useCallback(
     ({
@@ -375,10 +389,9 @@ export default function MarkdownPreview({
         if (className?.includes('language-mermaid')) {
           const code = String(children ?? '').trim()
           return (
-            <MermaidBlock
+            <ThemedMermaidBlock
               code={code}
               dataLine={dataLine}
-              theme={resolvedMode === 'dark' ? 'dark' : 'default'}
               sandboxRef={mermaidSandboxRef}
             />
           )
@@ -405,7 +418,7 @@ export default function MarkdownPreview({
         )
       },
     }),
-    [enableHeadlineLinks, markdownLink, resolveAssetUrl, resolvedMode],
+    [enableHeadlineLinks, markdownLink, resolveAssetUrl],
   )
 
   const wikiTitleIndex = useMemo(
