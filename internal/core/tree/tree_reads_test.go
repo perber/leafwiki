@@ -234,6 +234,10 @@ func TestTreeService_RouteLookups_ReturnRouteEntries(t *testing.T) {
 			e, err := svc.RouteByPath("docs/guide/intro")
 			return []RouteEntry{e}, err
 		}, want: []string{"docs/guide/intro"}},
+		{name: "id", find: func() ([]RouteEntry, error) {
+			e, err := svc.RouteByID(ids["intro"])
+			return []RouteEntry{e}, err
+		}, want: []string{"docs/guide/intro"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -253,6 +257,9 @@ func TestTreeService_RouteLookups_ReturnRouteEntries(t *testing.T) {
 	}
 	if e, _ := svc.RouteByPath("docs/guide"); e.ID != ids["guide"] || e.Title != "guide" {
 		t.Errorf("RouteByPath entry = %+v, want guide's ID and title", e)
+	}
+	if e, _ := svc.RouteByID(ids["guide"]); e.ID != ids["guide"] || e.Title != "guide" || e.ParentID != ids["docs"] {
+		t.Errorf("RouteByID entry = %+v, want guide's ID, title and parent", e)
 	}
 }
 
@@ -283,6 +290,31 @@ func TestTreeService_RouteLookups_Errors(t *testing.T) {
 	}
 }
 
+// RouteByID never resolves the tree root: getNodeByIDLocked maps "root" to
+// it, but the root has no route.
+func TestTreeService_RouteByID_Errors(t *testing.T) {
+	loaded, _ := subtreeFixture(t)
+	notLoaded := NewTreeService(t.TempDir(), NewSlugService(nil))
+	tests := []struct {
+		name string
+		svc  *TreeService
+		id   string
+		want error
+	}{
+		{name: "tree not loaded", svc: notLoaded, id: "docs", want: ErrTreeNotLoaded},
+		{name: "unknown id", svc: loaded, id: "missing", want: ErrPageNotFound},
+		{name: "tree root", svc: loaded, id: "root", want: ErrPageNotFound},
+		{name: "empty id", svc: loaded, id: "", want: ErrPageNotFound},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if entry, err := tc.svc.RouteByID(tc.id); !errors.Is(err, tc.want) {
+				t.Fatalf("RouteByID(%q) = %+v, %v; want %v", tc.id, entry, err, tc.want)
+			}
+		})
+	}
+}
+
 // Run with -race: the lookups compute route paths while MoveNode rewrites
 // parents and slugs.
 func TestTreeService_RouteLookups_ConcurrentWithMoves(t *testing.T) {
@@ -305,6 +337,9 @@ func TestTreeService_RouteLookups_ConcurrentWithMoves(t *testing.T) {
 			t.Fatalf("RoutesByTitle = %v, %v, want one entry", entries, err)
 		}
 		_, _ = svc.RouteByPath("docs/faq")
+		if e, err := svc.RouteByID(ids["faq"]); err != nil || (e.RoutePath != "docs/faq" && e.RoutePath != "other/faq") {
+			t.Fatalf("RouteByID = %+v, %v; want faq below docs or other", e, err)
+		}
 	}
 	<-done
 }
