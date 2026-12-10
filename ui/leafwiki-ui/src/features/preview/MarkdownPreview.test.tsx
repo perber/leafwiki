@@ -147,6 +147,17 @@ echo two
     expect(image?.getAttribute('alt')).toBe('Remote banner')
   })
 
+  it('keeps the rendered image when the theme switches', () => {
+    const { container } = renderPreview(
+      '![Remote diagram](https://example.com/diagram.png)',
+    )
+    const image = container.querySelector('img')
+
+    act(() => useDesignModeStore.setState({ mode: 'dark' }))
+
+    expect(container.querySelector('img')).toBe(image)
+  })
+
   it('embeds pdfs referenced via markdown image syntax as an iframe', () => {
     const { container } = renderPreview('![Manual](/assets/manual.pdf)')
 
