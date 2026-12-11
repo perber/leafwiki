@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
+	"github.com/perber/wiki/internal/http/dto"
 	wikiauth "github.com/perber/wiki/internal/wiki/auth"
 )
 
@@ -21,22 +22,9 @@ const (
 	ErrCodeAPIKeyInternalError   = "api_key_internal_error"
 )
 
-// APIKeyErrorResponse is the structured JSON error body returned by api-key endpoints.
-type APIKeyErrorResponse struct {
-	Error APIKeyErrorDetail `json:"error"`
-}
-
-// APIKeyErrorDetail carries the localization-ready error data.
-type APIKeyErrorDetail struct {
-	Code     string   `json:"code"`
-	Message  string   `json:"message"`
-	Template string   `json:"template"`
-	Args     []string `json:"args,omitempty"`
-}
-
 func respondWithAPIKeyStatusError(c *gin.Context, status int, code, message, template string, args ...string) {
-	c.JSON(status, APIKeyErrorResponse{
-		Error: APIKeyErrorDetail{
+	c.JSON(status, dto.ErrorResponse{
+		Error: dto.ErrorDetail{
 			Code:     code,
 			Message:  message,
 			Template: template,
