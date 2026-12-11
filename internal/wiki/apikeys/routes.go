@@ -59,12 +59,7 @@ func (r *Routes) handleCreateAPIKey(c *gin.Context) {
 		return
 	}
 
-	var req struct {
-		Name      string `json:"name" binding:"required"`
-		UserID    string `json:"userId" binding:"required"`
-		Role      string `json:"role"`
-		ExpiresAt string `json:"expiresAt"`
-	}
+	var req CreateAPIKeyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondWithAPIKeyStatusError(c, http.StatusBadRequest, ErrCodeAPIKeyInvalidRequest, "Invalid request", "invalid request")
 		return
@@ -88,9 +83,9 @@ func (r *Routes) handleCreateAPIKey(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"key":    apiKeyResponse(out.Key),
-		"secret": out.Secret,
+	c.JSON(http.StatusCreated, CreateAPIKeyResponse{
+		Key:    apiKeyResponse(out.Key),
+		Secret: out.Secret,
 	})
 }
 
@@ -100,11 +95,7 @@ func (r *Routes) handleListAPIKeys(c *gin.Context) {
 		respondWithAPIKeyError(c, err)
 		return
 	}
-	keys := make([]gin.H, len(out.Keys))
-	for i, k := range out.Keys {
-		keys[i] = apiKeyResponse(k)
-	}
-	c.JSON(http.StatusOK, keys)
+	c.JSON(http.StatusOK, apiKeyListResponse(out.Keys))
 }
 
 func (r *Routes) handleRevokeAPIKey(c *gin.Context) {
@@ -114,29 +105,4 @@ func (r *Routes) handleRevokeAPIKey(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-// apiKeyResponse maps a domain APIKey to its public JSON shape. KeyHash is
-// deliberately never included — the store's raw struct must never reach a
-// response body directly.
-func apiKeyResponse(key *coreauth.APIKey) gin.H {
-	resp := gin.H{
-		"id":        key.ID,
-		"name":      key.Name,
-		"userId":    key.UserID,
-		"prefix":    key.Prefix,
-		"role":      key.Role,
-		"createdBy": key.CreatedBy,
-		"createdAt": key.CreatedAt.UTC().Format(time.RFC3339),
-	}
-	if key.ExpiresAt != nil {
-		resp["expiresAt"] = key.ExpiresAt.UTC().Format(time.RFC3339)
-	}
-	if key.LastUsedAt != nil {
-		resp["lastUsedAt"] = key.LastUsedAt.UTC().Format(time.RFC3339)
-	}
-	if key.RevokedAt != nil {
-		resp["revokedAt"] = key.RevokedAt.UTC().Format(time.RFC3339)
-	}
-	return resp
 }
