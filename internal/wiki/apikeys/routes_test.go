@@ -230,6 +230,15 @@ func TestAPIKeyRoutes_Create_WireShape(t *testing.T) {
 		{"role and expiry in another zone", `{"name":"deploy","userId":"` + f.editorID + `","role":"editor","expiresAt":"2099-01-02T05:04:05+02:00"}`,
 			"deploy", "editor", ptr("2099-01-02T03:04:05Z")},
 		{"blank role and expiry", `{"name":"blank","userId":"` + f.editorID + `","role":"","expiresAt":"  "}`, "blank", "viewer", nil},
+		{"null role and expiry", `{"name":"null","userId":"` + f.editorID + `","role":null,"expiresAt":null}`, "null", "viewer", nil},
+		{"unknown fields ignored", `{"name":"extra","userId":"` + f.editorID + `","secret":"x","id":"y","createdBy":"z","nested":{"a":[1]}}`, "extra", "viewer", nil},
+		{"field names match case-insensitively", `{"NAME":"upper","USERID":"` + f.editorID + `","Role":"editor"}`, "upper", "editor", nil},
+		{"duplicate field, last wins", `{"name":"first","name":"last","userId":"` + f.editorID + `"}`, "last", "viewer", nil},
+		{"expiry with fractional seconds", `{"name":"frac","userId":"` + f.editorID + `","expiresAt":"2099-01-02T03:04:05.987654321Z"}`, "frac", "viewer", ptr("2099-01-02T03:04:05Z")},
+		{"expiry with a negative offset crossing the year", `{"name":"west","userId":"` + f.editorID + `","expiresAt":"2099-12-31T20:30:00-05:30"}`, "west", "viewer", ptr("2100-01-01T02:00:00Z")},
+		{"unicode name, escaped in the request", `{"name":"Schl\u00fcssel \u65e5\u672c \ud83d\udd11","userId":"` + f.editorID + `"}`, "Schl\u00fcssel \u65e5\u672c \U0001F511", "viewer", nil},
+		{"HTML in the name is escaped", `{"name":"<b>a&b</b>","userId":"` + f.editorID + `"}`, `\u003cb\u003ea\u0026b\u003c/b\u003e`, "viewer", nil},
+		{"very long name", `{"name":"` + strings.Repeat("n", 10000) + `","userId":"` + f.editorID + `"}`, strings.Repeat("n", 10000), "viewer", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -281,6 +290,15 @@ func TestAPIKeyRoutes_Create_Rejections(t *testing.T) {
 		{"several rules", `{"name":"  ",` + owner + `,"role":"owner","expiresAt":"2000-01-01T00:00:00Z"}`,
 			`{"error":"validation_error","fields":[{"field":"name","message":"Name must not be empty"},{"field":"role","message":"Invalid role"},{"field":"expiresAt","message":"Expiry date must be in the future"}]}`},
 		{"unknown owner", `{"name":"ci","userId":"unknown"}`, userNotFound},
+		{"null name", `{"name":null,` + owner + `}`, invalidRequest},
+		{"JSON null body", `null`, invalidRequest},
+		{"JSON array body", `[]`, invalidRequest},
+		{"role of the wrong type", `{"name":"ci",` + owner + `,"role":1}`, invalidRequest},
+		{"expiry as a Unix time", `{"name":"ci",` + owner + `,"expiresAt":4070908800}`, invalidRequest},
+		{"expiry without a zone", `{"name":"ci",` + owner + `,"expiresAt":"2099-01-02T03:04:05"}`, invalidExpiry},
+		{"expiry with a space for T", `{"name":"ci",` + owner + `,"expiresAt":"2099-01-02 03:04:05Z"}`, invalidExpiry},
+		{"expiry with surrounding spaces", `{"name":"ci",` + owner + `,"expiresAt":" 2099-01-02T03:04:05Z "}`, invalidExpiry},
+		{"expiry with lower-case t and z", `{"name":"ci",` + owner + `,"expiresAt":"2099-01-02t03:04:05z"}`, invalidExpiry},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -391,6 +409,37 @@ func TestAPIKeyRoutes_RevokeWithEmptyID_AnswersRouterNotFound(t *testing.T) {
 	f := newAPIKeysRouter(t, noSession, true)
 
 	test_utils.AssertResponse(t, f.send(http.MethodDelete, "/api/api-keys/", f.adminToken, ""), http.StatusNotFound, "404 page not found")
+}
+
+// TestAPIKeyRoutes_RevokeOddIDs_AnswersNotFound pins DELETE
+// /api/api-keys/{id} for IDs no key has: escaped, very long or path-like values
+// answer the handler's 404, and an escaped slash makes a path the router does
+// not know.
+func TestAPIKeyRoutes_RevokeOddIDs_AnswersNotFound(t *testing.T) {
+	f := newAPIKeysRouter(t, noSession, true)
+	const notFound = `{"error":{"code":"api_key_not_found","message":"API key not found","template":"api key not found"}}`
+
+	tests := []struct {
+		name     string
+		id       string
+		wantCode int
+		wantBody string
+	}{
+		{"escaped space", "a%20b", http.StatusNotFound, notFound},
+		{"escaped unicode", "%E2%9C%93", http.StatusNotFound, notFound},
+		{"escaped quote and backslash", "%22%5C", http.StatusNotFound, notFound},
+		{"dot segment", "..", http.StatusNotFound, notFound},
+		{"SQL-like", "x'%20OR%20'1'='1", http.StatusNotFound, notFound},
+		{"very long", strings.Repeat("a", 8192), http.StatusNotFound, notFound},
+		{"escaped slash", "a%2Fb", http.StatusNotFound, "404 page not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			test_utils.AssertResponse(t, f.send(http.MethodDelete, "/api/api-keys/"+tt.id, f.adminToken, ""), tt.wantCode, tt.wantBody)
+		})
+	}
+	// None of them revoked or created anything.
+	test_utils.AssertResponse(t, f.send(http.MethodGet, "/api/api-keys", f.adminToken, ""), http.StatusOK, `[]`)
 }
 
 // TestAPIKeyRoutes_StoreSuspended_AnswersServiceUnavailable pins the 503 of
