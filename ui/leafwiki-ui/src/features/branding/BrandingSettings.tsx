@@ -21,6 +21,7 @@ export default function BrandingSettings() {
     siteName,
     logoFile,
     faviconFile,
+    notFoundContact,
     logoVersion,
     faviconVersion,
     isLoading,
@@ -28,6 +29,7 @@ export default function BrandingSettings() {
     maxLogoSize,
     faviconExts,
     maxFaviconSize,
+    maxNotFoundContactLength,
     loadBranding,
     updateBranding,
     uploadLogo,
@@ -41,6 +43,8 @@ export default function BrandingSettings() {
   useSetTitle({ title: t('pageTitle') })
 
   const [localSiteName, setLocalSiteName] = useState(siteName)
+  const [localNotFoundContact, setLocalNotFoundContact] =
+    useState(notFoundContact)
   const [saving, setSaving] = useState(false)
 
   const logoInputRef = useRef<HTMLInputElement>(null)
@@ -53,6 +57,10 @@ export default function BrandingSettings() {
   useEffect(() => {
     setLocalSiteName(siteName)
   }, [siteName])
+
+  useEffect(() => {
+    setLocalNotFoundContact(notFoundContact)
+  }, [notFoundContact])
 
   const handleLogoDelete = async () => {
     try {
@@ -77,6 +85,7 @@ export default function BrandingSettings() {
     try {
       await updateBranding({
         siteName: localSiteName,
+        notFoundContact: localNotFoundContact,
       })
       toast.success(t('toast.brandingSaved'))
     } catch (err) {
@@ -128,6 +137,25 @@ export default function BrandingSettings() {
               value={localSiteName}
               onChange={(e) => setLocalSiteName(e.target.value)}
               placeholder={t('siteName.placeholder')}
+            />
+          </div>
+        </div>
+
+        <div className="settings__section">
+          <h2 className="settings__section-title">{t('notFoundPage.title')}</h2>
+          <p className="settings__section-description">
+            {t('notFoundPage.description')}
+          </p>
+          <div className="settings__field">
+            <Label htmlFor="notFoundContact">
+              {t('notFoundPage.contactLabel')}
+            </Label>
+            <Input
+              id="notFoundContact"
+              value={localNotFoundContact}
+              onChange={(e) => setLocalNotFoundContact(e.target.value)}
+              placeholder={t('notFoundPage.contactPlaceholder')}
+              maxLength={maxNotFoundContactLength || undefined}
             />
           </div>
         </div>

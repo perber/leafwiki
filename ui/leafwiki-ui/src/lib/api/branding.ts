@@ -5,11 +5,13 @@ export type BrandingConfig = {
   siteName: string
   logoFile: string
   faviconFile: string
+  notFoundContact: string
   brandingConstraints: {
     logoExts: string[]
     maxLogoSize: number
     faviconExts: string[]
     maxFaviconSize: number
+    maxNotFoundContactLength: number
   }
 }
 

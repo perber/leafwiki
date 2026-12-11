@@ -9,12 +9,14 @@ type BrandingStore = {
   siteName: string
   logoFile: string
   faviconFile: string
+  notFoundContact: string
   logoVersion: number
   faviconVersion: number
   logoExts: string[]
   maxLogoSize: number
   faviconExts: string[]
   maxFaviconSize: number
+  maxNotFoundContactLength: number
   isLoaded: boolean
   isLoading: boolean
   error: string | null
@@ -31,12 +33,14 @@ export const useBrandingStore = create<BrandingStore>((set) => ({
   siteName: 'LeafWiki',
   logoFile: '',
   faviconFile: '',
+  notFoundContact: '',
   logoVersion: 0,
   faviconVersion: 0,
   logoExts: [],
   maxLogoSize: 0,
   faviconExts: [],
   maxFaviconSize: 0,
+  maxNotFoundContactLength: 0,
   isLoaded: false,
   isLoading: false,
   error: null,
@@ -57,6 +61,9 @@ export const useBrandingStore = create<BrandingStore>((set) => ({
         faviconVersion: assetVersion,
         faviconExts: config.brandingConstraints.faviconExts,
         maxFaviconSize: config.brandingConstraints.maxFaviconSize,
+        notFoundContact: config.notFoundContact,
+        maxNotFoundContactLength:
+          config.brandingConstraints.maxNotFoundContactLength,
         isLoaded: true,
         isLoading: false,
       })
@@ -78,6 +85,7 @@ export const useBrandingStore = create<BrandingStore>((set) => ({
         siteName: updated.siteName,
         logoFile: updated.logoFile,
         faviconFile: updated.faviconFile,
+        notFoundContact: updated.notFoundContact,
         isLoading: false,
       })
     } catch (err) {

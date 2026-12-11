@@ -14,6 +14,12 @@
     "label": "Nom du site",
     "placeholder": "LeafWiki"
   },
+  "notFoundPage": {
+    "title": "Contact de la page « introuvable »",
+    "description": "Affiché comme une ligne supplémentaire sous le message par défaut, pour une URL qui n'existe pas — et, volontairement, pour une page à laquelle quelqu'un n'a pas accès en lecture, afin qu'un refus ne révèle jamais qu'une page existe. Laissez vide pour la masquer.",
+    "contactLabel": "Contact",
+    "contactPlaceholder": "wiki-admin@example.com"
+  },
   "logo": {
     "title": "Logo",
     "description": "Le logo affiché dans l'en-tête à côté du nom du site.",

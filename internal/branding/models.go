@@ -8,9 +8,17 @@ import (
 
 // BrandingConfig holds the branding configuration for the wiki
 type BrandingConfig struct {
-	SiteName            string              `json:"siteName"`
-	LogoFile            string              `json:"logoFile"`
-	FaviconFile         string              `json:"faviconFile"`
+	SiteName    string `json:"siteName"`
+	LogoFile    string `json:"logoFile"`
+	FaviconFile string `json:"faviconFile"`
+	// NotFoundContact is interpolated into the translated "page not found"
+	// text shown for a URL that doesn't resolve to a page — including a page
+	// the caller lacks read access to, which deliberately renders identically
+	// (see permissions.ErrReadDenied) so a denial never reveals a page's
+	// existence. Empty means "don't show a contact line"; the translated
+	// heading and body are never overridden, so every locale stays
+	// consistent.
+	NotFoundContact     string              `json:"notFoundContact"`
 	BrandingConstraints BrandingConstraints `json:"-"`
 }
 
@@ -19,6 +27,7 @@ func (bc *BrandingConfig) ToResponse() *BrandingConfigResponse {
 		SiteName:            bc.SiteName,
 		LogoFile:            bc.LogoFile,
 		FaviconFile:         bc.FaviconFile,
+		NotFoundContact:     bc.NotFoundContact,
 		BrandingConstraints: bc.BrandingConstraints.ToResponse(),
 	}
 }
@@ -50,20 +59,22 @@ func (bc *BrandingConfig) AllowedFaviconExts() []string {
 
 // BrandingConstraints holds the constraints for branding assets
 type BrandingConstraints struct {
-	LogoExts          map[string]bool `json:"logoExts"`
-	FaviconExts       map[string]bool `json:"faviconExts"`
-	MaxLogoSize       int64           `json:"maxLogoSize"`
-	MaxFaviconSize    int64           `json:"maxFaviconSize"`
-	MaxSiteNameLength int             `json:"maxSiteNameLength"`
+	LogoExts                 map[string]bool `json:"logoExts"`
+	FaviconExts              map[string]bool `json:"faviconExts"`
+	MaxLogoSize              int64           `json:"maxLogoSize"`
+	MaxFaviconSize           int64           `json:"maxFaviconSize"`
+	MaxSiteNameLength        int             `json:"maxSiteNameLength"`
+	MaxNotFoundContactLength int             `json:"maxNotFoundContactLength"`
 }
 
 func (bc BrandingConstraints) ToResponse() BrandingConstraintsResponse {
 	return BrandingConstraintsResponse{
-		LogoExts:          bc.getSortedLogoExts(),
-		FaviconExts:       bc.getSortedFaviconExts(),
-		MaxLogoSize:       bc.MaxLogoSize,
-		MaxFaviconSize:    bc.MaxFaviconSize,
-		MaxSiteNameLength: bc.MaxSiteNameLength,
+		LogoExts:                 bc.getSortedLogoExts(),
+		FaviconExts:              bc.getSortedFaviconExts(),
+		MaxLogoSize:              bc.MaxLogoSize,
+		MaxFaviconSize:           bc.MaxFaviconSize,
+		MaxSiteNameLength:        bc.MaxSiteNameLength,
+		MaxNotFoundContactLength: bc.MaxNotFoundContactLength,
 	}
 }
 
@@ -94,15 +105,17 @@ type BrandingConfigResponse struct {
 	SiteName            string                      `json:"siteName"`
 	LogoFile            string                      `json:"logoFile"`
 	FaviconFile         string                      `json:"faviconFile"`
+	NotFoundContact     string                      `json:"notFoundContact"`
 	BrandingConstraints BrandingConstraintsResponse `json:"brandingConstraints"` // for client-side validation
 }
 
 type BrandingConstraintsResponse struct {
-	LogoExts          []string `json:"logoExts"`
-	FaviconExts       []string `json:"faviconExts"`
-	MaxLogoSize       int64    `json:"maxLogoSize"`
-	MaxFaviconSize    int64    `json:"maxFaviconSize"`
-	MaxSiteNameLength int      `json:"maxSiteNameLength"`
+	LogoExts                 []string `json:"logoExts"`
+	FaviconExts              []string `json:"faviconExts"`
+	MaxLogoSize              int64    `json:"maxLogoSize"`
+	MaxFaviconSize           int64    `json:"maxFaviconSize"`
+	MaxSiteNameLength        int      `json:"maxSiteNameLength"`
+	MaxNotFoundContactLength int      `json:"maxNotFoundContactLength"`
 }
 
 // DefaultBrandingConfig returns the default branding configuration
@@ -112,11 +125,12 @@ func DefaultBrandingConfig() *BrandingConfig {
 		LogoFile:    "",
 		FaviconFile: "",
 		BrandingConstraints: BrandingConstraints{
-			LogoExts:          map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true},
-			FaviconExts:       map[string]bool{".png": true, ".gif": true, ".ico": true, ".webp": true},
-			MaxLogoSize:       1 * 1024 * 1024, // 1 MB
-			MaxFaviconSize:    1 * 1024 * 1024, // 1 MB
-			MaxSiteNameLength: 100,
+			LogoExts:                 map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true},
+			FaviconExts:              map[string]bool{".png": true, ".gif": true, ".ico": true, ".webp": true},
+			MaxLogoSize:              1 * 1024 * 1024, // 1 MB
+			MaxFaviconSize:           1 * 1024 * 1024, // 1 MB
+			MaxSiteNameLength:        100,
+			MaxNotFoundContactLength: 200,
 		},
 	}
 }
