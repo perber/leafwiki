@@ -12,6 +12,195 @@
     },
     "basePath": "/api",
     "paths": {
+        "/api-keys": {
+            "get": {
+                "description": "Returns every key of every user, newest first, revoked and expired ones included; [] when there are none. A key never carries its secret or hash. lastUsedAt is updated at most every five minutes.\nAccess: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apikeys"
+                ],
+                "summary": "List the API keys",
+                "responses": {
+                    "200": {
+                        "description": "The keys; an empty list when there are none",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/apikeys.APIKeyResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is not an admin, used an API key, or authentication is disabled: a LegacyError. API-key management is not enabled: an ErrorResponse (code api_keys_disabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Listing failed: the body is an ErrorResponse (code api_key_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "The key store is suspended for a live restore: an ErrorResponse (code apikey_store_unavailable). The API-key middleware answers a LegacyError when its store is unavailable. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Creates a key that acts as the user userId, with the lesser of that user's role and the key's role (default viewer), and answers 201 with the stored key and its plaintext secret. The secret is shown only in this response: the server stores just a hash, so it can never be retrieved again; a lost secret means revoking the key and creating a new one. expiresAt is an RFC 3339 date-time in the future (any offset, answered in UTC); empty or omitted means the key never expires. The handler checks the body before it checks for API-key management, so an unusable body answers 400 also when API-key management is off.\nAccess: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF, and this route rejects keys anyway. The csrf_token form field is no alternative here: a form body passes CSRF but is not JSON, so it answers 400 api_key_invalid_request.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apikeys"
+                ],
+                "summary": "Create an API key",
+                "parameters": [
+                    {
+                        "description": "Name, owner, and optionally role and expiry of the key",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/apikeys.CreateAPIKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "The stored key and its plaintext secret, shown only this once",
+                        "schema": {
+                            "$ref": "#/definitions/apikeys.CreateAPIKeyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Body missing or malformed, or name or userId missing, null or empty (code api_key_invalid_request), expiresAt not an RFC 3339 date-time (code api_key_invalid_expiry), or no user with this userId (code api_key_user_not_found): an ErrorResponse. A name or userId of only whitespace, an unknown role or an expiry that is not in the future answer the validation shape instead: error is the string validation_error and fields lists one object with field and message per broken rule. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is not an admin, used an API key, or sent no CSRF cookie with a matching X-CSRF-Token header (every caller but a resolved API key needs it, also with --disable-auth), or authentication is disabled: a LegacyError. API-key management is not enabled: an ErrorResponse (code api_keys_disabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "No unique key prefix could be generated; retry (code api_key_prefix_collision)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Creating failed: the body is an ErrorResponse (code api_key_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs, or the key or user store is suspended for one (code apikey_store_unavailable or auth_user_store_unavailable): an ErrorResponse. The API-key middleware answers a LegacyError when its store is unavailable. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/api-keys/{id}": {
+            "delete": {
+                "description": "Revokes the key with this ID, effective with the next request that uses it, and answers 204 without a body. The key stays in the list with revokedAt set; revoking it again answers 204 and keeps the first revocation time. An empty ID never reaches the handler: the router answers a plain-text 404.\nAccess: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF, and this route rejects keys anyway. The csrf_token form field is no alternative here: it is not read from a DELETE body.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apikeys"
+                ],
+                "summary": "Revoke an API key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "API key ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The key is revoked"
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is not an admin, used an API key, or sent no CSRF cookie with a matching X-CSRF-Token header (every caller but a resolved API key needs it, also with --disable-auth), or authentication is disabled: a LegacyError. API-key management is not enabled: an ErrorResponse (code api_keys_disabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "No key with this ID (code api_key_not_found)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Revoking failed: the body is an ErrorResponse (code api_key_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs, or the key store is suspended for one (code apikey_store_unavailable): an ErrorResponse. The API-key middleware answers a LegacyError when its store is unavailable. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/health": {
             "get": {
                 "description": "Public liveness and readiness probe; no authentication is required and session cookies are never validated. Global middleware can still reject a request before the handler runs: 401 for an invalid, revoked or expired API key (only when API-key management is enabled) or for an identity asserted by a trusted reverse proxy that LeafWiki rejects (only when reverse-proxy authentication is enabled), and 429 when API-key attempts are throttled.",
@@ -1566,6 +1755,106 @@
         }
     },
     "definitions": {
+        "apikeys.APIKeyResponse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "createdBy",
+                "id",
+                "name",
+                "prefix",
+                "role",
+                "userId"
+            ],
+            "properties": {
+                "createdAt": {
+                    "description": "CreatedAt is when the key was created.",
+                    "type": "string"
+                },
+                "createdBy": {
+                    "description": "CreatedBy is the ID of the admin who created the key.",
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "description": "ExpiresAt is when the key stops working; omitted when it never expires.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID identifies the key, for example in DELETE /api/api-keys/{id}.",
+                    "type": "string"
+                },
+                "lastUsedAt": {
+                    "description": "LastUsedAt is when the key last authenticated a request, updated at\nmost every five minutes; omitted when it was never used.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name labels the key.",
+                    "type": "string"
+                },
+                "prefix": {
+                    "description": "Prefix is the public part of the key, after \"lw_\", that tells keys apart.",
+                    "type": "string"
+                },
+                "revokedAt": {
+                    "description": "RevokedAt is when the key was revoked; omitted while it is not.",
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role is the key's own role: admin, editor or viewer. A request with the\nkey acts with the lesser of this role and the owner's current role.",
+                    "type": "string"
+                },
+                "userId": {
+                    "description": "UserID is the ID of the user the key acts as.",
+                    "type": "string"
+                }
+            }
+        },
+        "apikeys.CreateAPIKeyRequest": {
+            "type": "object",
+            "required": [
+                "name",
+                "userId"
+            ],
+            "properties": {
+                "expiresAt": {
+                    "description": "ExpiresAt is an RFC 3339 date-time in the future, for example\n2030-01-02T15:04:05Z. Empty or omitted means the key never expires.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name labels the key in the list; it must not be blank.",
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role narrows the owner's role: admin, editor or viewer. Empty or\nomitted means viewer.",
+                    "type": "string"
+                },
+                "userId": {
+                    "description": "UserID is the ID of the user the key acts as.",
+                    "type": "string"
+                }
+            }
+        },
+        "apikeys.CreateAPIKeyResponse": {
+            "type": "object",
+            "required": [
+                "key",
+                "secret"
+            ],
+            "properties": {
+                "key": {
+                    "description": "Key is the stored key.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/apikeys.APIKeyResponse"
+                        }
+                    ]
+                },
+                "secret": {
+                    "description": "Secret is the plaintext key \"lw_\u003cprefix\u003e_\u003csecret\u003e\", sent in this\nresponse only. The server keeps just a hash and cannot show it again.",
+                    "type": "string"
+                }
+            }
+        },
         "assets.AssetListResponse": {
             "type": "object",
             "required": [

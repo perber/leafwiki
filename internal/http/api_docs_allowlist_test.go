@@ -74,11 +74,6 @@ var undocumentedAPIRouteLiteral = map[string]string{
 	"GET /api/user-settings": "usersettings: pending package documentation",
 	"PUT /api/user-settings": "usersettings: pending package documentation",
 
-	// apikeys (internal/wiki/apikeys)
-	"GET /api/api-keys":         "apikeys: pending package documentation",
-	"POST /api/api-keys":        "apikeys: pending package documentation",
-	"DELETE /api/api-keys/{id}": "apikeys: pending package documentation",
-
 	// importer (internal/wiki/importer)
 	"POST /api/import/execute": "importer: pending package documentation",
 	"GET /api/import/plan":     "importer: pending package documentation",

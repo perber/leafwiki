@@ -26,6 +26,7 @@ import (
 	"github.com/perber/wiki/internal/scopedread"
 	"github.com/perber/wiki/internal/test_utils"
 	"github.com/perber/wiki/internal/wiki"
+	"github.com/perber/wiki/internal/wiki/apikeys"
 	"github.com/perber/wiki/internal/wiki/assets"
 	wikibackup "github.com/perber/wiki/internal/wiki/backup"
 	"github.com/perber/wiki/internal/wiki/health"
@@ -267,6 +268,9 @@ type opSpec struct {
 	// okStatus is the success status whose schema okRef, arrayOf or okFile
 	// describe; empty means "200".
 	okStatus string
+	// okNoContent requires the success status to have no schema (a 204
+	// without a body) instead of a model, an array or a file.
+	okNoContent bool
 	// consumes, when set, is the exact list of request content types; nil
 	// leaves it unchecked.
 	consumes []string
@@ -347,6 +351,45 @@ func assertParams(t *testing.T, kind string, got, want map[string]queryParam) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s parameters = %v, want %v", kind, got, want)
+	}
+}
+
+// assertSuccess checks the success response of an operation: no schema for
+// okNoContent, otherwise a file, a model or an array as the spec says.
+func assertSuccess(t *testing.T, doc, responses map[string]any, spec opSpec) {
+	t.Helper()
+	okStatus := cmp.Or(spec.okStatus, "200")
+	if spec.okNoContent {
+		if spec.okFile || spec.okRef != "" || spec.arrayOf != "" {
+			t.Fatalf("spec sets okNoContent together with okFile, okRef or arrayOf: %+v", spec)
+		}
+		if schema, has := docObject(t, responses, okStatus)["schema"]; has {
+			t.Errorf("%s schema = %v, want none (no body)", okStatus, schema)
+		}
+		return
+	}
+
+	ok := docObject(t, responses, okStatus, "schema")
+	switch {
+	case spec.okFile:
+		if docString(ok, "type") != "file" || ok["$ref"] != nil {
+			t.Errorf("%s schema = %v, want a file", okStatus, ok)
+		}
+	case spec.okRef != "":
+		name, model := resolveDefinition(t, doc, ok)
+		if !strings.HasSuffix(name, spec.okRef) {
+			t.Errorf("%s references %q, want %s", okStatus, name, spec.okRef)
+		}
+		assertProperties(t, model, spec.okProps)
+	default:
+		if docString(ok, "type") != "array" {
+			t.Fatalf("%s schema = %v, want an array", okStatus, ok)
+		}
+		name, model := resolveDefinition(t, doc, docObject(t, ok, "items"))
+		if !strings.HasSuffix(name, spec.arrayOf) {
+			t.Errorf("%s items reference %q, want %s", okStatus, name, spec.arrayOf)
+		}
+		assertProperties(t, model, spec.arrayOfProps)
 	}
 }
 
@@ -437,29 +480,7 @@ func assertOperation(t *testing.T, doc map[string]any, spec opSpec) {
 	}
 
 	responses := docObject(t, op, "responses")
-	okStatus := cmp.Or(spec.okStatus, "200")
-	ok := docObject(t, responses, okStatus, "schema")
-	switch {
-	case spec.okFile:
-		if docString(ok, "type") != "file" || ok["$ref"] != nil {
-			t.Errorf("%s schema = %v, want a file", okStatus, ok)
-		}
-	case spec.okRef != "":
-		name, model := resolveDefinition(t, doc, ok)
-		if !strings.HasSuffix(name, spec.okRef) {
-			t.Errorf("%s references %q, want %s", okStatus, name, spec.okRef)
-		}
-		assertProperties(t, model, spec.okProps)
-	default:
-		if docString(ok, "type") != "array" {
-			t.Fatalf("%s schema = %v, want an array", okStatus, ok)
-		}
-		name, model := resolveDefinition(t, doc, docObject(t, ok, "items"))
-		if !strings.HasSuffix(name, spec.arrayOf) {
-			t.Errorf("%s items reference %q, want %s", okStatus, name, spec.arrayOf)
-		}
-		assertProperties(t, model, spec.arrayOfProps)
-	}
+	assertSuccess(t, doc, responses, spec)
 
 	for status, want := range spec.refs {
 		if name, _ := resolveDefinition(t, doc, docObject(t, responses, status, "schema")); !strings.HasSuffix(name, want) {
@@ -775,10 +796,86 @@ func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
 	}
 }
 
+// apiKeysSessionOnly is the spec of an API key route: APIAuthGroup with
+// RequireCookieSession and RequireAdmin, so no BearerAuth (a key is rejected
+// with 403) and an admin-only, browser-session-only description. 401 and 429
+// are the flat middleware errors. 403 is broad: the guards answer flat, the
+// handler answers api_keys_disabled localized when key management is off; 500
+// and 503 are broad as well.
+func apiKeysSessionOnly(method, path string) opSpec {
+	return opSpec{
+		method:              method,
+		path:                path,
+		tag:                 "apikeys",
+		descriptionMentions: []string{"admin only", "browser-session only", "public access does not open it", "--disable-auth", "--enable-api-key-management"},
+		refs:                map[string]string{"401": "LegacyError", "429": "LegacyError"},
+		broad: map[string][]string{
+			"403": {"ErrorResponse", "LegacyError", "api_keys_disabled"},
+			"500": {"ErrorResponse", "LegacyError"},
+			"503": {"ErrorResponse", "LegacyError", "apikey_store_unavailable"},
+		},
+	}
+}
+
+func TestAPIDocs_APIKeys_DescribeOperations(t *testing.T) {
+	keyProps := map[string]string{
+		"id": "string", "name": "string", "userId": "string", "prefix": "string", "role": "string",
+		"createdBy": "string", "createdAt": "string", "expiresAt": "string", "lastUsedAt": "string", "revokedAt": "string",
+	}
+
+	// The list shares its path with the create; it has no parameters and no
+	// handler 400 or 404.
+	list := apiKeysSessionOnly("get", "/api-keys")
+	list.arrayOf = "apikeys.APIKeyResponse"
+	list.arrayOfProps = keyProps
+	list.absent = []string{"400", "404", "409"}
+
+	create := apiKeysSessionOnly("post", "/api-keys")
+	create.descriptionMentions = append(create.descriptionMentions, "csrf", "shown only in this response", "never be retrieved again")
+	create.consumes = []string{"application/json"}
+	create.bodyRef = "apikeys.CreateAPIKeyRequest"
+	create.okStatus = "201"
+	create.okRef = "apikeys.CreateAPIKeyResponse"
+	create.okProps = map[string]string{"key": "", "secret": "string"}
+	create.refs["409"] = "ErrorResponse"
+	create.broad["400"] = []string{"ErrorResponse", "validation_error"}
+	create.absent = []string{"200", "404"}
+
+	revoke := apiKeysSessionOnly("delete", "/api-keys/{id}")
+	revoke.onlyOperation = true
+	revoke.descriptionMentions = append(revoke.descriptionMentions, "csrf")
+	revoke.pathParams = map[string]queryParam{"id": {"string", true}}
+	revoke.okStatus = "204"
+	revoke.okNoContent = true
+	revoke.refs["404"] = "ErrorResponse"
+	revoke.absent = []string{"200", "400", "409"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{list, create, revoke} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	assertProperties(t, docObject(t, doc, "definitions", "apikeys.CreateAPIKeyRequest"), map[string]string{
+		"name": "string", "userId": "string", "role": "string", "expiresAt": "string",
+	})
+	key := docObject(t, doc, "definitions", "apikeys.CreateAPIKeyResponse", "properties", "key")
+	if refs, _ := key["allOf"].([]any); len(refs) != 1 || docString(refs[0].(map[string]any), "$ref") != "#/definitions/apikeys.APIKeyResponse" {
+		t.Errorf("CreateAPIKeyResponse.key = %v, want a reference to apikeys.APIKeyResponse", key)
+	}
+	// The plaintext key is only in the create answer: the spec must not
+	// promise a secret anywhere else.
+	if _, ok := docObject(t, doc, "definitions", "apikeys.APIKeyResponse", "properties")["secret"]; ok {
+		t.Error("apikeys.APIKeyResponse must not have a secret")
+	}
+}
+
 // documentedModels maps every definition in the spec to the Go type swag
 // generated it from. A new documented model must be added here, so its
 // required list is checked against the code.
 var documentedModels = map[string]reflect.Type{
+	"apikeys.APIKeyResponse":               reflect.TypeFor[apikeys.APIKeyResponse](),
+	"apikeys.CreateAPIKeyRequest":          reflect.TypeFor[apikeys.CreateAPIKeyRequest](),
+	"apikeys.CreateAPIKeyResponse":         reflect.TypeFor[apikeys.CreateAPIKeyResponse](),
 	"assets.AssetListResponse":             reflect.TypeFor[assets.AssetListResponse](),
 	"assets.DeleteAssetResponse":           reflect.TypeFor[assets.DeleteAssetResponse](),
 	"assets.RenameAssetRequest":            reflect.TypeFor[assets.RenameAssetRequest](),
