@@ -49,16 +49,11 @@ func (r *Routes) handleGetUserSettings(c *gin.Context) {
 		respondWithUserSettingsError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, settings)
+	c.JSON(http.StatusOK, userSettingsResponse(settings))
 }
 
 func (r *Routes) handleUpdateUserSettings(c *gin.Context) {
-	var req struct {
-		Language   *string `json:"language"`
-		AutoSave   *bool   `json:"autoSave"`
-		DateFormat *string `json:"dateFormat"`
-		TimeFormat *string `json:"timeFormat"`
-	}
+	var req UpdateUserSettingsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondWithUserSettingsStatusError(c, http.StatusBadRequest, ErrCodeUserSettingsInvalidPayload, "Invalid payload", "invalid payload")
 		return
@@ -76,5 +71,5 @@ func (r *Routes) handleUpdateUserSettings(c *gin.Context) {
 		respondWithUserSettingsError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, settings)
+	c.JSON(http.StatusOK, userSettingsResponse(settings))
 }
