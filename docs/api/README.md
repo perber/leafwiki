@@ -5,11 +5,13 @@ API as **Swagger 2.0**, version `0.x`. They are **experimental and incomplete**:
 `GET /api/health`, the tag and property reads (`/api/tags`, `/api/properties`), the search
 and link reads (`/api/search`, `/api/pages/{id}/links`, `/api/links/broken`), the revision
 reads (`/api/pages/{id}/revisions/…`), the asset routes (`/api/pages/{id}/assets…`: list,
-upload, rename, delete), API-key management (`/api/api-keys…`: list, create, revoke) and
+upload, rename, delete), API-key management (`/api/api-keys…`: list, create, revoke),
 share link management (`POST`/`GET
 /api/pages/{id}/share-links`, `DELETE /api/share-links/{id}`, and the admin list
-`GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`) and the
-share link reads (`/api/shared/{token}/…`) are documented; restoring a revision follows with the page routes.
+`GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`), the
+share link reads (`/api/shared/{token}/…`) and the caller's own avatar and settings
+(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update) are documented;
+restoring a revision follows with the page routes.
 Anything may change before v1. Discussion, inconsistencies
 and deferred decisions are tracked in [#1661](https://github.com/perber/leafwiki/issues/1661).
 
@@ -60,6 +62,10 @@ above their handlers, for example `handleHealth` in
   optional request or query fields use `omitempty` or `validate:"optional"`, never
   `binding:"optional"` (gin panics on it). `api_docs_test.go` checks every definition's
   `required` list against its Go type; add a new model to `documentedModels` there.
+- **Accepted values**: when the server accepts only a fixed set of values for a request
+  field, list them with an `enums:"a,b,c"` tag on the field and add a test that compares
+  the tag with the service's `Allowed*()` list (see `internal/wiki/usersettings`), so the
+  spec cannot drift from the validation.
 - **No core types**: documented response types use `dto` types such as `dto.UserLabel`, not
   `internal/core` types; the test rejects any definition whose Go type is in
   `internal/core`. Some undocumented responses still carry core types (`tree.NodeKind` in

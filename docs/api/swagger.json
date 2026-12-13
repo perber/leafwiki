@@ -2077,6 +2077,254 @@
                     }
                 }
             }
+        },
+        "/user-settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the caller's preferences. A user who never saved any gets the defaults (language en, autoSave true, dateFormat and timeFormat locale) with updatedAt 0001-01-01T00:00:00Z; reading saves nothing.\nAccess: any signed-in user, viewer, editor or admin (session cookie, API key or reverse-proxy identity), and only their own settings. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) every caller is the shared public editor (user ID public-editor) and shares its settings.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "usersettings"
+                ],
+                "summary": "Get the caller's settings",
+                "responses": {
+                    "200": {
+                        "description": "The caller's settings, or the defaults",
+                        "schema": {
+                            "$ref": "#/definitions/usersettings.UserSettingsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Loading failed: the body is an ErrorResponse (code usersettings_load_failed or usersettings_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "The settings store is suspended for a live restore: an ErrorResponse (code usersettings_store_unavailable). The API-key middleware answers a LegacyError when its store is unavailable. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Changes the fields given in the body and keeps the others; an omitted or null field stays as it is, unknown fields are ignored and field names match case-insensitively. Only the first JSON value of the body is read; data after it is ignored. Answers 200 with all of the caller's settings and updatedAt set to now, also when nothing changed ({} or a JSON null body). The values are checked before anything is saved: a value the server does not accept answers 400 and saves nothing.\nAccess: any signed-in user, viewer, editor or admin (session cookie, API key or reverse-proxy identity), and only their own settings. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) every caller is the shared public editor (user ID public-editor) and shares its settings. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF. Send the CSRF token in the X-CSRF-Token header.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "usersettings"
+                ],
+                "summary": "Update the caller's settings",
+                "parameters": [
+                    {
+                        "description": "The settings to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/usersettings.UpdateUserSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "All of the caller's settings after the change",
+                        "schema": {
+                            "$ref": "#/definitions/usersettings.UserSettingsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The body is missing or its first JSON value does not decode as a JSON object (a JSON null counts as an empty object and answers 200), or a field has the wrong type (code usersettings_invalid_payload): an ErrorResponse. A language, dateFormat or timeFormat the server does not accept answers the validation shape instead: error is the string validation_error and fields lists one object with field and message per rejected field. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "No CSRF cookie with a matching X-CSRF-Token header (every caller but a resolved API key needs it, also with --disable-auth)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Saving failed: the body is an ErrorResponse (code usersettings_update_failed or usersettings_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (code restore_writes_disabled), or the settings store is suspended for one (code usersettings_store_unavailable): an ErrorResponse. The API-key middleware answers a LegacyError when its store is unavailable. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/user/avatar": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Stores the image sent as the multipart form field \"file\" as the caller's avatar, replacing any previous one, and answers 200 without a body. Accepted are .gif, .jpeg, .jpg, .png and .webp, decided by the extension of the uploaded file name in any case, not by the content. The image is decoded, center-cropped to a square, resized to 256 x 256 pixels and stored as PNG; it is then served at /avatars/{userId}, outside /api. The request body may be at most 5 MiB, multipart framing included; a larger one answers 413 avatar_upload_failed. A body that is not valid multipart (JSON, empty, a multipart type without boundary) or a malformed query string answers 413 avatar_upload_failed as well; a valid multipart body without a \"file\" part answers 400 avatar_upload_failed. An image of more than 16777216 pixels (4096 x 4096), wider or taller than 16384 pixels, or with a zero width or height answers 400 avatar_invalid_dimensions.\nAccess: any signed-in user, viewer, editor or admin (session cookie, API key or reverse-proxy identity), and only for their own avatar. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) every caller is the shared public editor (user ID public-editor). Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF. Send the CSRF token in the X-CSRF-Token header.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avatar"
+                ],
+                "summary": "Upload the caller's avatar",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "The image (.gif, .jpeg, .jpg, .png or .webp)",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The avatar is stored; no body"
+                    },
+                    "400": {
+                        "description": "Valid multipart body without a file part (code avatar_upload_failed), a file name without an accepted extension (code avatar_invalid_type, args: the extension and the accepted ones), content that is not a decodable image, an empty file included (code avatar_decode_failed), or an image too large in pixels or with a zero width or height (code avatar_invalid_dimensions, args: width, height and the pixel limit)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "No CSRF cookie with a matching X-CSRF-Token header (every caller but a resolved API key needs it, also with --disable-auth)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "413": {
+                        "description": "The body exceeds 5 MiB or is not valid multipart, or the query string is malformed (code avatar_upload_failed)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Storing failed: the body is an ErrorResponse (code avatar_upload_failed or avatar_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse, code restore_writes_disabled), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes the caller's avatar and answers 200 without a body, also when there is none; the UI then shows the user's initials.\nAccess: any signed-in user, viewer, editor or admin (session cookie, API key or reverse-proxy identity), and only for their own avatar. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) every caller is the shared public editor (user ID public-editor). Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF. Send the CSRF token in the X-CSRF-Token header.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "avatar"
+                ],
+                "summary": "Delete the caller's avatar",
+                "responses": {
+                    "200": {
+                        "description": "The avatar is removed, or there was none; no body"
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "No CSRF cookie with a matching X-CSRF-Token header (every caller but a resolved API key needs it, also with --disable-auth)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Deleting failed: the body is an ErrorResponse (code avatar_delete_failed or avatar_internal_error). Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse, code restore_writes_disabled), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -3195,6 +3443,83 @@
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                }
+            }
+        },
+        "usersettings.UpdateUserSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "autoSave": {
+                    "description": "AutoSave turns saving while editing on or off.",
+                    "type": "boolean"
+                },
+                "dateFormat": {
+                    "description": "DateFormat is how dates are shown; locale follows the UI language.",
+                    "type": "string",
+                    "enum": [
+                        "dmy_dot",
+                        "dmy_slash",
+                        "iso",
+                        "locale",
+                        "mdy_slash"
+                    ]
+                },
+                "language": {
+                    "description": "Language is the UI language.",
+                    "type": "string",
+                    "enum": [
+                        "de",
+                        "en",
+                        "es",
+                        "fr",
+                        "zh"
+                    ]
+                },
+                "timeFormat": {
+                    "description": "TimeFormat is how times are shown; locale follows the UI language.",
+                    "type": "string",
+                    "enum": [
+                        "12h",
+                        "24h",
+                        "locale"
+                    ]
+                }
+            }
+        },
+        "usersettings.UserSettingsResponse": {
+            "type": "object",
+            "required": [
+                "autoSave",
+                "dateFormat",
+                "language",
+                "timeFormat",
+                "updatedAt",
+                "userId"
+            ],
+            "properties": {
+                "autoSave": {
+                    "description": "AutoSave is whether saving while editing is on, true until the user\nturns it off.",
+                    "type": "boolean"
+                },
+                "dateFormat": {
+                    "description": "DateFormat is how dates are shown, locale (follow the UI language)\nuntil the user saves another one.",
+                    "type": "string"
+                },
+                "language": {
+                    "description": "Language is the UI language, en until the user saves another one.",
+                    "type": "string"
+                },
+                "timeFormat": {
+                    "description": "TimeFormat is how times are shown, locale (follow the UI language)\nuntil the user saves another one.",
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "description": "UpdatedAt is when the settings were last saved, RFC 3339 in UTC with\nfractional seconds; 0001-01-01T00:00:00Z while they never were.",
+                    "type": "string"
+                },
+                "userId": {
+                    "description": "UserID is the ID of the caller the settings belong to.",
+                    "type": "string"
                 }
             }
         }
