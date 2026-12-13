@@ -1,6 +1,6 @@
 import { useConfigStore } from '@/stores/config'
 import { useSessionStore } from '@/stores/session'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ApiError, ensureRefresh, fetchMe } from './api/auth'
 import { useBootstrapAuth } from './bootstrapAuth'
@@ -32,7 +32,11 @@ beforeEach(() => {
     httpRemoteUserEnabled: false,
     authDisabled: false,
   })
-  useSessionStore.setState({ user: null, accessTokenExpiresAt: null })
+  useSessionStore.setState({
+    user: null,
+    accessTokenExpiresAt: null,
+    authBootstrapped: false,
+  })
 })
 
 describe('useBootstrapAuth', () => {
@@ -100,5 +104,55 @@ describe('useBootstrapAuth', () => {
       expect(useSessionStore.getState().isRefreshing).toBe(false),
     )
     expect(useSessionStore.getState().user).toEqual(testUser)
+  })
+
+  it.each([
+    { name: 'returns a user', answer: () => Promise.resolve(testUser) },
+    { name: 'returns no user', answer: () => Promise.resolve(null) },
+    {
+      name: 'fails with a server error',
+      answer: () => Promise.reject(new ApiError('bad gateway', 502)),
+    },
+  ])(
+    'marks the bootstrap as finished when fetchMe $name',
+    async ({ answer }) => {
+      useConfigStore.setState({ httpRemoteUserEnabled: true })
+      ;(fetchMe as Mock).mockImplementation(answer)
+
+      renderHook(() => useBootstrapAuth(true))
+      expect(useSessionStore.getState().authBootstrapped).toBe(false)
+
+      await waitFor(() =>
+        expect(useSessionStore.getState().authBootstrapped).toBe(true),
+      )
+    },
+  )
+
+  it('does not mark the bootstrap as finished while it is disabled', () => {
+    renderHook(() => useBootstrapAuth(false))
+
+    expect(useSessionStore.getState().authBootstrapped).toBe(false)
+  })
+
+  it('does not mark the bootstrap as finished when the run was cancelled by an auth mode change', async () => {
+    let failRefresh: (err: Error) => void = () => {}
+    let resolveMe: (user: typeof testUser) => void = () => {}
+    ;(ensureRefresh as Mock).mockReturnValue(
+      new Promise((_, reject) => (failRefresh = reject)),
+    )
+    ;(fetchMe as Mock).mockReturnValue(
+      new Promise((resolve) => (resolveMe = resolve)),
+    )
+
+    renderHook(() => useBootstrapAuth(true))
+    expect(ensureRefresh).toHaveBeenCalled()
+    act(() => useConfigStore.setState({ httpRemoteUserEnabled: true }))
+    expect(fetchMe).toHaveBeenCalled()
+
+    await act(async () => failRefresh(new ApiError('wrong mode', 422)))
+    expect(useSessionStore.getState().authBootstrapped).toBe(false)
+
+    await act(async () => resolveMe(testUser))
+    expect(useSessionStore.getState().authBootstrapped).toBe(true)
   })
 })

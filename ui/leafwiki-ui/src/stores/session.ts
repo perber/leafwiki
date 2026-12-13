@@ -15,11 +15,16 @@ type UnixTimestampSeconds = number
 
 type SessionState = {
   isRefreshing: boolean
+  // True once the first auth bootstrap has finished, successfully or not. Until
+  // then a missing user means "not known yet", not "signed out". Not persisted:
+  // every page load has to find out again.
+  authBootstrapped: boolean
   accessTokenExpiresAt: UnixTimestampSeconds | null
   user: UserInfo | null
   setAccessTokenExpiresAt: (value: UnixTimestampSeconds | null) => void
   setUser: (user: UserInfo | null) => void
   setRefreshing: (value: boolean) => void
+  setAuthBootstrapped: (value: boolean) => void
   logout: () => Promise<void>
 }
 
@@ -28,9 +33,11 @@ export const useSessionStore = create<SessionState>()(
     (set) => ({
       user: null,
       isRefreshing: false,
+      authBootstrapped: false,
       accessTokenExpiresAt: null,
       setAccessTokenExpiresAt: (value) => set({ accessTokenExpiresAt: value }),
       setRefreshing: (value) => set({ isRefreshing: value }),
+      setAuthBootstrapped: (value) => set({ authBootstrapped: value }),
       setUser: (user) => set({ user }),
       logout: async () => {
         try {

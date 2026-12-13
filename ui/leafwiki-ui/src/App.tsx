@@ -32,6 +32,7 @@ function App() {
   const isLoggedIn = useSessionStore((s) => !!s.user)
   const userId = useSessionStore((s) => s.user?.id ?? null)
   const isRefreshing = useSessionStore((s) => s.isRefreshing)
+  const authBootstrapped = useSessionStore((s) => s.authBootstrapped)
   const isReadOnly = useIsReadOnly()
   const isReadOnlyViewer = isReadOnly && !isLoggedIn
   const loadFavorites = useFavoritesStore((s) => s.loadFavorites)
@@ -95,10 +96,15 @@ function App() {
     [isReadOnlyViewer, authDisabled, enableRevision, loginUrl, smtpEnabled],
   )
 
+  // The bootstrap effect starts only after the render in which the config
+  // arrives, so isRefreshing alone is still false there and RequireAuth would
+  // redirect a signed-in user to the login page (#1946).
+  const authIsReady = authDisabled || (authBootstrapped && !isRefreshing)
+
   return (
     <>
       <Toaster richColors position="bottom-right" />
-      {configHasLoaded && !(isRefreshing && !authDisabled) ? (
+      {configHasLoaded && authIsReady ? (
         <ErrorBoundary>
           <Suspense
             fallback={
