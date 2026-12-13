@@ -66,14 +66,6 @@ var undocumentedAPIRouteLiteral = map[string]string{
 	"POST /api/branding/logo":      "branding: pending package documentation",
 	"DELETE /api/branding/logo":    "branding: pending package documentation",
 
-	// avatar (internal/wiki/avatar)
-	"POST /api/user/avatar":   "avatar: pending package documentation",
-	"DELETE /api/user/avatar": "avatar: pending package documentation",
-
-	// usersettings (internal/wiki/usersettings)
-	"GET /api/user-settings": "usersettings: pending package documentation",
-	"PUT /api/user-settings": "usersettings: pending package documentation",
-
 	// importer (internal/wiki/importer)
 	"POST /api/import/execute": "importer: pending package documentation",
 	"GET /api/import/plan":     "importer: pending package documentation",
