@@ -6,6 +6,7 @@ import { ApiError, ensureRefresh, fetchMe } from './api/auth'
 export function useBootstrapAuth(enabled = true) {
   const setUser = useSessionStore((s) => s.setUser)
   const setRefreshing = useSessionStore((s) => s.setRefreshing)
+  const setAuthBootstrapped = useSessionStore((s) => s.setAuthBootstrapped)
   const httpRemoteUserEnabled = useConfigStore((s) => s.httpRemoteUserEnabled)
   const configLoadSucceeded = useConfigStore((s) => s.configLoadSucceeded)
 
@@ -40,7 +41,12 @@ export function useBootstrapAuth(enabled = true) {
         if (!cancelled && isAuthFailure) setUser(null)
         console.debug('[bootstrapAuth] Auth bootstrap failed:', err)
       } finally {
-        if (!cancelled) setRefreshing(false)
+        // A cancelled run says nothing about the current auth mode; the run
+        // that replaced it finishes the bootstrap.
+        if (!cancelled) {
+          setRefreshing(false)
+          setAuthBootstrapped(true)
+        }
       }
     })()
 
@@ -50,6 +56,7 @@ export function useBootstrapAuth(enabled = true) {
   }, [
     setUser,
     setRefreshing,
+    setAuthBootstrapped,
     enabled,
     httpRemoteUserEnabled,
     configLoadSucceeded,
