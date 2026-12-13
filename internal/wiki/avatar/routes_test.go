@@ -307,6 +307,12 @@ func TestAvatarRoutes_Upload_StoresSquarePNGAndAnswersEmptyOK(t *testing.T) {
 		{"upper-case extension", "ME.PNG", encodePNG(t)},
 		{"PNG bytes named .jpg", "me.jpg", encodePNG(t)},
 		{"path in the file name", "../../etc/me.png", encodePNG(t)},
+		{"backslash path in the file name", `..\..\etc\me.png`, encodePNG(t)},
+		{"unicode file name", "Bild-ü-日本.PNG", encodePNG(t)},
+		{"only the extension as file name", ".png", encodePNG(t)},
+		{"double extension, the last decides", "me.txt.png", encodePNG(t)},
+		{"GIF bytes named .png", "me.png", encodeGIF(t)},
+		{"very long file name", strings.Repeat("a", 4096) + ".png", encodePNG(t)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -343,10 +349,43 @@ func TestAvatarRoutes_Upload_Rejections(t *testing.T) {
 		0xFF, 0xC0, 0x00, 0x0B, 8, 0x13, 0x89, 0x1F, 0x40, 1, 1, 0x11, 0,
 		0xFF, 0xDA, 0x00, 0x08, 1, 1, 0, 0, 0x3F, 0,
 	}
+	// The same header declaring a strip of 16385 x 1 pixels, under
+	// MaxImagePixels but wider than MaxImageSide.
+	tooWide := bytes.Clone(tooManyPixels)
+	tooWide[7], tooWide[8], tooWide[9], tooWide[10] = 0x00, 0x01, 0x40, 0x01
+	// The same header declaring exactly 4096 x 4096 pixels: within the limits,
+	// so decoding the truncated data is what fails.
+	atPixelLimit := bytes.Clone(tooManyPixels)
+	atPixelLimit[7], atPixelLimit[8], atPixelLimit[9], atPixelLimit[10] = 0x10, 0x00, 0x10, 0x00
+	// A GIF whose logical screen is 0 x 0 pixels.
+	zeroSize := []byte("GIF89a\x00\x00\x00\x00\x00\x00\x00;")
 	png := encodePNG(t)
+	// twoFileParts builds a body with two "file" parts named first and second.
+	twoFileParts := func(first, second string) (io.Reader, string) {
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		for _, name := range []string{first, second} {
+			part, err := w.CreateFormFile("file", name)
+			if err != nil {
+				t.Fatalf("CreateFormFile: %v", err)
+			}
+			if _, err := part.Write(png); err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		return &buf, w.FormDataContentType()
+	}
+	invalidDimensions := func(width, height string) string {
+		return `{"error":{"code":"avatar_invalid_dimensions","message":"Avatar image dimensions too large","template":"avatar image is %sx%s pixels (allowed: up to %s pixels in total)","args":["` + width + `","` + height + `","16777216"]}}`
+	}
 
 	tests := []struct {
-		name     string
+		name string
+		// url is the request URL, /api/user/avatar if empty.
+		url      string
 		body     func() (io.Reader, string)
 		wantCode int
 		wantBody string
@@ -364,6 +403,27 @@ func TestAvatarRoutes_Upload_Rejections(t *testing.T) {
 		{name: "too many pixels", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.jpg", tooManyPixels) },
 			wantCode: http.StatusBadRequest,
 			wantBody: `{"error":{"code":"avatar_invalid_dimensions","message":"Avatar image dimensions too large","template":"avatar image is %sx%s pixels (allowed: up to %s pixels in total)","args":["8000","5001","16777216"]}}`},
+		{name: "trailing dot", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.png.", png) },
+			wantCode: http.StatusBadRequest, wantBody: invalidType(".")},
+		// The JSON encoder writes < and > as Unicode escapes; \x5c is their backslash.
+		{name: "HTML in the extension", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.<b>", png) },
+			wantCode: http.StatusBadRequest, wantBody: invalidType(".\x5cu003cb\x5cu003e")},
+		{name: "unicode extension", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.pngü", png) },
+			wantCode: http.StatusBadRequest, wantBody: invalidType(".pngü")},
+		{name: "two file parts, the first decides", body: func() (io.Reader, string) { return twoFileParts("me.txt", "me.png") },
+			wantCode: http.StatusBadRequest, wantBody: invalidType(".txt")},
+		{name: "SVG named .png", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.png", []byte("<svg/>")) },
+			wantCode: http.StatusBadRequest, wantBody: decodeFailed},
+		{name: "wider than the side limit", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.jpg", tooWide) },
+			wantCode: http.StatusBadRequest, wantBody: invalidDimensions("16385", "1")},
+		{name: "exactly at the pixel limit, truncated", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.jpg", atPixelLimit) },
+			wantCode: http.StatusBadRequest, wantBody: decodeFailed},
+		{name: "zero-size image", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.gif", zeroSize) },
+			wantCode: http.StatusBadRequest, wantBody: invalidDimensions("0", "0")},
+		{name: "empty file name", body: func() (io.Reader, string) { return multipartBody(t, "file", "", png) },
+			wantCode: http.StatusBadRequest, wantBody: missingFileBody},
+		{name: "malformed query string", url: "/api/user/avatar?%zz", body: func() (io.Reader, string) { return multipartBody(t, "file", "me.png", png) },
+			wantCode: http.StatusRequestEntityTooLarge, wantBody: fileTooLargeBody},
 		{name: "other field name", body: func() (io.Reader, string) { return multipartBody(t, "avatar", "me.png", png) },
 			wantCode: http.StatusBadRequest, wantBody: missingFileBody},
 		{name: "file over the size limit", body: func() (io.Reader, string) {
@@ -382,8 +442,12 @@ func TestAvatarRoutes_Upload_Rejections(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			url := tt.url
+			if url == "" {
+				url = "/api/user/avatar"
+			}
 			body, contentType := tt.body()
-			test_utils.AssertResponse(t, f.send(http.MethodPost, "/api/user/avatar", f.viewerToken, body, contentType), tt.wantCode, tt.wantBody)
+			test_utils.AssertResponse(t, f.send(http.MethodPost, url, f.viewerToken, body, contentType), tt.wantCode, tt.wantBody)
 
 			if after, err := os.ReadFile(f.stored(f.viewerID)); err != nil || !bytes.Equal(after, before) {
 				t.Errorf("stored avatar changed (err %v)", err)
