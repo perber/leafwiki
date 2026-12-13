@@ -272,6 +272,11 @@ func TestUserSettingsRoutes_Put_MergesGivenFields(t *testing.T) {
 		{"unknown fields ignored", `{"userId":"someone-else","updatedAt":"2000-01-01T00:00:00Z","theme":"dark","language":"es"}`, settings{"es", true, "dmy_dot", "12h"}},
 		{"field names match case-insensitively", `{"LANGUAGE":"zh","AutoSave":false}`, settings{"zh", false, "dmy_dot", "12h"}},
 		{"duplicate field, last wins", `{"language":"de","language":"en"}`, settings{"en", false, "dmy_dot", "12h"}},
+		{"duplicate field, a valid last value wins over an invalid first", `{"language":"xx","language":"de"}`, settings{"de", false, "dmy_dot", "12h"}},
+		{"unknown field of any type ignored", `{"theme":{"a":[1,null]},"language":"en"}`, settings{"en", false, "dmy_dot", "12h"}},
+		// The binding decodes one JSON value and ignores what follows it.
+		{"data after the object ignored", `{"autoSave":true} trailing`, settings{"en", true, "dmy_dot", "12h"}},
+		{"autoSave false again", `{"autoSave":false}`, settings{"en", false, "dmy_dot", "12h"}},
 		{"locale formats again", `{"dateFormat":"locale","timeFormat":"locale"}`, settings{"en", false, "locale", "locale"}},
 	}
 	// The clock may not advance between two requests (Windows), so updatedAt
@@ -318,6 +323,15 @@ func TestUserSettingsRoutes_Put_Rejections(t *testing.T) {
 		{"language of the wrong type", `{"language":1}`, invalidPayload},
 		{"autoSave as a string", `{"autoSave":"false"}`, invalidPayload},
 		{"autoSave as a number", `{"autoSave":0}`, invalidPayload},
+		{"dateFormat of the wrong type", `{"dateFormat":1}`, invalidPayload},
+		{"timeFormat as an array", `{"timeFormat":["24h"]}`, invalidPayload},
+		{"language as an object", `{"language":{"de":true}}`, invalidPayload},
+		{"wrong type next to a valid field", `{"language":"de","autoSave":"yes"}`, invalidPayload},
+		{"unicode language", `{"language":"日本語"}`, badLanguage},
+		{"HTML in the language", `{"language":"<script>"}`, badLanguage},
+		{"language with surrounding space", `{"language":" de "}`, badLanguage},
+		{"very long language", `{"language":"` + strings.Repeat("x", 1<<20) + `"}`, badLanguage},
+		{"duplicate field, an invalid last value wins", `{"language":"de","language":"xx"}`, badLanguage},
 		{"unknown language", `{"language":"xx"}`, badLanguage},
 		{"empty language", `{"language":""}`, badLanguage},
 		{"language in another case", `{"language":"DE"}`, badLanguage},
@@ -343,6 +357,25 @@ func TestUserSettingsRoutes_PutWithFormToken_AnswersInvalidPayload(t *testing.T)
 	rec := f.request(http.MethodPut, "/api/user-settings", f.viewerToken, "csrf_token="+csrfToken+"&language=de", "application/x-www-form-urlencoded", csrfCookieOnly)
 	test_utils.AssertResponse(t, rec, http.StatusBadRequest, invalidPayload)
 	test_utils.AssertResponse(t, f.get(f.viewerToken), http.StatusOK, defaultsJSON(f.viewerID))
+}
+
+// TestUserSettingsRoutes_Put_IgnoresContentType pins that PUT reads the body
+// as JSON whatever Content-Type the request declares.
+func TestUserSettingsRoutes_Put_IgnoresContentType(t *testing.T) {
+	f := newUserSettingsRouter(t, noSession, false)
+
+	for _, tt := range []struct{ name, contentType, language string }{
+		{"text/plain", "text/plain", "de"},
+		{"none", "", "fr"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := f.request(http.MethodPut, "/api/user-settings", f.viewerToken, `{"language":"`+tt.language+`"}`, tt.contentType, csrfHeader)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status code = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			test_utils.AssertResponse(t, rec, http.StatusOK, settingsJSON(f.viewerID, tt.language, true, "locale", "locale", updatedAt(t, rec)))
+		})
+	}
 }
 
 // TestUserSettingsRoutes_StoreSuspended_AnswersServiceUnavailable pins the
