@@ -14,7 +14,8 @@
     "heading": "Seite nicht gefunden",
     "body": "Die gesuchte Seite existiert nicht.",
     "createPrompt": "Erstellen Sie die Seite über die Schaltfläche unten.",
-    "createButton": "Seite erstellen"
+    "createButton": "Seite erstellen",
+    "suggestionsHeading": "Meinten Sie eine dieser Seiten?"
   },
   "unsavedChangesDialog": {
     "title": "Ungespeicherte Änderungen",

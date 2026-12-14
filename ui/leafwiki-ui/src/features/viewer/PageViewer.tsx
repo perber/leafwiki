@@ -50,6 +50,7 @@ import Breadcrumbs from './Breadcrumbs'
 import EmptySectionChildrenList from './EmptySectionChildrenList'
 import { PageMetadata } from './PageMetadata'
 import { useHighlightsSection } from './useHighlightsSection'
+import { useMovedPageRedirect } from './useMovedPageRedirect'
 import { useScrollToHeadline } from './useScrollToHeadline'
 import { useScrollToSearchQuery } from './useScrollToSearchQuery'
 import { useSetPageTitle } from './useSetPageTitle'
@@ -73,6 +74,7 @@ export default function PageViewer() {
   const loading = useViewerStore((s) => s.isLoading)
   const error = useViewerStore((s) => s.error)
   const notFound = useViewerStore((s) => s.notFound)
+  const loadedPath = useViewerStore((s) => s.loadedPath)
   const page = useViewerStore((s) => s.page)
   const loadPageData = useViewerStore((s) => s.loadPageData)
   const clearViewer = useViewerStore((s) => s.clear)
@@ -130,10 +132,12 @@ export default function PageViewer() {
   useToolbarActions(actions)
   useSetPageTitle({ page, settled: notFound || !!error })
 
+  const lookupPath = toWikiLookupPath(pathname)
   useEffect(() => {
-    const path = toWikiLookupPath(pathname)
-    loadPageData?.(path)
-  }, [pathname, loadPageData])
+    loadPageData?.(lookupPath)
+  }, [lookupPath, loadPageData])
+  // The first render after a route change still holds the previous route's notFound.
+  useMovedPageRedirect(!loading && notFound && loadedPath === lookupPath)
 
   useEffect(() => {
     if (!page?.id) return

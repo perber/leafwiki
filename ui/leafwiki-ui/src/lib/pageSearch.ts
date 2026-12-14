@@ -169,3 +169,18 @@ export function searchFlatPageSearchItems(
 
   return results.map((entry) => entry.item)
 }
+
+// Pages elsewhere in the tree with the last slug of targetPath: a moved page
+// keeps its slug, so these are the likely new homes of a broken bookmark.
+// The tree root (slug "root", empty path) is no page and never a match.
+export function findPagesBySlug(
+  targetPath: string,
+  byId: Record<string, PageNode>,
+): PageNode[] {
+  const path = targetPath.replace(/^\/+|\/+$/g, '')
+  const slug = path.split('/').pop()
+  if (!slug) return []
+  return Object.values(byId).filter(
+    (n) => n.path !== '' && n.slug === slug && n.path !== path,
+  )
+}
