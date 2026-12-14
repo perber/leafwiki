@@ -81,7 +81,7 @@ docker run -p 8080:8080 -v ~/leafwiki-data:/app/data \
 **Customization:**
 - Custom stylesheet (`--custom-stylesheet`, v0.8.5+)
 - Inject HTML/JS into `<head>` for analytics or custom CSS
-- Branding: logo, favicon, site name
+- Branding: logo, favicon, site name, contact line on the "page not found" page
 - Dark mode and mobile-friendly UI
 - Translated UI — ships in English, German, Spanish, French, and Simplified Chinese; `--default-language` picks the default. Contributions of other languages are very welcome — see [docs/i18n.md](docs/i18n.md)
 
