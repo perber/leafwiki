@@ -340,6 +340,21 @@ func TestContentTransformer_AssetResolutionOutsideNoteFolder(t *testing.T) {
 			want:    "![d](../../outside.png)",
 		},
 		{
+			name:    "file outside the import workspace is not resolved through a cleaned vault-root path",
+			content: "![d](attachments/../../../outside.png)",
+			want:    "![d](attachments/../../../outside.png)",
+		},
+		{
+			name:    "file outside the import workspace is not resolved through backslash traversal",
+			content: `![d](..\..\outside.png)`,
+			want:    `![d](..\..\outside.png)`,
+		},
+		{
+			name:    "drive-letter path is not resolved",
+			content: `![d](C:\outside.png)`,
+			want:    `![d](C:\outside.png)`,
+		},
+		{
 			name:    "file outside the import workspace is not resolved by basename",
 			content: "![d](outside.png)",
 			want:    "![d](outside.png)",
