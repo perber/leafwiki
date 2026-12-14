@@ -74,5 +74,6 @@ describe('findPagesBySlug', () => {
   it('returns nothing for unknown slugs and the root', () => {
     expect(ids('/nope')).toEqual([])
     expect(ids('/')).toEqual([])
+    expect(ids('/old/root')).toEqual([])
   })
 })
