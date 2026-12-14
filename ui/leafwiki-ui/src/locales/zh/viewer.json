@@ -209,5 +209,8 @@
       "cancelRename": { "action": "取消重命名" },
       "closeSearchSyntaxHelp": { "action": "关闭搜索语法帮助" }
     }
+  },
+  "movedPage": {
+    "redirected": "页面已移动：已从 {{from}} 重定向"
   }
 }

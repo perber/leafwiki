@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildFlatPageSearchItems,
+  findPagesBySlug,
   searchFlatPageSearchItems,
 } from './pageSearch'
 import type { PageNode } from './api/pages'
@@ -45,5 +46,33 @@ describe('searchFlatPageSearchItems', () => {
     ])
     expect(searchFlatPageSearchItems(items, 'alpha', 0)).toEqual([])
     expect(searchFlatPageSearchItems(items, 'missing words')).toEqual([])
+  })
+})
+
+describe('findPagesBySlug', () => {
+  const byId: Record<string, PageNode> = {
+    root: node('root', 'Root', ''),
+    moved: {
+      ...node('moved', 'LeafWiki', 'software/leafwiki'),
+      slug: 'leafwiki',
+    },
+    introA: { ...node('introA', 'Intro', 'a/intro'), slug: 'intro' },
+    introB: { ...node('introB', 'Intro', 'b/intro'), slug: 'intro' },
+  }
+  const ids = (path: string) => findPagesBySlug(path, byId).map((n) => n.id)
+
+  it('finds a moved page by the last slug of the old path', () => {
+    expect(ids('/leafwiki')).toEqual(['moved'])
+    expect(ids('/old/section/leafwiki/')).toEqual(['moved'])
+  })
+  it('returns every page sharing the slug', () => {
+    expect(ids('/c/intro')).toEqual(['introA', 'introB'])
+  })
+  it('skips the requested path itself, so a stale tree cannot loop', () => {
+    expect(ids('/a/intro')).toEqual(['introB'])
+  })
+  it('returns nothing for unknown slugs and the root', () => {
+    expect(ids('/nope')).toEqual([])
+    expect(ids('/')).toEqual([])
   })
 })

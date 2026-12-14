@@ -263,5 +263,8 @@
         "action": "Cerrar la ayuda de sintaxis de búsqueda"
       }
     }
+  },
+  "movedPage": {
+    "redirected": "Página movida: redirigido desde {{from}}"
   }
 }
