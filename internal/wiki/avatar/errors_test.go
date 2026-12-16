@@ -11,98 +11,35 @@ import (
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
 )
 
-func TestRespondWithAvatarError_InvalidType_Returns400(t *testing.T) {
+// TestRespondWithAvatarError_ErrorCode_MapsToStatus pins the status of every
+// avatar error code: the client's mistakes are 400, failures of the server 500.
+func TestRespondWithAvatarError_ErrorCode_MapsToStatus(t *testing.T) {
 	t.Parallel()
-
 	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
 
-	respondWithAvatarError(c, sharederrors.NewLocalizedError(
-		ErrCodeAvatarInvalidType,
-		"Invalid avatar file type",
-		"invalid avatar file type",
-		nil,
-	))
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	tests := []struct {
+		name                    string
+		code, message, template string
+		wantStatus              int
+	}{
+		{"invalid type", ErrCodeAvatarInvalidType, "Invalid avatar file type", "invalid avatar file type", http.StatusBadRequest},
+		{"decode failed", ErrCodeAvatarDecodeFailed, "Failed to decode avatar image", "failed to decode avatar image", http.StatusBadRequest},
+		{"invalid dimensions", ErrCodeAvatarInvalidDimensions, "Avatar image dimensions too large", "avatar image is %sx%s pixels (allowed: up to %s pixels in total)", http.StatusBadRequest},
+		{"upload failed", ErrCodeAvatarUploadFailed, "Failed to save avatar file", "failed to save avatar file", http.StatusInternalServerError},
+		{"delete failed", ErrCodeAvatarDeleteFailed, "Failed to delete avatar", "failed to delete avatar", http.StatusInternalServerError},
 	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
 
-func TestRespondWithAvatarError_DecodeFailed_Returns400(t *testing.T) {
-	t.Parallel()
+			respondWithAvatarError(c, sharederrors.NewLocalizedError(tt.code, tt.message, tt.template, nil))
 
-	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-
-	respondWithAvatarError(c, sharederrors.NewLocalizedError(
-		ErrCodeAvatarDecodeFailed,
-		"Failed to decode avatar image",
-		"failed to decode avatar image",
-		nil,
-	))
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}
-
-func TestRespondWithAvatarError_InvalidDimensions_Returns400(t *testing.T) {
-	t.Parallel()
-
-	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-
-	respondWithAvatarError(c, sharederrors.NewLocalizedError(
-		ErrCodeAvatarInvalidDimensions,
-		"Avatar image dimensions too large",
-		"avatar image is %sx%s pixels (allowed: up to %s pixels in total)",
-		nil,
-	))
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}
-
-func TestRespondWithAvatarError_UploadFailed_Returns500(t *testing.T) {
-	t.Parallel()
-
-	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-
-	respondWithAvatarError(c, sharederrors.NewLocalizedError(
-		ErrCodeAvatarUploadFailed,
-		"Failed to save avatar file",
-		"failed to save avatar file",
-		nil,
-	))
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
-	}
-}
-
-func TestRespondWithAvatarError_DeleteFailed_Returns500(t *testing.T) {
-	t.Parallel()
-
-	gin.SetMode(gin.TestMode)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-
-	respondWithAvatarError(c, sharederrors.NewLocalizedError(
-		ErrCodeAvatarDeleteFailed,
-		"Failed to delete avatar",
-		"failed to delete avatar",
-		nil,
-	))
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
 	}
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/perber/wiki/internal/publicaccess"
 	"github.com/perber/wiki/internal/scopedread"
 	"github.com/perber/wiki/internal/test_utils"
+	coreusersettings "github.com/perber/wiki/internal/usersettings"
 	"github.com/perber/wiki/internal/wiki"
 	"github.com/perber/wiki/internal/wiki/apikeys"
 	"github.com/perber/wiki/internal/wiki/assets"
@@ -34,6 +35,7 @@ import (
 	wikirestore "github.com/perber/wiki/internal/wiki/restore"
 	"github.com/perber/wiki/internal/wiki/revisions"
 	wikisnapshot "github.com/perber/wiki/internal/wiki/snapshot"
+	wikiusersettings "github.com/perber/wiki/internal/wiki/usersettings"
 	"gopkg.in/yaml.v3"
 )
 
@@ -268,8 +270,9 @@ type opSpec struct {
 	// okStatus is the success status whose schema okRef, arrayOf or okFile
 	// describe; empty means "200".
 	okStatus string
-	// okNoContent requires the success status to have no schema (a 204
-	// without a body) instead of a model, an array or a file.
+	// okNoContent requires the success status to have no schema (a success
+	// without a body: 204, or 200 with an empty body) instead of a model, an
+	// array or a file.
 	okNoContent bool
 	// consumes, when set, is the exact list of request content types; nil
 	// leaves it unchecked.
@@ -869,47 +872,157 @@ func TestAPIDocs_APIKeys_DescribeOperations(t *testing.T) {
 	}
 }
 
+// selfServiceSpec is the spec of a route behind RouterContext.APIAuthGroup
+// without a role guard that acts on the caller's own data: API keys and
+// cookies of every role, public access does not open it, and with
+// authentication disabled every caller is the shared public editor. 401 and
+// 429 are the flat middleware errors; 500 and 503 are broad. A write adds
+// CSRF and its flat 403; a GET has no 403.
+func selfServiceSpec(method, path, tag string) opSpec {
+	spec := opSpec{
+		method:              method,
+		path:                path,
+		tag:                 tag,
+		bearer:              true,
+		descriptionMentions: []string{"any signed-in user", "public access does not open it", "--disable-auth", "public-editor"},
+		refs:                map[string]string{"401": "LegacyError", "429": "LegacyError"},
+		broad: map[string][]string{
+			"500": {"ErrorResponse", "LegacyError"},
+			"503": {"ErrorResponse", "LegacyError"},
+		},
+	}
+	if method == "get" {
+		spec.absent = []string{"403"}
+	} else {
+		spec.descriptionMentions = append(spec.descriptionMentions, "csrf")
+		spec.refs["403"] = "LegacyError"
+		spec.broad["503"] = append(spec.broad["503"], "restore_writes_disabled")
+	}
+	return spec
+}
+
+func TestAPIDocs_Avatar_DescribeOperations(t *testing.T) {
+	upload := selfServiceSpec("post", "/user/avatar", "avatar")
+	upload.descriptionMentions = append(upload.descriptionMentions, ".gif, .jpeg, .jpg, .png and .webp", "5 mib", "256 x 256", "x-csrf-token header")
+	upload.consumes = []string{"multipart/form-data"}
+	upload.formData = map[string]queryParam{"file": {"file", true}}
+	upload.okNoContent = true
+	upload.refs["400"] = "ErrorResponse"
+	upload.refs["413"] = "ErrorResponse"
+	upload.broad["500"] = append(upload.broad["500"], "avatar_upload_failed")
+	upload.absent = []string{"201", "204", "404", "409"}
+
+	del := selfServiceSpec("delete", "/user/avatar", "avatar")
+	del.descriptionMentions = append(del.descriptionMentions, "also when there is none", "x-csrf-token header")
+	del.okNoContent = true
+	del.broad["500"] = append(del.broad["500"], "avatar_delete_failed")
+	del.absent = []string{"204", "400", "404", "409", "413"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{upload, del} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+}
+
+func TestAPIDocs_UserSettings_DescribeOperations(t *testing.T) {
+	settingsProps := map[string]string{
+		"userId": "string", "language": "string", "autoSave": "boolean",
+		"dateFormat": "string", "timeFormat": "string", "updatedAt": "string",
+	}
+
+	get := selfServiceSpec("get", "/user-settings", "usersettings")
+	get.descriptionMentions = append(get.descriptionMentions, "defaults", "0001-01-01t00:00:00z")
+	get.okRef = "usersettings.UserSettingsResponse"
+	get.okProps = settingsProps
+	get.broad["503"] = append(get.broad["503"], "usersettings_store_unavailable")
+	get.absent = append(get.absent, "400", "404", "409")
+
+	put := selfServiceSpec("put", "/user-settings", "usersettings")
+	put.descriptionMentions = append(put.descriptionMentions, "omitted or null field", "x-csrf-token header")
+	put.consumes = []string{"application/json"}
+	put.bodyRef = "usersettings.UpdateUserSettingsRequest"
+	put.okRef = "usersettings.UserSettingsResponse"
+	put.okProps = settingsProps
+	put.broad["400"] = []string{"ErrorResponse", "validation_error", "usersettings_invalid_payload"}
+	put.broad["503"] = append(put.broad["503"], "usersettings_store_unavailable")
+	put.absent = []string{"404", "409", "413"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{get, put} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	request := docObject(t, doc, "definitions", "usersettings.UpdateUserSettingsRequest")
+	assertProperties(t, request, map[string]string{
+		"language": "string", "autoSave": "boolean", "dateFormat": "string", "timeFormat": "string",
+	})
+	// The enums are the values the service accepts, so a client can offer them.
+	// TestUpdateUserSettingsRequest_Enums_MatchAllowedValues checks the same on
+	// the enums tags and fails without regenerating the spec; this check ties
+	// the published spec itself to the service.
+	for _, tt := range []struct {
+		field string
+		want  []string
+	}{
+		{"language", coreusersettings.AllowedLanguages()},
+		{"dateFormat", coreusersettings.AllowedDateFormats()},
+		{"timeFormat", coreusersettings.AllowedTimeFormats()},
+	} {
+		raw, _ := docObject(t, request, "properties", tt.field)["enum"].([]any)
+		got := make([]string, 0, len(raw))
+		for _, v := range raw {
+			s, _ := v.(string)
+			got = append(got, s)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s enum = %v, want %v", tt.field, got, tt.want)
+		}
+	}
+}
+
 // documentedModels maps every definition in the spec to the Go type swag
 // generated it from. A new documented model must be added here, so its
 // required list is checked against the code.
 var documentedModels = map[string]reflect.Type{
-	"apikeys.APIKeyResponse":               reflect.TypeFor[apikeys.APIKeyResponse](),
-	"apikeys.CreateAPIKeyRequest":          reflect.TypeFor[apikeys.CreateAPIKeyRequest](),
-	"apikeys.CreateAPIKeyResponse":         reflect.TypeFor[apikeys.CreateAPIKeyResponse](),
-	"assets.AssetListResponse":             reflect.TypeFor[assets.AssetListResponse](),
-	"assets.DeleteAssetResponse":           reflect.TypeFor[assets.DeleteAssetResponse](),
-	"assets.RenameAssetRequest":            reflect.TypeFor[assets.RenameAssetRequest](),
-	"assets.RenameAssetResponse":           reflect.TypeFor[assets.RenameAssetResponse](),
-	"assets.UploadAssetResponse":           reflect.TypeFor[assets.UploadAssetResponse](),
-	"dto.Backlink":                         reflect.TypeFor[dto.Backlink](),
-	"dto.BrokenLink":                       reflect.TypeFor[dto.BrokenLink](),
-	"dto.BrokenLinks":                      reflect.TypeFor[dto.BrokenLinks](),
-	"dto.ErrorDetail":                      reflect.TypeFor[dto.ErrorDetail](),
-	"dto.ErrorResponse":                    reflect.TypeFor[dto.ErrorResponse](),
-	"dto.IndexingStatus":                   reflect.TypeFor[dto.IndexingStatus](),
-	"dto.LegacyError":                      reflect.TypeFor[dto.LegacyError](),
-	"dto.LinkStatus":                       reflect.TypeFor[dto.LinkStatus](),
-	"dto.LinkStatusCounts":                 reflect.TypeFor[dto.LinkStatusCounts](),
-	"dto.OutgoingLink":                     reflect.TypeFor[dto.OutgoingLink](),
-	"dto.PropertyEntry":                    reflect.TypeFor[dto.PropertyEntry](),
-	"dto.PropertyKeyCount":                 reflect.TypeFor[dto.PropertyKeyCount](),
-	"dto.PropertyPage":                     reflect.TypeFor[dto.PropertyPage](),
-	"dto.SearchResult":                     reflect.TypeFor[dto.SearchResult](),
-	"dto.SearchResultItem":                 reflect.TypeFor[dto.SearchResultItem](),
-	"dto.SearchTagFacet":                   reflect.TypeFor[dto.SearchTagFacet](),
-	"dto.TagCount":                         reflect.TypeFor[dto.TagCount](),
-	"dto.TaggedPage":                       reflect.TypeFor[dto.TaggedPage](),
-	"dto.UserLabel":                        reflect.TypeFor[dto.UserLabel](),
-	"health.HealthResponse":                reflect.TypeFor[health.HealthResponse](),
-	"revisions.RevisionAssetDeltaResponse": reflect.TypeFor[revisions.RevisionAssetDeltaResponse](),
-	"revisions.RevisionAssetResponse":      reflect.TypeFor[revisions.RevisionAssetResponse](),
-	"revisions.RevisionComparisonResponse": reflect.TypeFor[revisions.RevisionComparisonResponse](),
-	"revisions.RevisionListResponse":       reflect.TypeFor[revisions.RevisionListResponse](),
-	"revisions.RevisionResponse":           reflect.TypeFor[revisions.RevisionResponse](),
-	"revisions.RevisionSnapshotResponse":   reflect.TypeFor[revisions.RevisionSnapshotResponse](),
-	"scopedread.LinkView":                  reflect.TypeFor[scopedread.LinkView](),
-	"scopedread.PageView":                  reflect.TypeFor[scopedread.PageView](),
-	"scopedread.TreeNodeView":              reflect.TypeFor[scopedread.TreeNodeView](),
+	"apikeys.APIKeyResponse":                 reflect.TypeFor[apikeys.APIKeyResponse](),
+	"apikeys.CreateAPIKeyRequest":            reflect.TypeFor[apikeys.CreateAPIKeyRequest](),
+	"apikeys.CreateAPIKeyResponse":           reflect.TypeFor[apikeys.CreateAPIKeyResponse](),
+	"assets.AssetListResponse":               reflect.TypeFor[assets.AssetListResponse](),
+	"assets.DeleteAssetResponse":             reflect.TypeFor[assets.DeleteAssetResponse](),
+	"assets.RenameAssetRequest":              reflect.TypeFor[assets.RenameAssetRequest](),
+	"assets.RenameAssetResponse":             reflect.TypeFor[assets.RenameAssetResponse](),
+	"assets.UploadAssetResponse":             reflect.TypeFor[assets.UploadAssetResponse](),
+	"dto.Backlink":                           reflect.TypeFor[dto.Backlink](),
+	"dto.BrokenLink":                         reflect.TypeFor[dto.BrokenLink](),
+	"dto.BrokenLinks":                        reflect.TypeFor[dto.BrokenLinks](),
+	"dto.ErrorDetail":                        reflect.TypeFor[dto.ErrorDetail](),
+	"dto.ErrorResponse":                      reflect.TypeFor[dto.ErrorResponse](),
+	"dto.IndexingStatus":                     reflect.TypeFor[dto.IndexingStatus](),
+	"dto.LegacyError":                        reflect.TypeFor[dto.LegacyError](),
+	"dto.LinkStatus":                         reflect.TypeFor[dto.LinkStatus](),
+	"dto.LinkStatusCounts":                   reflect.TypeFor[dto.LinkStatusCounts](),
+	"dto.OutgoingLink":                       reflect.TypeFor[dto.OutgoingLink](),
+	"dto.PropertyEntry":                      reflect.TypeFor[dto.PropertyEntry](),
+	"dto.PropertyKeyCount":                   reflect.TypeFor[dto.PropertyKeyCount](),
+	"dto.PropertyPage":                       reflect.TypeFor[dto.PropertyPage](),
+	"dto.SearchResult":                       reflect.TypeFor[dto.SearchResult](),
+	"dto.SearchResultItem":                   reflect.TypeFor[dto.SearchResultItem](),
+	"dto.SearchTagFacet":                     reflect.TypeFor[dto.SearchTagFacet](),
+	"dto.TagCount":                           reflect.TypeFor[dto.TagCount](),
+	"dto.TaggedPage":                         reflect.TypeFor[dto.TaggedPage](),
+	"dto.UserLabel":                          reflect.TypeFor[dto.UserLabel](),
+	"health.HealthResponse":                  reflect.TypeFor[health.HealthResponse](),
+	"revisions.RevisionAssetDeltaResponse":   reflect.TypeFor[revisions.RevisionAssetDeltaResponse](),
+	"revisions.RevisionAssetResponse":        reflect.TypeFor[revisions.RevisionAssetResponse](),
+	"revisions.RevisionComparisonResponse":   reflect.TypeFor[revisions.RevisionComparisonResponse](),
+	"revisions.RevisionListResponse":         reflect.TypeFor[revisions.RevisionListResponse](),
+	"revisions.RevisionResponse":             reflect.TypeFor[revisions.RevisionResponse](),
+	"revisions.RevisionSnapshotResponse":     reflect.TypeFor[revisions.RevisionSnapshotResponse](),
+	"scopedread.LinkView":                    reflect.TypeFor[scopedread.LinkView](),
+	"scopedread.PageView":                    reflect.TypeFor[scopedread.PageView](),
+	"scopedread.TreeNodeView":                reflect.TypeFor[scopedread.TreeNodeView](),
+	"usersettings.UpdateUserSettingsRequest": reflect.TypeFor[wikiusersettings.UpdateUserSettingsRequest](),
+	"usersettings.UserSettingsResponse":      reflect.TypeFor[wikiusersettings.UserSettingsResponse](),
 }
 
 // alwaysPresentJSONFields lists the JSON keys of a struct's fields without
