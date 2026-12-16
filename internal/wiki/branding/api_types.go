@@ -7,9 +7,14 @@ import (
 // ─── DTO types ───────────────────────────────────────────────────────────────
 
 // UpdateBrandingRequest is the body of PUT /api/branding.
+//
+// NotFoundContact carries omitempty only for the spec: swag runs with
+// --requiredByDefault, so the tag is what marks the field optional there.
+// Decoding treats an omitted field as empty either way.
 type UpdateBrandingRequest struct {
 	// SiteName is the name shown in the header and the browser title. The
-	// server rejects a blank name and one over the maximum site name length.
+	// server rejects a blank name, one over the maximum site name length, and
+	// control characters other than tab, newline and carriage return.
 	SiteName string `json:"siteName"`
 	// NotFoundContact is the contact line shown on the "page not found" page.
 	// Empty or omitted means no contact line.
@@ -31,22 +36,31 @@ type BrandingResponse struct {
 	NotFoundContact string `json:"notFoundContact"`
 	// BrandingConstraints lists the limits the server enforces, for
 	// validation in the client.
-	BrandingConstraints BrandingConstraintsResponse `json:"brandingConstraints"`
+	BrandingConstraints BrandingLimitsResponse `json:"brandingConstraints"`
 }
 
-// BrandingConstraintsResponse lists the limits for branding values and files.
-type BrandingConstraintsResponse struct {
+// BrandingLimitsResponse lists the limits for branding values and files.
+//
+// It is not called BrandingConstraintsResponse like the core type it is
+// mapped from: swag names a definition after its package and type name, and
+// internal/branding is a package of the same name, so the clash would give
+// this definition a long import-path name.
+type BrandingLimitsResponse struct {
 	// LogoExts are the allowed logo file extensions, sorted, with the dot.
 	LogoExts []string `json:"logoExts"`
 	// FaviconExts are the allowed favicon file extensions, sorted, with the dot.
 	FaviconExts []string `json:"faviconExts"`
-	// MaxLogoSize is the largest logo upload in bytes.
+	// MaxLogoSize is the size limit of a logo upload in bytes. It counts the
+	// whole multipart request body, framing included, so the file itself must
+	// be slightly smaller.
 	MaxLogoSize int64 `json:"maxLogoSize"`
-	// MaxFaviconSize is the largest favicon upload in bytes.
+	// MaxFaviconSize is the size limit of a favicon upload in bytes. It counts
+	// the whole multipart request body, framing included, so the file itself
+	// must be slightly smaller.
 	MaxFaviconSize int64 `json:"maxFaviconSize"`
-	// MaxSiteNameLength is the longest site name, in characters.
+	// MaxSiteNameLength is the longest site name, in bytes.
 	MaxSiteNameLength int `json:"maxSiteNameLength"`
-	// MaxNotFoundContactLength is the longest contact line, in characters.
+	// MaxNotFoundContactLength is the longest contact line, in bytes.
 	MaxNotFoundContactLength int `json:"maxNotFoundContactLength"`
 }
 
@@ -82,7 +96,7 @@ func newBrandingResponse(cfg *corebanding.BrandingConfigResponse) BrandingRespon
 		LogoFile:        cfg.LogoFile,
 		FaviconFile:     cfg.FaviconFile,
 		NotFoundContact: cfg.NotFoundContact,
-		BrandingConstraints: BrandingConstraintsResponse{
+		BrandingConstraints: BrandingLimitsResponse{
 			LogoExts:                 nonNilStrings(c.LogoExts),
 			FaviconExts:              nonNilStrings(c.FaviconExts),
 			MaxLogoSize:              c.MaxLogoSize,
