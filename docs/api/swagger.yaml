@@ -132,6 +132,119 @@ definitions:
     required:
     - file
     type: object
+  branding.BrandingLimitsResponse:
+    properties:
+      faviconExts:
+        description: FaviconExts are the allowed favicon file extensions, sorted,
+          with the dot.
+        items:
+          type: string
+        type: array
+      logoExts:
+        description: LogoExts are the allowed logo file extensions, sorted, with the
+          dot.
+        items:
+          type: string
+        type: array
+      maxFaviconSize:
+        description: |-
+          MaxFaviconSize is the size limit of a favicon upload in bytes. It counts
+          the whole multipart request body, framing included, so the file itself
+          must be slightly smaller.
+        type: integer
+      maxLogoSize:
+        description: |-
+          MaxLogoSize is the size limit of a logo upload in bytes. It counts the
+          whole multipart request body, framing included, so the file itself must
+          be slightly smaller.
+        type: integer
+      maxNotFoundContactLength:
+        description: MaxNotFoundContactLength is the longest contact line, in bytes.
+        type: integer
+      maxSiteNameLength:
+        description: MaxSiteNameLength is the longest site name, in bytes.
+        type: integer
+    required:
+    - faviconExts
+    - logoExts
+    - maxFaviconSize
+    - maxLogoSize
+    - maxNotFoundContactLength
+    - maxSiteNameLength
+    type: object
+  branding.BrandingResponse:
+    properties:
+      brandingConstraints:
+        allOf:
+        - $ref: '#/definitions/branding.BrandingLimitsResponse'
+        description: |-
+          BrandingConstraints lists the limits the server enforces, for
+          validation in the client.
+      faviconFile:
+        description: |-
+          FaviconFile is the file name of the favicon, served from
+          /branding/{filename}; empty when no favicon is set.
+        type: string
+      logoFile:
+        description: |-
+          LogoFile is the file name of the logo, served from /branding/{filename};
+          empty when no logo is set.
+        type: string
+      notFoundContact:
+        description: |-
+          NotFoundContact is the contact line shown on the "page not found" page;
+          empty when none is set. Always sent.
+        type: string
+      siteName:
+        description: SiteName is the name shown in the header and the browser title.
+        type: string
+    required:
+    - brandingConstraints
+    - faviconFile
+    - logoFile
+    - notFoundContact
+    - siteName
+    type: object
+  branding.DeleteBrandingFileResponse:
+    properties:
+      branding:
+        allOf:
+        - $ref: '#/definitions/branding.BrandingResponse'
+        description: Branding is the configuration after the delete.
+    required:
+    - branding
+    type: object
+  branding.UpdateBrandingRequest:
+    properties:
+      notFoundContact:
+        description: |-
+          NotFoundContact is the contact line shown on the "page not found" page.
+          Empty or omitted means no contact line.
+        type: string
+      siteName:
+        description: |-
+          SiteName is the name shown in the header and the browser title. The
+          server rejects a blank name, one over the maximum site name length, and
+          control characters other than tab, newline and carriage return.
+        type: string
+    required:
+    - siteName
+    type: object
+  branding.UploadBrandingFileResponse:
+    properties:
+      branding:
+        allOf:
+        - $ref: '#/definitions/branding.BrandingResponse'
+        description: Branding is the configuration after the upload.
+      path:
+        description: |-
+          Path is the stored file's name, for example logo.png; the file is
+          served from /branding/{filename}.
+        type: string
+    required:
+    - branding
+    - path
+    type: object
   dto.Backlink:
     properties:
       broken:
@@ -850,6 +963,341 @@ paths:
       summary: Revoke an API key
       tags:
       - apikeys
+  /branding:
+    get:
+      description: 'Returns the site name, the logo and favicon file names (empty
+        when not set), the contact line of the not-found page and the limits the server
+        enforces (brandingConstraints). No authentication needed; the login page reads
+        it. The response includes notFoundContact because the not-found page shows
+        it to everyone. Global middleware can still reject a request before the handler
+        runs: 401 for an invalid, revoked or expired API key (only when API-key management
+        is enabled) or for an identity asserted by a trusted reverse proxy that LeafWiki
+        rejects (only when reverse-proxy authentication is enabled), and 429 when
+        API-key attempts are throttled.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The current branding
+          schema:
+            $ref: '#/definitions/branding.BrandingResponse'
+        "401":
+          description: Invalid, revoked or expired API key (when API-key management
+            is enabled), or a rejected trusted-proxy identity (when reverse-proxy
+            authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: Reading the branding failed (code branding_config_unavailable)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "503":
+          description: The API-key store is unavailable during a live restore (when
+            API-key management is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+      summary: Get the branding
+      tags:
+      - branding
+    put:
+      consumes:
+      - application/json
+      description: |-
+        A full replace of the editable fields: both fields are trimmed of surrounding whitespace before they are checked and stored. siteName is required and must not be blank (after trimming) or longer than brandingConstraints.maxSiteNameLength (default 100); control characters other than tab, newline and carriage return are rejected. notFoundContact is optional; omitting it (or sending null or "") clears the contact line shown on the not-found page. It must be a single line (no newline or carriage return), at most brandingConstraints.maxNotFoundContactLength (default 200), and free of control characters other than tab. Both limits count bytes, not characters. Answers 200 with the updated branding.
+        Access: admin only (session cookie, API key or reverse-proxy identity; an API key acts with the lesser of its own and its owner's role); public access does not open it: anonymous callers get 401 also when public access is on, and an editor or viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. When authentication is disabled (--disable-auth), every branding write answers 403.
+      parameters:
+      - description: The site name and the optional contact line
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/branding.UpdateBrandingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The updated branding
+          schema:
+            $ref: '#/definitions/branding.BrandingResponse'
+        "400":
+          description: 'The body is missing or not valid JSON, or a field has the
+            wrong type (code branding_invalid_payload): an ErrorResponse. A siteName
+            that is blank after trimming, too long or has control characters, or a
+            notFoundContact that is too long, spans several lines or has control characters,
+            answers the validation shape instead (dto.ValidationErrorResponse): error
+            is the string validation_error and fields lists one object with field
+            and message per invalid field. Swagger 2.0 cannot express this alternative,
+            so the schema is a broad object.'
+          schema:
+            type: object
+        "401":
+          description: No valid session (also when public access is on), an invalid,
+            revoked or expired API key (when API-key management is enabled), or a
+            rejected trusted-proxy identity (when reverse-proxy authentication is
+            enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: The caller is not an admin, or sent a cookie session without
+            a matching CSRF token, or authentication is disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Saving failed (code branding_update_failed) or reading the
+            saved branding back failed (code branding_config_unavailable): the body
+            is an ErrorResponse. Authentication middleware failures return a LegacyError
+            instead. Swagger 2.0 cannot express this alternative, so the schema is
+            a broad object.'
+          schema:
+            type: object
+        "503":
+          description: Writes are blocked while a live restore runs (an ErrorResponse),
+            or the API-key store is unavailable during one (a LegacyError, when API-key
+            management is enabled). Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update the branding
+      tags:
+      - branding
+  /branding/favicon:
+    delete:
+      description: |-
+        Deletes the stored favicon file and clears it in the branding, then answers 200 with the updated branding. It answers 200 also when nothing is set.
+        Access: admin only (session cookie, API key or reverse-proxy identity; an API key acts with the lesser of its own and its owner's role); public access does not open it: anonymous callers get 401 also when public access is on, and an editor or viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. When authentication is disabled (--disable-auth), every branding write answers 403.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The updated branding
+          schema:
+            $ref: '#/definitions/branding.DeleteBrandingFileResponse'
+        "401":
+          description: No valid session (also when public access is on), an invalid,
+            revoked or expired API key (when API-key management is enabled), or a
+            rejected trusted-proxy identity (when reverse-proxy authentication is
+            enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: The caller is not an admin, or sent a cookie session without
+            a matching CSRF token, or authentication is disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Deleting failed (code branding_favicon_delete_failed) or reading
+            the branding back failed (code branding_config_unavailable): the body
+            is an ErrorResponse. Authentication middleware failures return a LegacyError
+            instead. Swagger 2.0 cannot express this alternative, so the schema is
+            a broad object.'
+          schema:
+            type: object
+        "503":
+          description: Writes are blocked while a live restore runs (an ErrorResponse),
+            or the API-key store is unavailable during one (a LegacyError, when API-key
+            management is enabled). Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove the favicon
+      tags:
+      - branding
+    post:
+      consumes:
+      - multipart/form-data
+      description: |-
+        Stores one file, sent as the multipart form field "file", as favicon.EXT (EXT is the lower-case extension of the uploaded name), replacing the previous favicon, and answers 200 (not 201) with the updated branding and the stored file name in path; the file is served under /branding/{path}. The allowed extensions and the size limit are in brandingConstraints of the branding (faviconExts and maxFaviconSize; by default png, gif, ico and webp, 1 MiB); a file with another extension answers 400 branding_favicon_invalid_type. The limit counts the whole request body, multipart framing included, so the file itself must be slightly smaller; a body over it answers 413 branding_favicon_too_large. A body that is not valid multipart (JSON, empty, a multipart type without boundary) answers 413 branding_favicon_too_large as well; a valid multipart body without a "file" part answers 400 branding_favicon_missing.
+        Access: admin only (session cookie, API key or reverse-proxy identity; an API key acts with the lesser of its own and its owner's role); public access does not open it: anonymous callers get 401 also when public access is on, and an editor or viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. When authentication is disabled (--disable-auth), every branding write answers 403.
+      parameters:
+      - description: The favicon image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The updated branding and the stored file name
+          schema:
+            $ref: '#/definitions/branding.UploadBrandingFileResponse'
+        "400":
+          description: The extension is not allowed (code branding_favicon_invalid_type),
+            or a valid multipart body has no file part (code branding_favicon_missing)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "401":
+          description: No valid session (also when public access is on), an invalid,
+            revoked or expired API key (when API-key management is enabled), or a
+            rejected trusted-proxy identity (when reverse-proxy authentication is
+            enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: The caller is not an admin, or sent a cookie session without
+            a matching CSRF token, or authentication is disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "413":
+          description: The body exceeds the limit, or is not valid multipart (code
+            branding_favicon_too_large)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Reading the limits failed (code branding_internal_error),
+            storing failed (code branding_favicon_upload_failed), or reading the stored
+            branding back failed (code branding_config_unavailable): the body is an
+            ErrorResponse. Authentication middleware failures return a LegacyError
+            instead. Swagger 2.0 cannot express this alternative, so the schema is
+            a broad object.'
+          schema:
+            type: object
+        "503":
+          description: Writes are blocked while a live restore runs (an ErrorResponse),
+            or the API-key store is unavailable during one (a LegacyError, when API-key
+            management is enabled). Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Upload the favicon
+      tags:
+      - branding
+  /branding/logo:
+    delete:
+      description: |-
+        Deletes the stored logo file and clears it in the branding, then answers 200 with the updated branding. It answers 200 also when nothing is set.
+        Access: admin only (session cookie, API key or reverse-proxy identity; an API key acts with the lesser of its own and its owner's role); public access does not open it: anonymous callers get 401 also when public access is on, and an editor or viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. When authentication is disabled (--disable-auth), every branding write answers 403.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The updated branding
+          schema:
+            $ref: '#/definitions/branding.DeleteBrandingFileResponse'
+        "401":
+          description: No valid session (also when public access is on), an invalid,
+            revoked or expired API key (when API-key management is enabled), or a
+            rejected trusted-proxy identity (when reverse-proxy authentication is
+            enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: The caller is not an admin, or sent a cookie session without
+            a matching CSRF token, or authentication is disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Deleting failed (code branding_logo_delete_failed) or reading
+            the branding back failed (code branding_config_unavailable): the body
+            is an ErrorResponse. Authentication middleware failures return a LegacyError
+            instead. Swagger 2.0 cannot express this alternative, so the schema is
+            a broad object.'
+          schema:
+            type: object
+        "503":
+          description: Writes are blocked while a live restore runs (an ErrorResponse),
+            or the API-key store is unavailable during one (a LegacyError, when API-key
+            management is enabled). Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove the logo
+      tags:
+      - branding
+    post:
+      consumes:
+      - multipart/form-data
+      description: |-
+        Stores one file, sent as the multipart form field "file", as logo.EXT (EXT is the lower-case extension of the uploaded name), replacing the previous logo, and answers 200 (not 201) with the updated branding and the stored file name in path; the file is served under /branding/{path}. The allowed extensions and the size limit are in brandingConstraints of the branding (logoExts and maxLogoSize; by default png, jpg, jpeg and webp, 1 MiB); a file with another extension answers 400 branding_logo_invalid_type. The limit counts the whole request body, multipart framing included, so the file itself must be slightly smaller; a body over it answers 413 branding_logo_too_large. A body that is not valid multipart (JSON, empty, a multipart type without boundary) answers 413 branding_logo_too_large as well; a valid multipart body without a "file" part answers 400 branding_logo_missing.
+        Access: admin only (session cookie, API key or reverse-proxy identity; an API key acts with the lesser of its own and its owner's role); public access does not open it: anonymous callers get 401 also when public access is on, and an editor or viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. When authentication is disabled (--disable-auth), every branding write answers 403.
+      parameters:
+      - description: The logo image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The updated branding and the stored file name
+          schema:
+            $ref: '#/definitions/branding.UploadBrandingFileResponse'
+        "400":
+          description: The extension is not allowed (code branding_logo_invalid_type),
+            or a valid multipart body has no file part (code branding_logo_missing)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "401":
+          description: No valid session (also when public access is on), an invalid,
+            revoked or expired API key (when API-key management is enabled), or a
+            rejected trusted-proxy identity (when reverse-proxy authentication is
+            enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: The caller is not an admin, or sent a cookie session without
+            a matching CSRF token, or authentication is disabled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "413":
+          description: The body exceeds the limit, or is not valid multipart (code
+            branding_logo_too_large)
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: 'Reading the limits failed (code branding_internal_error),
+            storing failed (code branding_logo_upload_failed), or reading the stored
+            branding back failed (code branding_config_unavailable): the body is an
+            ErrorResponse. Authentication middleware failures return a LegacyError
+            instead. Swagger 2.0 cannot express this alternative, so the schema is
+            a broad object.'
+          schema:
+            type: object
+        "503":
+          description: Writes are blocked while a live restore runs (an ErrorResponse),
+            or the API-key store is unavailable during one (a LegacyError, when API-key
+            management is enabled). Swagger 2.0 cannot express this alternative, so
+            the schema is a broad object.
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Upload the logo
+      tags:
+      - branding
   /health:
     get:
       description: 'Public liveness and readiness probe; no authentication is required

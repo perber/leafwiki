@@ -58,14 +58,6 @@ var undocumentedAPIRouteLiteral = map[string]string{
 	// revisions (internal/wiki/revisions)
 	"POST /api/pages/{id}/revisions/{revisionId}/restore": "revisions: returns dto.Page, documented with pages (PR 10 of #1661)",
 
-	// branding (internal/wiki/branding)
-	"GET /api/branding":            "branding: pending package documentation",
-	"PUT /api/branding":            "branding: pending package documentation",
-	"POST /api/branding/favicon":   "branding: pending package documentation",
-	"DELETE /api/branding/favicon": "branding: pending package documentation",
-	"POST /api/branding/logo":      "branding: pending package documentation",
-	"DELETE /api/branding/logo":    "branding: pending package documentation",
-
 	// avatar (internal/wiki/avatar)
 	"POST /api/user/avatar":   "avatar: pending package documentation",
 	"DELETE /api/user/avatar": "avatar: pending package documentation",
