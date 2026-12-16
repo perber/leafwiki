@@ -1,6 +1,6 @@
 // Package sharing owns share links (#1252): a random token that lets someone
 // without an account read one page, or a page and its subtree. This package
-// creates, revokes and resolves links. What a resolved link may read is
+// creates, lists, revokes and resolves links. What a resolved link may read is
 // decided by internal/scopedread (ADR-0015); the token never leaves this
 // package and the HTTP layer above it.
 package sharing
@@ -33,8 +33,8 @@ type ShareLink struct {
 	tokenHash string
 }
 
-// expired reports whether the link has an expiry at or before now.
-func (l *ShareLink) expired(now time.Time) bool {
+// Expired reports whether the link has an expiry at or before now.
+func (l *ShareLink) Expired(now time.Time) bool {
 	return l.ExpiresAt != nil && !now.Before(*l.ExpiresAt)
 }
 
@@ -56,6 +56,12 @@ type CreateShareLinkInput struct {
 	IncludeDescendants bool
 	ExpiresAt          *time.Time // nil = never expires; must be in the future
 	CreatedBy          string
+}
+
+// RevokeShareLinkInput is the input for ShareLinkService.Revoke.
+type RevokeShareLinkInput struct {
+	ID        string
+	RevokedBy string // user ID of the editor or admin who revokes it, for the log
 }
 
 // ShareLinkService manages share links on top of a ShareLinkStore.
@@ -125,16 +131,28 @@ func (s *ShareLinkService) Create(ctx context.Context, in CreateShareLinkInput) 
 	return link, token, nil
 }
 
-// Revoke deletes the link id. The next Resolve of its token fails.
-func (s *ShareLinkService) Revoke(ctx context.Context, id string) error {
-	removed, err := s.store.Delete(ctx, id)
+// ListByPage returns the links of pageID, newest first, expired ones
+// included. Tokens are never returned again.
+func (s *ShareLinkService) ListByPage(ctx context.Context, pageID string) ([]*ShareLink, error) {
+	return s.store.ListByPage(ctx, pageID)
+}
+
+// ListAll returns every link, newest first, expired ones and links to pages
+// that no longer exist included.
+func (s *ShareLinkService) ListAll(ctx context.Context) ([]*ShareLink, error) {
+	return s.store.ListAll(ctx)
+}
+
+// Revoke deletes the link in.ID. The next Resolve of its token fails.
+func (s *ShareLinkService) Revoke(ctx context.Context, in RevokeShareLinkInput) error {
+	removed, err := s.store.Delete(ctx, in.ID)
 	if err != nil {
 		return err
 	}
 	if !removed {
 		return errShareLinkNotFound()
 	}
-	s.log.Info("share link revoked", "shareID", id)
+	s.log.Info("share link revoked", "shareID", in.ID, "revokedBy", in.RevokedBy)
 	return nil
 }
 
@@ -151,7 +169,7 @@ func (s *ShareLinkService) Resolve(ctx context.Context, token string) (*Grant, e
 	if err != nil {
 		return nil, err
 	}
-	if link.expired(s.now()) || link.PageID == "" || link.PageID == treeRootID { // e.g. from a hostile restored snapshot
+	if link.Expired(s.now()) || link.PageID == "" || link.PageID == treeRootID { // e.g. from a hostile restored snapshot
 		return nil, errShareLinkNotFound()
 	}
 	return &Grant{ShareID: link.ID, PageID: link.PageID, IncludeDescendants: link.IncludeDescendants}, nil
