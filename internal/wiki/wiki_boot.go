@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/perber/wiki/internal/avatar"
 	"github.com/perber/wiki/internal/branding"
@@ -173,17 +174,25 @@ func (w *Wiki) initUserSettingsService() error {
 	return nil
 }
 
-// initShareLinks opens share_links.db only when the experimental share links
-// feature (#1252) is enabled. Needs the tree from initCoreServices.
+// shareLinkViewFlushInterval is how often counted share link views are
+// stored; a crash loses at most this much (ADR-0028).
+const shareLinkViewFlushInterval = time.Minute
+
+// initShareLinks opens share_links.db unless share links (#1252) are pinned
+// off: a runtime switch can be turned on at any time, so the store exists
+// while it is off. Needs the tree from initCoreServices.
 func (w *Wiki) initShareLinks(options *WikiOptions) error {
-	if !options.EnableShareLinks {
+	sw := options.ShareLinks
+	if sw == nil || (sw.EnvManaged() && !sw.Enabled()) {
 		return nil
 	}
 	store, err := sharing.NewShareLinkStore(w.storageDir, w.log)
 	if err != nil {
 		return fmt.Errorf("failed to init share links store: %w", err)
 	}
-	w.shareLinks = sharing.NewShareLinkService(store, w.tree, w.log)
+	views := sharing.NewViewRecorder(store, shareLinkViewFlushInterval, w.log)
+	w.shareLinks = sharing.NewShareLinkService(store, w.tree, sw, views, w.log)
+	w.shareLinksSwitch = sw
 	return nil
 }
 

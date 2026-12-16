@@ -21,6 +21,11 @@ type scopedPageReader interface {
 	Page(ctx context.Context, scope scopedread.ReadScope, id string) (*scopedread.PageView, error)
 }
 
+// viewRecorder counts a view of a link. *sharing.ShareLinkService implements it.
+type viewRecorder interface {
+	RecordView(linkID string)
+}
+
 // scopedTreeReader reads the navigation inside a scope. *scopedread.TreeReader
 // implements it.
 type scopedTreeReader interface {
@@ -68,19 +73,22 @@ type GetSharedPageOutput struct {
 
 // GetSharedPageUseCase reads a page through a share link: the token resolves
 // to a grant, the grant becomes the read scope (ADR-0015), and the page is
-// read through that scope only.
+// read through that scope only. Each page read is one view of the link;
+// tree and asset reads are not (ADR-0028).
 type GetSharedPageUseCase struct {
 	links linkResolver
 	pages scopedPageReader
+	views viewRecorder
 }
 
 // NewGetSharedPageUseCase constructs a GetSharedPageUseCase.
-func NewGetSharedPageUseCase(links linkResolver, pages scopedPageReader) *GetSharedPageUseCase {
-	return &GetSharedPageUseCase{links: links, pages: pages}
+func NewGetSharedPageUseCase(links linkResolver, pages scopedPageReader, views viewRecorder) *GetSharedPageUseCase {
+	return &GetSharedPageUseCase{links: links, pages: pages, views: views}
 }
 
-// Execute returns the page, or share_link_not_found for an unknown, expired or
-// revoked link and for a page outside the link's scope alike.
+// Execute returns the page and counts a view, or share_link_not_found for an
+// unknown, expired or revoked link and for a page outside the link's scope
+// alike, without counting.
 func (uc *GetSharedPageUseCase) Execute(ctx context.Context, in GetSharedPageInput) (*GetSharedPageOutput, error) {
 	grant, scope, err := resolveScope(ctx, uc.links, in.Token)
 	if err != nil {
@@ -94,6 +102,7 @@ func (uc *GetSharedPageUseCase) Execute(ctx context.Context, in GetSharedPageInp
 	if err != nil {
 		return nil, scopedReadError(grant, "page", err)
 	}
+	uc.views.RecordView(grant.ShareID)
 	return &GetSharedPageOutput{Page: page}, nil
 }
 

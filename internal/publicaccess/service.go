@@ -3,16 +3,17 @@
 //
 // It has two modes, chosen once at construction, mirroring the env- vs
 // settings-managed split internal/backup uses for git backup. Both are
-// carried as a single settings.Value[fileConfig]:
+// carried as a single settings.Toggle:
 //
-//   - env-managed (NewEnvManaged): a settings.Fixed value pinned by
+//   - env-managed (NewEnvManaged): a fixed toggle pinned by
 //     --public-access / LEAFWIKI_PUBLIC_ACCESS, or forced true by
 //     --disable-auth. Enabled() returns that fixed value, SetEnabled always
 //     fails with ErrCodeEnvManaged, and no file is ever touched. The Settings
 //     UI shows a status-only view for these instances.
-//   - settings-managed (NewSettingsManaged): a settings.Managed value living
-//     in <storageDir>/public-access.json that an admin can toggle at runtime
-//     with no restart. A missing file means disabled.
+//   - settings-managed (NewSettingsManaged): a file-backed toggle living in
+//     <storageDir>/public-access.json ({"enabled": …}, mode 0600) that an
+//     admin can toggle at runtime with no restart. A missing file means
+//     disabled.
 package publicaccess
 
 import (
@@ -23,53 +24,50 @@ import (
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
 )
 
-// fileConfig is the on-disk shape of public-access.json. Deliberately a
-// single field so future runtime-toggleable options get their own file
-// rather than accreting here.
-type fileConfig struct {
-	Enabled bool `json:"enabled"`
-}
+// configFile is the public-access file in the data directory. The name is
+// part of the snapshot format, so it must not change.
+const configFile = "public-access.json"
 
 // Service is the process-wide holder of the current public-access flag. All
-// methods are safe for concurrent use — the underlying settings.Value
-// provides the locking (settings.Managed) or is immutable (settings.Fixed).
+// methods are safe for concurrent use — settings.Toggle provides the locking.
+// Service only adds the localized errors the HTTP layer maps.
 type Service struct {
-	val settings.Value[fileConfig]
+	toggle *settings.Toggle
 }
 
 // NewEnvManaged returns a Service pinned to enabled; SetEnabled/Reload are
 // inert. Used when --public-access / LEAFWIKI_PUBLIC_ACCESS is set or
 // --disable-auth forces public mode on.
 func NewEnvManaged(enabled bool) *Service {
-	return &Service{val: settings.NewFixed(fileConfig{Enabled: enabled})}
+	return &Service{toggle: settings.NewFixedToggle(enabled)}
 }
 
 // NewSettingsManaged returns a Service whose flag is read from (and written
 // back to) <storageDir>/public-access.json. The initial value is whatever the
 // file currently holds; a missing file means disabled.
 func NewSettingsManaged(storageDir string) (*Service, error) {
-	st, err := settings.New(storageDir, "public-access.json", 0o600, fileConfig{}, nil)
+	toggle, err := settings.NewToggle(storageDir, configFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read public-access config: %w", err)
 	}
-	return &Service{val: settings.Managed[fileConfig]{Store: st}}, nil
+	return &Service{toggle: toggle}, nil
 }
 
 // Enabled reports whether anonymous read access is currently allowed.
 func (s *Service) Enabled() bool {
-	return s.val.Get().Enabled
+	return s.toggle.Enabled()
 }
 
 // EnvManaged reports whether the flag is pinned by environment configuration
 // (and therefore read-only in the Settings UI). Immutable after construction.
 func (s *Service) EnvManaged() bool {
-	return s.val.EnvManaged()
+	return s.toggle.EnvManaged()
 }
 
 // SetEnabled persists a new value and updates the in-memory cache. It returns
 // a *LocalizedError with code ErrCodeEnvManaged on an env-managed instance.
 func (s *Service) SetEnabled(enabled bool) error {
-	switch err := s.val.Put(fileConfig{Enabled: enabled}); {
+	switch err := s.toggle.Set(enabled); {
 	case errors.Is(err, settings.ErrEnvManaged):
 		return errEnvManaged()
 	case err != nil:
@@ -87,7 +85,7 @@ func (s *Service) SetEnabled(enabled bool) error {
 // restore swaps in a different data dir. A no-op (nil) for env-managed
 // instances, which have no file.
 func (s *Service) Reload() error {
-	if err := s.val.Reload(); err != nil {
+	if err := s.toggle.Reload(); err != nil {
 		return fmt.Errorf("failed to reload public-access config: %w", err)
 	}
 	return nil

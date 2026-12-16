@@ -12,10 +12,9 @@
 //   - secrets at rest (internal/backup's git-backup.json is the only one
 //     that encrypts fields, via a SecretBox keyed from the JWT secret — its
 //     ConfigStore keeps its own Load/Save rather than using Store[T])
-//   - the env-managed vs settings-managed split (internal/publicaccess and
-//     internal/backup each implement this today with a bool field + nil
-//     store guard; there is no second concrete consumer of a generic
-//     wrapper for it yet)
+//   - error mapping: Value (and Toggle, its boolean on/off form, see
+//     toggle.go) carry the env-managed vs settings-managed split, but each
+//     feature maps ErrEnvManaged to its own LocalizedError code
 package settings
 
 import (

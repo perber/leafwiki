@@ -6,40 +6,48 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/perber/wiki/internal/core/settings"
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
 	"github.com/perber/wiki/internal/sharing"
 	"github.com/perber/wiki/internal/wiki"
 )
 
-// sharesFixture is a wiki with share links on and this tree:
+// sharesFixture is a wiki with the share links switch on and this tree:
 //
 //	customer (section)
 //	└── contract
 //	internal
 type sharesFixture struct {
-	w        *wiki.Wiki
-	router   *httpinternal.Router
-	customer string
-	contract string
-	internal string
+	w          *wiki.Wiki
+	router     *httpinternal.Router
+	shareLinks *settings.Toggle
+	storageDir string
+	customer   string
+	contract   string
+	internal   string
 }
 
 func newSharesFixture(t *testing.T) *sharesFixture {
 	t.Helper()
+	storageDir := t.TempDir()
+	sw := switchedOnShareLinks(t, storageDir)
 	w, err := wiki.NewWiki(&wiki.WikiOptions{
-		StorageDir:          t.TempDir(),
+		StorageDir:          storageDir,
 		AdminPassword:       "adminpassword",
 		JWTSecret:           "secretkey",
 		AccessTokenTimeout:  15 * time.Minute,
 		RefreshTokenTimeout: 7 * 24 * time.Hour,
-		EnableShareLinks:    true,
+		ShareLinks:          sw,
 	})
 	if err != nil {
 		t.Fatalf("NewWiki: %v", err)
@@ -51,7 +59,7 @@ func newSharesFixture(t *testing.T) *sharesFixture {
 	customer := createPageViaAPI(t, router, "Customer", "customer", nil, &section)
 	contract := createPageViaAPI(t, router, "Contract", "contract", &customer.ID, nil)
 	internal := createPageViaAPI(t, router, "Internal", "internal", nil, nil)
-	return &sharesFixture{w: w, router: router, customer: customer.ID, contract: contract.ID, internal: internal.ID}
+	return &sharesFixture{w: w, router: router, shareLinks: sw, storageDir: storageDir, customer: customer.ID, contract: contract.ID, internal: internal.ID}
 }
 
 func (f *sharesFixture) link(t *testing.T, pageID string, includeDescendants bool) string {
@@ -116,6 +124,110 @@ func TestShares_GetSharedPage_ServesTheLinkScope(t *testing.T) {
 	}
 }
 
+// A view is a page read through a link, the shared page or one by ID; tree
+// and asset reads, pages outside the link, unknown links, HEAD requests and
+// reads while switched off (throttled or not) count nothing (ADR-0028). Closing the service stores the views.
+func TestShares_Reads_CountOnlyPageReadsAsViews(t *testing.T) {
+	f := newSharesFixture(t)
+	uploadAssetViaAPI(t, f.router, f.customer, "logo.png", "customer logo")
+	// throttled has used up its failed lookups; a success resets them, so
+	// its rows stay in this order.
+	const throttled = "203.0.113.7:1000"
+	for i := 0; i < 20; i++ {
+		f.get("/api/shared/not-a-token/page", throttled)
+	}
+	tests := []struct {
+		name        string
+		method      string // "" = GET
+		client      string // remote address, "" = the default
+		path        func(f *sharesFixture) string
+		switchedOff bool
+		wantStatus  int
+		wantViews   int64
+	}{
+		{name: "the shared page", path: func(*sharesFixture) string { return "/page" }, wantStatus: http.StatusOK, wantViews: 1},
+		{name: "a subpage by id", path: func(f *sharesFixture) string { return "/pages/" + f.contract }, wantStatus: http.StatusOK, wantViews: 1},
+		{name: "the tree", path: func(*sharesFixture) string { return "/tree" }, wantStatus: http.StatusOK},
+		{name: "an asset", path: func(f *sharesFixture) string { return "/assets/" + f.customer + "/logo.png" }, wantStatus: http.StatusOK},
+		{name: "a page outside the link", path: func(f *sharesFixture) string { return "/pages/" + f.internal }, wantStatus: http.StatusNotFound},
+		{name: "the shared page while switched off", path: func(*sharesFixture) string { return "/page" }, switchedOff: true, wantStatus: http.StatusNotFound},
+		{name: "HEAD of the shared page", method: http.MethodHead, path: func(*sharesFixture) string { return "/page" }, wantStatus: http.StatusNotFound},
+		{name: "HEAD of a subpage by id", method: http.MethodHead, path: func(f *sharesFixture) string { return "/pages/" + f.contract }, wantStatus: http.StatusNotFound},
+		{name: "the shared page from a throttled client while switched off", client: throttled, path: func(*sharesFixture) string { return "/page" }, switchedOff: true, wantStatus: http.StatusTooManyRequests},
+		{name: "the shared page from a throttled client", client: throttled, path: func(*sharesFixture) string { return "/page" }, wantStatus: http.StatusOK, wantViews: 1},
+	}
+	linkIDs, tokens := make([]string, len(tests)), make([]string, len(tests))
+	for i, tc := range tests {
+		tokens[i] = f.link(t, f.customer, true)
+		grant, err := f.w.ShareLinkService().Resolve(context.Background(), tokens[i])
+		if err != nil {
+			t.Fatalf("%s: Resolve: %v", tc.name, err)
+		}
+		linkIDs[i] = grant.ShareID
+	}
+	// The switch is written only when a row changes it: a burst of atomic
+	// renames of share-links.json can fail on Windows ("Access is denied").
+	on := true
+	for i, tc := range tests {
+		if on == tc.switchedOff {
+			on = !tc.switchedOff
+			if err := f.shareLinks.Set(on); err != nil {
+				t.Fatalf("%s: switch: %v", tc.name, err)
+			}
+		}
+		token := tokens[i]
+		method := tc.method
+		if method == "" {
+			method = http.MethodGet
+		}
+		req := httptest.NewRequest(method, "/api/shared/"+token+tc.path(f), nil)
+		if tc.client != "" {
+			req.RemoteAddr = tc.client
+		}
+		rec := httptest.NewRecorder()
+		f.router.ServeHTTP(rec, req)
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("%s: status = %d %s, want %d", tc.name, rec.Code, rec.Body.String(), tc.wantStatus)
+		}
+	}
+	if !on {
+		if err := f.shareLinks.Set(true); err != nil {
+			t.Fatalf("switch on: %v", err)
+		}
+	}
+	if rec := f.get("/api/shared/lws_"+strings.Repeat("A", 43)+"/page", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown link: status = %d, want 404", rec.Code)
+	}
+	if err := f.w.ShareLinkService().Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	store, err := sharing.NewShareLinkStore(f.storageDir, nil)
+	if err != nil {
+		t.Fatalf("NewShareLinkStore: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	listed, err := store.ListAllWithStats(context.Background())
+	if err != nil {
+		t.Fatalf("ListAllWithStats: %v", err)
+	}
+	views, total := map[string]int64{}, int64(0)
+	for _, l := range listed {
+		views[l.ID] = l.Views
+		total += l.Views
+	}
+	if total != 3 {
+		t.Errorf("views over all links = %d, want the 3 page reads", total)
+	}
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := views[linkIDs[i]]; got != tc.wantViews {
+				t.Errorf("views = %d, want %d", got, tc.wantViews)
+			}
+		})
+	}
+}
+
 // Every way of not getting a page answers with the same status and body, so
 // a link holder can't tell an unknown link from a page outside the link.
 func TestShares_GetSharedPage_AnswersUniformNotFound(t *testing.T) {
@@ -163,7 +275,7 @@ func revokeByToken(t *testing.T, f *sharesFixture, token string) error {
 	if err != nil {
 		return err
 	}
-	return f.w.ShareLinkService().Revoke(context.Background(), grant.ShareID)
+	return f.w.ShareLinkService().Revoke(context.Background(), sharing.RevokeShareLinkInput{ID: grant.ShareID, RevokedBy: "admin"})
 }
 
 func TestShares_GetSharedPage_StoreUnavailableDuringRestore(t *testing.T) {
@@ -205,7 +317,7 @@ func TestShares_GetSharedPage_LimitsFailedLookupsPerClient(t *testing.T) {
 	}
 }
 
-func TestShares_Routes_AbsentWhenShareLinksAreOff(t *testing.T) {
+func TestShares_Routes_AbsentWhenShareLinksArePinnedOff(t *testing.T) {
 	w := createWikiTestInstance(t)
 	t.Cleanup(func() { _ = w.Close() })
 	router := newTestRouter(w, nil)
@@ -214,7 +326,53 @@ func TestShares_Routes_AbsentWhenShareLinksAreOff(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/shared/lws_"+strings.Repeat("A", 43)+"/page", nil))
 
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 with share links off", rec.Code)
+		t.Fatalf("status = %d, want 404 with share links pinned off", rec.Code)
+	}
+}
+
+// Switched off, a valid link answers every shared read exactly like an
+// unknown token: same status, body and headers, so the switch is no oracle
+// for which links exist (AC-L5). Switched back on, it works again.
+func TestShares_Routes_SwitchedOffAnswerLikeAnUnknownToken(t *testing.T) {
+	f := newSharesFixture(t)
+	uploadAssetViaAPI(t, f.router, f.customer, "logo.png", "shared logo")
+	valid := f.link(t, f.customer, true)
+	unknown := "lws_" + strings.Repeat("A", 43)
+	paths := map[string]string{
+		"root page":    "/page",
+		"page by id":   "/pages/" + f.customer,
+		"tree":         "/tree",
+		"page's asset": "/assets/" + f.customer + "/logo.png",
+	}
+
+	if err := f.shareLinks.Set(false); err != nil {
+		t.Fatalf("switch share links off: %v", err)
+	}
+	client := 0
+	get := func(token, path string) *httptest.ResponseRecorder {
+		client++
+		return f.get("/api/shared/"+token+path, fmt.Sprintf("192.0.2.%d:1000", client))
+	}
+	for name, path := range paths {
+		t.Run(name, func(t *testing.T) {
+			got, want := get(valid, path), get(unknown, path)
+			if got.Code != http.StatusNotFound || got.Code != want.Code || got.Body.String() != want.Body.String() {
+				t.Fatalf("switched off = %d %s, want the unknown token's 404 %s", got.Code, got.Body.String(), want.Body.String())
+			}
+			if !reflect.DeepEqual(got.Header(), want.Header()) {
+				t.Errorf("headers = %v, want the unknown token's %v", got.Header(), want.Header())
+			}
+			assertCapabilityHeaders(t, got)
+		})
+	}
+
+	if err := f.shareLinks.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
+	for name, path := range paths {
+		if rec := get(valid, path); rec.Code != http.StatusOK {
+			t.Errorf("%s switched back on = %d, want 200: %s", name, rec.Code, rec.Body.String())
+		}
 	}
 }
 
@@ -622,5 +780,178 @@ func TestShares_GetSharedAsset_FailuresCountTowardsTheLimit(t *testing.T) {
 	}
 	if rec := f.get(failures[0], client); rec.Code != http.StatusTooManyRequests {
 		t.Errorf("21st failure = %d, want 429", rec.Code)
+	}
+}
+
+// Switched off, no variant of a shared request tells a valid link from an
+// unknown one: other methods, trailing slashes, case, conditional and range
+// headers and odd asset names all get the unknown token's answer.
+func TestShares_RequestVariantsSwitchedOff_AnswerLikeAnUnknownToken(t *testing.T) {
+	f := newSharesFixture(t)
+	uploadAssetViaAPI(t, f.router, f.customer, "logo.png", "shared logo")
+	valid := f.link(t, f.customer, true)
+	unknown := "lws_" + strings.Repeat("A", 43)
+	if err := f.shareLinks.Set(false); err != nil {
+		t.Fatalf("switch share links off: %v", err)
+	}
+	tests := []struct {
+		name   string
+		method string
+		path   string // after /api/shared/<token>
+		header map[string]string
+	}{
+		{name: "HEAD on the page", method: http.MethodHead, path: "/page"},
+		{name: "OPTIONS on the page", method: http.MethodOptions, path: "/page"},
+		{name: "POST on the page", method: http.MethodPost, path: "/page"},
+		{name: "trailing slash", method: http.MethodGet, path: "/page/"},
+		{name: "upper-case route", method: http.MethodGet, path: "/PAGE"},
+		{name: "double slash", method: http.MethodGet, path: "//page"},
+		{name: "page outside the link", method: http.MethodGet, path: "/pages/" + f.internal},
+		{name: "page below the link", method: http.MethodGet, path: "/pages/" + f.contract},
+		{name: "asset with a range", method: http.MethodGet, path: "/assets/" + f.customer + "/logo.png", header: map[string]string{"Range": "bytes=0-3"}},
+		{name: "asset conditional", method: http.MethodGet, path: "/assets/" + f.customer + "/logo.png", header: map[string]string{"If-Modified-Since": time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)}},
+		{name: "asset name with an encoded dot-dot", method: http.MethodGet, path: "/assets/" + f.customer + "/..%2flogo.png"},
+		{name: "asset name with a backslash", method: http.MethodGet, path: "/assets/" + f.customer + "/..%5clogo.png"},
+		{name: "page with an identity header", method: http.MethodGet, path: "/page", header: map[string]string{"Authorization": "Bearer x", "Remote-User": "admin"}},
+	}
+	client := 0
+	send := func(token string, tc int) *httptest.ResponseRecorder {
+		client++
+		req := httptest.NewRequest(tests[tc].method, "/api/shared/"+token+tests[tc].path, nil)
+		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1000", client)
+		for k, v := range tests[tc].header {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		f.router.ServeHTTP(rec, req)
+		return rec
+	}
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, want := send(valid, i), send(unknown, i)
+			if got.Code == http.StatusOK || got.Code == http.StatusPartialContent || got.Code == http.StatusNotModified {
+				t.Fatalf("switched off = %d %s, want no success", got.Code, got.Body.String())
+			}
+			if got.Code != want.Code || got.Body.String() != want.Body.String() {
+				t.Fatalf("switched off = %d %q, want the unknown token's %d %q", got.Code, got.Body.String(), want.Code, want.Body.String())
+			}
+			if !reflect.DeepEqual(got.Header(), want.Header()) {
+				t.Errorf("headers = %v, want the unknown token's %v", got.Header(), want.Header())
+			}
+		})
+	}
+}
+
+// Switched off during a restore, a valid link still answers like an unknown
+// one (404, not the store's 503), on every shared route.
+func TestShares_SwitchedOffWhileStoreSuspended_AnswerLikeAnUnknownToken(t *testing.T) {
+	f := newSharesFixture(t)
+	valid := f.link(t, f.customer, true)
+	unknown := "lws_" + strings.Repeat("A", 43)
+	if err := f.shareLinks.Set(false); err != nil {
+		t.Fatalf("switch share links off: %v", err)
+	}
+	if err := f.w.ShareLinkService().PauseForSwap(); err != nil {
+		t.Fatalf("PauseForSwap: %v", err)
+	}
+	for i, path := range []string{"/page", "/pages/" + f.customer, "/tree", "/assets/" + f.customer + "/logo.png"} {
+		got := f.get("/api/shared/"+valid+path, fmt.Sprintf("192.0.2.%d:1000", 2*i+1))
+		want := f.get("/api/shared/"+unknown+path, fmt.Sprintf("192.0.2.%d:1000", 2*i+2))
+		if got.Code != http.StatusNotFound || got.Code != want.Code || got.Body.String() != want.Body.String() {
+			t.Errorf("%s = %d %s, want the unknown token's 404 %s", path, got.Code, got.Body.String(), want.Body.String())
+		}
+	}
+}
+
+// Switched off, a valid link counts as a failed lookup like any unknown
+// token, so the 429 can't tell them apart either; switched back on, the valid
+// link works again for the same client.
+func TestShares_FailedLookupLimitSwitchedOff_CountsValidLinksAsFailures(t *testing.T) {
+	f := newSharesFixture(t)
+	valid := f.link(t, f.customer, false)
+	unknown := "lws_" + strings.Repeat("A", 43)
+	const holder, guesser = "203.0.113.7:1000", "203.0.113.8:1000"
+	if err := f.shareLinks.Set(false); err != nil {
+		t.Fatalf("switch share links off: %v", err)
+	}
+	for i := 0; i < 20; i++ {
+		if rec := f.get("/api/shared/"+valid+"/page", holder); rec.Code != http.StatusNotFound {
+			t.Fatalf("lookup %d of the valid link = %d, want 404", i+1, rec.Code)
+		}
+		if rec := f.get("/api/shared/"+unknown+"/page", guesser); rec.Code != http.StatusNotFound {
+			t.Fatalf("lookup %d of the unknown token = %d, want 404", i+1, rec.Code)
+		}
+	}
+	got, want := f.get("/api/shared/"+valid+"/page", holder), f.get("/api/shared/"+unknown+"/page", guesser)
+	if got.Code != http.StatusTooManyRequests || got.Code != want.Code || got.Body.String() != want.Body.String() {
+		t.Fatalf("21st lookup = %d %s, want the unknown token's 429 %s", got.Code, got.Body.String(), want.Body.String())
+	}
+	if !reflect.DeepEqual(got.Header(), want.Header()) {
+		t.Errorf("429 headers = %v, want the unknown token's %v", got.Header(), want.Header())
+	}
+
+	if err := f.shareLinks.Set(true); err != nil {
+		t.Fatalf("switch share links on: %v", err)
+	}
+	if rec := f.get("/api/shared/"+valid+"/page", holder); rec.Code != http.StatusOK {
+		t.Errorf("valid link switched back on = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// Flipping the switch while reads run never produces anything but the page
+// or the unknown token's 404: no 500, no partial answer.
+func TestShares_SwitchFlippedDuringReads_AnswersPageOrNotFound(t *testing.T) {
+	f := newSharesFixture(t)
+	valid := f.link(t, f.customer, true)
+	notFound := f.get("/api/shared/lws_"+strings.Repeat("A", 43)+"/tree", "192.0.2.250:1000").Body.String()
+
+	stop := make(chan struct{})
+	flipped := make(chan struct{})
+	var flips atomic.Int64
+	go func() {
+		defer close(flipped)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			// On Windows a rename onto the file just replaced can fail with
+			// "Access is denied"; that only skips this flip, the value and
+			// the file stay as they were.
+			if f.shareLinks.Set(i%2 == 0) == nil {
+				flips.Add(1)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	const readers, reads = 8, 25
+	unexpected := make(chan string, readers*reads)
+	var wg sync.WaitGroup
+	for r := 0; r < readers; r++ {
+		wg.Add(1)
+		go func(r int) {
+			defer wg.Done()
+			for i := 0; i < reads; i++ {
+				// One client per request, so the failed-lookup limit stays out of it.
+				rec := f.get("/api/shared/"+valid+"/tree", fmt.Sprintf("198.51.%d.%d:1000", r, i+1))
+				switch {
+				case rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), f.customer):
+				case rec.Code == http.StatusNotFound && rec.Body.String() == notFound:
+				default:
+					unexpected <- fmt.Sprintf("%d %s", rec.Code, rec.Body.String())
+				}
+			}
+		}(r)
+	}
+	wg.Wait()
+	close(stop)
+	<-flipped
+	close(unexpected)
+	if flips.Load() == 0 {
+		t.Error("the switch never flipped, so the reads raced nothing")
+	}
+	for u := range unexpected {
+		t.Errorf("shared read while the switch flips = %s, want 200 or the unknown token's 404", u)
 	}
 }
