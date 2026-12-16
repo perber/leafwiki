@@ -341,7 +341,7 @@ func (t *TreeService) UpdateNode(in UpdateNodeInput) error {
 
 		// Content update?
 		if in.Content != nil {
-			t.log.Info("updating node content", "nodeID", node.ID)
+			t.log.Debug("updating node content", "nodeID", node.ID)
 			var upsertErr error
 			// Priority: PreserveFrontmatter wins over Tags/Properties; callers must not set both.
 			switch {
