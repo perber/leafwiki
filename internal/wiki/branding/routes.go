@@ -87,19 +87,16 @@ func (r *Routes) handleGetBranding(c *gin.Context) {
 		respondWithBrandingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, out.Config)
+	c.JSON(http.StatusOK, newBrandingResponse(out.Config))
 }
 
 func (r *Routes) handleUpdateBranding(c *gin.Context) {
-	var req struct {
-		SiteName        string `json:"siteName"`
-		NotFoundContact string `json:"notFoundContact"`
-	}
+	var req UpdateBrandingRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondWithBrandingStatusError(c, http.StatusBadRequest, ErrCodeBrandingInvalidPayload, "Invalid payload", "invalid payload")
 		return
 	}
-	out, err := r.updateBranding.Execute(c.Request.Context(), UpdateBrandingInput{
+	out, err := r.updateBranding.Execute(c.Request.Context(), UpdateBrandingInput{ //nolint:staticcheck // S1016: map field by field so a field added to the use-case input never becomes settable from the request body
 		SiteName:        req.SiteName,
 		NotFoundContact: req.NotFoundContact,
 	})
@@ -107,7 +104,7 @@ func (r *Routes) handleUpdateBranding(c *gin.Context) {
 		respondWithBrandingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, out.Config)
+	c.JSON(http.StatusOK, newBrandingResponse(out.Config))
 }
 
 func (r *Routes) handleUploadLogo(c *gin.Context) {
@@ -136,7 +133,7 @@ func (r *Routes) handleUploadLogo(c *gin.Context) {
 		respondWithBrandingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"path": out.Path, "branding": out.Config})
+	c.JSON(http.StatusOK, UploadBrandingFileResponse{Branding: newBrandingResponse(out.Config), Path: out.Path})
 }
 
 func (r *Routes) handleDeleteLogo(c *gin.Context) {
@@ -145,7 +142,7 @@ func (r *Routes) handleDeleteLogo(c *gin.Context) {
 		respondWithBrandingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"branding": out.Config})
+	c.JSON(http.StatusOK, DeleteBrandingFileResponse{Branding: newBrandingResponse(out.Config)})
 }
 
 func (r *Routes) handleUploadFavicon(c *gin.Context) {
@@ -174,7 +171,7 @@ func (r *Routes) handleUploadFavicon(c *gin.Context) {
 		respondWithBrandingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"path": out.Path, "branding": out.Config})
+	c.JSON(http.StatusOK, UploadBrandingFileResponse{Branding: newBrandingResponse(out.Config), Path: out.Path})
 }
 
 func (r *Routes) handleDeleteFavicon(c *gin.Context) {
@@ -183,7 +180,7 @@ func (r *Routes) handleDeleteFavicon(c *gin.Context) {
 		respondWithBrandingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"branding": out.Config})
+	c.JSON(http.StatusOK, DeleteBrandingFileResponse{Branding: newBrandingResponse(out.Config)})
 }
 
 func (r *Routes) handleServeBrandingAsset(c *gin.Context) {
