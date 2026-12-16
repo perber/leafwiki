@@ -29,6 +29,7 @@ import (
 	"github.com/perber/wiki/internal/wiki/apikeys"
 	"github.com/perber/wiki/internal/wiki/assets"
 	wikibackup "github.com/perber/wiki/internal/wiki/backup"
+	wikibranding "github.com/perber/wiki/internal/wiki/branding"
 	"github.com/perber/wiki/internal/wiki/health"
 	wikiinstancesettings "github.com/perber/wiki/internal/wiki/instancesettings"
 	wikirestore "github.com/perber/wiki/internal/wiki/restore"
@@ -339,6 +340,31 @@ func apiAuthGroupWrite(method, path, tag string) opSpec {
 			"500": {"ErrorResponse", "LegacyError"},
 			"503": {"ErrorResponse", "LegacyError"},
 		},
+	}
+}
+
+// apiAdminWrite is the spec of a write behind RouterContext.APIAuthGroup with
+// RequireAdmin: like apiAuthGroupWrite, but the description names the admin
+// role (no editor) and says that every write answers 403 when authentication
+// is disabled.
+func apiAdminWrite(method, path, tag string) opSpec {
+	spec := apiAuthGroupWrite(method, path, tag)
+	spec.descriptionMentions = []string{"admin", "csrf", "public access does not open it", "authentication is disabled"}
+	return spec
+}
+
+// apiPublicGET is the spec of a GET outside every auth group: no
+// authentication and no BearerAuth, and no 400 or 403 because nothing on the
+// route can answer them; a 500 depends on the handler. The global API-key and reverse-proxy middleware
+// can still answer 401, 429 and 503, all flat, as for health.
+func apiPublicGET(path, tag string) opSpec {
+	return opSpec{
+		method:              "get",
+		path:                path,
+		tag:                 tag,
+		descriptionMentions: []string{"no authentication"},
+		refs:                map[string]string{"401": "LegacyError", "429": "LegacyError", "503": "LegacyError"},
+		absent:              []string{"400", "403"},
 	}
 }
 
@@ -796,6 +822,125 @@ func TestAPIDocs_Assets_DescribeOperations(t *testing.T) {
 	}
 }
 
+func TestAPIDocs_Branding_DescribeOperations(t *testing.T) {
+	brandingProps := map[string]string{
+		"siteName": "string", "logoFile": "string", "faviconFile": "string", "notFoundContact": "string", "brandingConstraints": "",
+	}
+
+	// GET and PUT share /branding.
+	get := apiPublicGET("/branding", "branding")
+	get.okRef = "branding.BrandingResponse"
+	get.okProps = brandingProps
+	get.refs["500"] = "ErrorResponse"
+
+	update := apiAdminWrite("put", "/branding", "branding")
+	update.consumes = []string{"application/json"}
+	update.bodyRef = "branding.UpdateBrandingRequest"
+	update.okRef = "branding.BrandingResponse"
+	update.okProps = brandingProps
+	update.broad["400"] = []string{"ErrorResponse", "ValidationErrorResponse", "validation_error"}
+	update.broad["500"] = append(update.broad["500"], "branding_update_failed", "branding_config_unavailable")
+	update.absent = []string{"404", "409", "413"}
+
+	// Logo and favicon each share their path between upload and delete. An
+	// upload answers 200, unlike an asset upload.
+	uploadProps := map[string]string{"branding": "", "path": "string"}
+	deleteProps := map[string]string{"branding": ""}
+	var specs []opSpec
+	for _, kind := range []string{"logo", "favicon"} {
+		path := "/branding/" + kind
+
+		upload := apiAdminWrite("post", path, "branding")
+		upload.consumes = []string{"multipart/form-data"}
+		upload.formData = map[string]queryParam{"file": {"file", true}}
+		upload.okRef = "branding.UploadBrandingFileResponse"
+		upload.okProps = uploadProps
+		upload.refs["400"] = "ErrorResponse"
+		upload.refs["413"] = "ErrorResponse"
+		upload.broad["500"] = append(upload.broad["500"], "branding_"+kind+"_upload_failed", "branding_internal_error", "branding_config_unavailable")
+		upload.absent = []string{"201", "404", "409"}
+
+		del := apiAdminWrite("delete", path, "branding")
+		del.okRef = "branding.DeleteBrandingFileResponse"
+		del.okProps = deleteProps
+		del.broad["500"] = append(del.broad["500"], "branding_"+kind+"_delete_failed", "branding_config_unavailable")
+		del.absent = []string{"400", "404", "409", "413"}
+
+		specs = append(specs, upload, del)
+	}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range append([]opSpec{get, update}, specs...) {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	assertProperties(t, docObject(t, doc, "definitions", "branding.BrandingLimitsResponse"), map[string]string{
+		"logoExts": "array", "faviconExts": "array", "maxLogoSize": "integer", "maxFaviconSize": "integer",
+		"maxSiteNameLength": "integer", "maxNotFoundContactLength": "integer",
+	})
+	request := docObject(t, doc, "definitions", "branding.UpdateBrandingRequest")
+	assertProperties(t, request, map[string]string{"siteName": "string", "notFoundContact": "string"})
+	// A PUT may leave the contact line out, which clears it.
+	var required []string
+	raw, _ := request["required"].([]any)
+	for _, r := range raw {
+		required = append(required, r.(string))
+	}
+	if !slices.Equal(required, []string{"siteName"}) {
+		t.Errorf("UpdateBrandingRequest required = %v, want only siteName", required)
+	}
+
+	for _, text := range []struct{ method, path, want string }{
+		{"get", "/branding", "the login page"},
+		{"put", "/branding", "notfoundcontact"},
+		{"put", "/branding", "maxnotfoundcontactlength"},
+		{"put", "/branding", "blank (after trimming)"},
+		{"put", "/branding", "other than tab, newline and carriage return"},
+		{"put", "/branding", "count bytes"},
+		{"post", "/branding/logo", "whole request body"},
+		{"post", "/branding/logo", "not valid multipart"},
+		{"post", "/branding/favicon", "whole request body"},
+		{"post", "/branding/favicon", "not valid multipart"},
+		{"delete", "/branding/logo", "also when nothing is set"},
+		{"delete", "/branding/favicon", "also when nothing is set"},
+	} {
+		desc := strings.ToLower(docString(docObject(t, doc, "paths", text.path, text.method), "description"))
+		if !strings.Contains(desc, text.want) {
+			t.Errorf("%s %s description should mention %q: %q", text.method, text.path, text.want, desc)
+		}
+	}
+
+	// The CSRF wording is the header only; the form field is no alternative.
+	for _, path := range []string{"/branding", "/branding/logo", "/branding/favicon"} {
+		for method, op := range docObject(t, doc, "paths", path) {
+			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
+				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
+			}
+		}
+	}
+
+	// The five writes repeat one access paragraph, since swag has no
+	// includes. Comparing the copies catches one that drifts.
+	var access string
+	for _, w := range []struct{ method, path string }{
+		{"put", "/branding"},
+		{"post", "/branding/logo"}, {"delete", "/branding/logo"},
+		{"post", "/branding/favicon"}, {"delete", "/branding/favicon"},
+	} {
+		desc := docString(docObject(t, doc, "paths", w.path, w.method), "description")
+		_, paragraph, _ := strings.Cut(desc, "\n")
+		if !strings.HasPrefix(paragraph, "Access: admin only") {
+			t.Errorf("%s %s: no access paragraph: %q", w.method, w.path, paragraph)
+			continue
+		}
+		if access == "" {
+			access = paragraph
+		} else if paragraph != access {
+			t.Errorf("%s %s access paragraph differs from PUT /branding:\n got: %q\nwant: %q", w.method, w.path, paragraph, access)
+		}
+	}
+}
+
 // apiKeysSessionOnly is the spec of an API key route: APIAuthGroup with
 // RequireCookieSession and RequireAdmin, so no BearerAuth (a key is rejected
 // with 403) and an admin-only, browser-session-only description. 401 and 429
@@ -881,6 +1026,11 @@ var documentedModels = map[string]reflect.Type{
 	"assets.RenameAssetRequest":            reflect.TypeFor[assets.RenameAssetRequest](),
 	"assets.RenameAssetResponse":           reflect.TypeFor[assets.RenameAssetResponse](),
 	"assets.UploadAssetResponse":           reflect.TypeFor[assets.UploadAssetResponse](),
+	"branding.BrandingLimitsResponse":      reflect.TypeFor[wikibranding.BrandingLimitsResponse](),
+	"branding.BrandingResponse":            reflect.TypeFor[wikibranding.BrandingResponse](),
+	"branding.DeleteBrandingFileResponse":  reflect.TypeFor[wikibranding.DeleteBrandingFileResponse](),
+	"branding.UpdateBrandingRequest":       reflect.TypeFor[wikibranding.UpdateBrandingRequest](),
+	"branding.UploadBrandingFileResponse":  reflect.TypeFor[wikibranding.UploadBrandingFileResponse](),
 	"dto.Backlink":                         reflect.TypeFor[dto.Backlink](),
 	"dto.BrokenLink":                       reflect.TypeFor[dto.BrokenLink](),
 	"dto.BrokenLinks":                      reflect.TypeFor[dto.BrokenLinks](),

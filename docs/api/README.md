@@ -5,7 +5,8 @@ API as **Swagger 2.0**, version `0.x`. They are **experimental and incomplete**:
 `GET /api/health`, the tag and property reads (`/api/tags`, `/api/properties`), the search
 and link reads (`/api/search`, `/api/pages/{id}/links`, `/api/links/broken`), the revision
 reads (`/api/pages/{id}/revisions/…`), the asset routes (`/api/pages/{id}/assets…`: list,
-upload, rename, delete) and API-key management (`/api/api-keys…`: list, create, revoke) are
+upload, rename, delete), API-key management (`/api/api-keys…`: list, create, revoke) and the
+branding routes (`/api/branding…`: read, update, upload and delete the logo and favicon) are
 documented; restoring a revision follows with the page routes.
 Anything may change before v1. Discussion, inconsistencies
 and deferred decisions are tracked in [#1661](https://github.com/perber/leafwiki/issues/1661).
@@ -106,7 +107,12 @@ model that matches the code path, and report inconsistencies on #1661.
 |---|---|---|
 | Localized | `{"error": {"code", "message", "template", "args"?}}` | `dto.ErrorResponse` / `dto.ErrorDetail` |
 | Flat (middleware and older handlers) | `{"error": "message"}` | `dto.LegacyError` |
-| Validation | `{"error": "validation_error", "fields": [...]}` | none yet (package-local; do not extend `ErrorDetail`) |
+| Validation | `{"error": "validation_error", "fields": [...]}` | `dto.ValidationErrorResponse` / `dto.FieldError`, used by branding so far; the other packages move in their docs PRs (do not extend `ErrorDetail`) |
+
+The validation model is a Go type only: a route that can answer it has several 400 shapes, so
+it documents a broad `object` 400 that names `dto.ValidationErrorResponse` in its description
+(see [Same-status alternatives](#same-status-alternatives-the-503-limitation)); swag therefore
+never emits it as a definition.
 
 Package helpers (for example in `internal/wiki/pages`) still declare
 their own copies of the localized shape; migrating them to `dto` happens in each package's
