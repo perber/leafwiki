@@ -46,10 +46,7 @@ func respondWithBrandingError(c *gin.Context, err error) {
 
 	var vErr *sharederrors.ValidationErrors
 	if errors.As(err, &vErr) {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":  "validation_error",
-			"fields": vErr.Errors,
-		})
+		c.JSON(http.StatusBadRequest, dto.NewValidationErrorResponse(vErr))
 		return
 	}
 
