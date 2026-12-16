@@ -9,8 +9,9 @@ upload, rename, delete), API-key management (`/api/api-keys…`: list, create, r
 share link management (`POST`/`GET
 /api/pages/{id}/share-links`, `DELETE /api/share-links/{id}`, and the admin list
 `GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`), the
-share link reads (`/api/shared/{token}/…`) and the caller's own avatar and settings
-(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update) are documented;
+share link reads (`/api/shared/{token}/…`), the caller's own avatar and settings
+(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update) and the branding
+routes (`/api/branding…`: read, update, upload and delete the logo and favicon) are documented;
 restoring a revision follows with the page routes.
 Anything may change before v1. Discussion, inconsistencies
 and deferred decisions are tracked in [#1661](https://github.com/perber/leafwiki/issues/1661).
@@ -115,7 +116,12 @@ model that matches the code path, and report inconsistencies on #1661.
 |---|---|---|
 | Localized | `{"error": {"code", "message", "template", "args"?}}` | `dto.ErrorResponse` / `dto.ErrorDetail` |
 | Flat (middleware and older handlers) | `{"error": "message"}` | `dto.LegacyError` |
-| Validation | `{"error": "validation_error", "fields": [...]}` | none yet (package-local; do not extend `ErrorDetail`) |
+| Validation | `{"error": "validation_error", "fields": [...]}` | `dto.ValidationErrorResponse` / `dto.FieldError`, used by branding so far; the other packages move in their docs PRs (do not extend `ErrorDetail`) |
+
+The validation model is a Go type only: a route that can answer it has several 400 shapes, so
+it documents a broad `object` 400 that names `dto.ValidationErrorResponse` in its description
+(see [Same-status alternatives](#same-status-alternatives-the-503-limitation)); swag therefore
+never emits it as a definition.
 
 Package helpers (for example in `internal/wiki/pages`) still declare
 their own copies of the localized shape; migrating them to `dto` happens in each package's
