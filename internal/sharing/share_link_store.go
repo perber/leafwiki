@@ -98,14 +98,46 @@ func (s *ShareLinkStore) FindByTokenHash(ctx context.Context, tokenHash string) 
 	err := s.withDB(func(db *sql.DB) error {
 		var err error
 		link, err = scanLink(db.QueryRowContext(ctx,
-			`SELECT id, token_hash, page_id, include_descendants, expires_at, created_by, created_at
-			 FROM share_links WHERE token_hash = ?`, tokenHash))
+			`SELECT `+linkColumns+`, token_hash FROM share_links WHERE token_hash = ?`, tokenHash), true)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return link, nil
+}
+
+// listByPageQuery orders newest first, ties by ID, and never selects token_hash.
+const listByPageQuery = `SELECT ` + linkColumns + ` FROM share_links WHERE page_id = ? ORDER BY created_at DESC, id`
+
+// ListByPage returns the links of pageID, newest first, without their token hashes.
+func (s *ShareLinkStore) ListByPage(ctx context.Context, pageID string) ([]*ShareLink, error) {
+	return s.queryLinks(ctx, listByPageQuery, pageID)
+}
+
+// queryLinks runs query and scans its rows. query is always a package
+// constant, never built from input; values are bound through args.
+func (s *ShareLinkStore) queryLinks(ctx context.Context, query string, args ...any) ([]*ShareLink, error) {
+	var links []*ShareLink
+	err := s.withDB(func(db *sql.DB) error {
+		rows, err := db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("failed to list share links: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			link, err := scanLink(rows, false)
+			if err != nil {
+				return err
+			}
+			links = append(links, link)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return links, nil
 }
 
 // Delete removes the link id and reports whether it existed.
@@ -176,12 +208,26 @@ func (s *ShareLinkStore) Close() error {
 	return nil
 }
 
-func scanLink(row *sql.Row) (*ShareLink, error) {
+// linkColumns are the columns scanLink reads, in its order. token_hash is not
+// among them: only a lookup by hash selects it, appended last.
+const linkColumns = `id, page_id, include_descendants, expires_at, created_by, created_at`
+
+// rowScanner is *sql.Row or *sql.Rows.
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+// scanLink reads one row of linkColumns, followed by token_hash if withHash.
+func scanLink(row rowScanner, withHash bool) (*ShareLink, error) {
 	var (
 		l         ShareLink
 		expiresAt sql.NullTime
 	)
-	err := row.Scan(&l.ID, &l.tokenHash, &l.PageID, &l.IncludeDescendants, &expiresAt, &l.CreatedBy, &l.CreatedAt)
+	dest := []any{&l.ID, &l.PageID, &l.IncludeDescendants, &expiresAt, &l.CreatedBy, &l.CreatedAt}
+	if withHash {
+		dest = append(dest, &l.tokenHash)
+	}
+	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errLinkNotStored
 	}
