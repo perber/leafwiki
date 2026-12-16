@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
+	"github.com/perber/wiki/internal/http/dto"
 )
 
 const (
@@ -25,22 +26,9 @@ const (
 	ErrCodeBrandingFaviconMissing      = "branding_favicon_missing"
 )
 
-// BrandingErrorResponse is the structured JSON error body returned by branding endpoints.
-type BrandingErrorResponse struct {
-	Error BrandingErrorDetail `json:"error"`
-}
-
-// BrandingErrorDetail carries the localization-ready error data.
-type BrandingErrorDetail struct {
-	Code     string   `json:"code"`
-	Message  string   `json:"message"`
-	Template string   `json:"template"`
-	Args     []string `json:"args,omitempty"`
-}
-
 func respondWithBrandingStatusError(c *gin.Context, status int, code, message, template string, args ...string) {
-	c.JSON(status, BrandingErrorResponse{
-		Error: BrandingErrorDetail{
+	c.JSON(status, dto.ErrorResponse{
+		Error: dto.ErrorDetail{
 			Code:     code,
 			Message:  message,
 			Template: template,
