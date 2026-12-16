@@ -116,3 +116,9 @@ caches, search engines and the access log.
   nothing.
 - A capability group has no CSRF and no write gate, so it must stay read-only (decision 2). A
   capability that needs writes needs a new decision.
+
+## Later changes
+
+- 2026-12-05: Whether the share link routes exist and answer depends on the share links switch
+  ([ADR-0028](./0028-share-links-runtime-switch.md)); switched off, a valid link answers like an
+  unknown token.

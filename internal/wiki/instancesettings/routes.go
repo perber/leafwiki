@@ -49,6 +49,8 @@ func NewRoutes(publicAccess *publicaccess.Service, pageDisplay PageDisplaySettin
 
 // RegisterRoutes implements RouteRegistrar.
 func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
+	// /admin/settings is shared: other slices register their own setting
+	// there (share-links in internal/wiki/sharelinks).
 	adminGroup := ctx.APIAuthGroup(r.authService).Group("/admin/settings")
 	// Flipping instance-wide anonymous access is a browser-session-only
 	// action, like API-key management — an API key must not be able to do it

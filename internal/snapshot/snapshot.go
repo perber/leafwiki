@@ -22,7 +22,7 @@ type Config struct {
 	BrandingDir        string
 	BrandingConfigFile string // storageDir/branding.json (site name, active logo/favicon filename) — separate from BrandingDir, which only holds the uploaded logo/favicon image files
 	// SettingsFiles are instance-setting JSON files from the data directory
-	// (public-access.json, toc-display.json). Each is stored at the ZIP root
+	// (public-access.json, toc-display.json, share-links.json). Each is stored at the ZIP root
 	// under its base name; a file that doesn't exist yet is skipped.
 	SettingsFiles []string
 	AvatarsDir    string // storageDir/avatars — one <userID>.png per user with a self-service avatar; may not exist on a data dir predating this feature, addDirToZip's os.Stat guard makes an absent dir a safe no-op

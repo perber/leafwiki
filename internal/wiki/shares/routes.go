@@ -85,13 +85,13 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 // handleGetSharedRootPage handles GET /api/shared/:token/page
 //
 //	@Summary		Read the shared page
-//	@Description	Returns the page a share link points to. The token in the path is the only authorization: no session, reverse-proxy identity or API key is used, and none is needed. Unknown, expired and revoked links get the same 404 as a page outside the link. Requires --enable-share-links.
+//	@Description	Returns the page a share link points to. The token in the path is the only authorization: no session, reverse-proxy identity or API key is used, and none is needed. Unknown, expired and revoked links get the same 404 as a page outside the link. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
 //	@Description	Responses carry Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store.
 //	@Tags			shared
 //	@Produce		json
 //	@Param			token	path		string					true	"Share link token"
 //	@Success		200		{object}	scopedread.PageView		"The shared page"
-//	@Failure		404		{object}	dto.ErrorResponse		"Unknown, malformed, expired or revoked link, or the page no longer exists (code share_link_not_found)"
+//	@Failure		404		{object}	dto.ErrorResponse		"Unknown, malformed, expired or revoked link, the page no longer exists, or share links switched off (code share_link_not_found)"
 //	@Failure		429		{object}	dto.ErrorResponse		"Too many failed link lookups from this client (code share_link_too_many_attempts)"
 //	@Failure		500		{object}	dto.ErrorResponse		"Reading the page failed (code share_link_internal_error)"
 //	@Failure		503		{object}	dto.ErrorResponse		"Share link store unavailable during a live restore (code share_link_store_unavailable)"
@@ -103,14 +103,14 @@ func (r *Routes) handleGetSharedRootPage(c *gin.Context) {
 // handleGetSharedPage handles GET /api/shared/:token/pages/:id
 //
 //	@Summary		Read a page inside a share link
-//	@Description	Returns a page inside the share link's scope: the shared page itself, or, for a link that includes subpages, any page below it as the tree is now. The token in the path is the only authorization. A page outside the scope gets the same 404 as an unknown link. Requires --enable-share-links.
+//	@Description	Returns a page inside the share link's scope: the shared page itself, or, for a link that includes subpages, any page below it as the tree is now. The token in the path is the only authorization. A page outside the scope gets the same 404 as an unknown link. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
 //	@Description	Responses carry Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store.
 //	@Tags			shared
 //	@Produce		json
 //	@Param			token	path		string					true	"Share link token"
 //	@Param			id		path		string					true	"Page ID"
 //	@Success		200		{object}	scopedread.PageView		"The page"
-//	@Failure		404		{object}	dto.ErrorResponse		"Unknown, malformed, expired or revoked link, or a page outside the link, unknown or deleted (code share_link_not_found)"
+//	@Failure		404		{object}	dto.ErrorResponse		"Unknown, malformed, expired or revoked link, a page outside the link, unknown or deleted, or share links switched off (code share_link_not_found)"
 //	@Failure		429		{object}	dto.ErrorResponse		"Too many failed link lookups from this client (code share_link_too_many_attempts)"
 //	@Failure		500		{object}	dto.ErrorResponse		"Reading the page failed (code share_link_internal_error)"
 //	@Failure		503		{object}	dto.ErrorResponse		"Share link store unavailable during a live restore (code share_link_store_unavailable)"
@@ -134,13 +134,13 @@ func (r *Routes) serveSharedPage(c *gin.Context, pageID string) {
 // handleGetSharedTree handles GET /api/shared/:token/tree
 //
 //	@Summary		Read the navigation of a share link
-//	@Description	Returns the shared page as the top of a tree. For a link that includes subpages, the tree holds every page below it as the tree is now, in navigation order; for a single-page link, the page alone with no children. Nothing above or beside the shared page is included. The token in the path is the only authorization. Unknown, expired and revoked links get the same 404 as the page routes. Requires --enable-share-links.
+//	@Description	Returns the shared page as the top of a tree. For a link that includes subpages, the tree holds every page below it as the tree is now, in navigation order; for a single-page link, the page alone with no children. Nothing above or beside the shared page is included. The token in the path is the only authorization. Unknown, expired and revoked links get the same 404 as the page routes. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
 //	@Description	Responses carry Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store.
 //	@Tags			shared
 //	@Produce		json
 //	@Param			token	path		string					true	"Share link token"
 //	@Success		200		{object}	scopedread.TreeNodeView	"The shared page and the pages below it"
-//	@Failure		404		{object}	dto.ErrorResponse		"Unknown, malformed, expired or revoked link, or the shared page no longer exists (code share_link_not_found)"
+//	@Failure		404		{object}	dto.ErrorResponse		"Unknown, malformed, expired or revoked link, the shared page no longer exists, or share links switched off (code share_link_not_found)"
 //	@Failure		429		{object}	dto.ErrorResponse		"Too many failed link lookups from this client (code share_link_too_many_attempts)"
 //	@Failure		500		{object}	dto.ErrorResponse		"Reading the tree failed (code share_link_internal_error)"
 //	@Failure		503		{object}	dto.ErrorResponse		"Share link store unavailable during a live restore (code share_link_store_unavailable)"
@@ -158,7 +158,7 @@ func (r *Routes) handleGetSharedTree(c *gin.Context) {
 // handleGetSharedAsset handles GET /api/shared/:token/assets/:pageId/:name
 //
 //	@Summary		Read an asset through a share link
-//	@Description	Returns an asset of the shared page or, for a link that includes subpages, of a page below it. The link's scope is checked before the file is opened, so the assets of a page outside the link are unreachable even when a shared page embeds them. The token in the path is the only authorization. A page outside the link, an unknown link and a missing file get the same 404. Requires --enable-share-links.
+//	@Description	Returns an asset of the shared page or, for a link that includes subpages, of a page below it. The link's scope is checked before the file is opened, so the assets of a page outside the link are unreachable even when a shared page embeds them. The token in the path is the only authorization. A page outside the link, an unknown link and a missing file get the same 404. While an admin has switched share links off, a valid link gets this same 404 too; pinned off by --enable-share-links=false, the route does not exist.
 //	@Description	Responses carry the headers of /assets (X-Content-Type-Options: nosniff, Content-Security-Policy: sandbox except for PDFs, Content-Disposition inline for raster images, audio, video and PDFs, attachment otherwise, SVG included) plus Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow and Cache-Control: no-store. Range requests are supported.
 //	@Tags			shared
 //	@Produce		octet-stream
@@ -166,7 +166,7 @@ func (r *Routes) handleGetSharedTree(c *gin.Context) {
 //	@Param			pageId	path		string				true	"ID of the page the asset belongs to"
 //	@Param			name	path		string				true	"File name"
 //	@Success		200		{file}		binary				"The asset"
-//	@Failure		404		{object}	dto.ErrorResponse	"Unknown, malformed, expired or revoked link, a page outside the link, or no such file (code share_link_not_found)"
+//	@Failure		404		{object}	dto.ErrorResponse	"Unknown, malformed, expired or revoked link, a page outside the link, no such file, or share links switched off (code share_link_not_found)"
 //	@Failure		429		{object}	dto.ErrorResponse	"Too many failed link lookups from this client (code share_link_too_many_attempts)"
 //	@Failure		500		{object}	dto.ErrorResponse	"Reading the asset failed (code share_link_internal_error)"
 //	@Failure		503		{object}	dto.ErrorResponse	"Share link store unavailable during a live restore (code share_link_store_unavailable)"
