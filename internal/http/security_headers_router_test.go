@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	httpinternal "github.com/perber/wiki/internal/http"
+	"github.com/perber/wiki/internal/iframeembed"
 	"github.com/perber/wiki/internal/test_utils"
 )
 
@@ -40,7 +41,7 @@ func assertShellCSP(t *testing.T, label string, h http.Header) {
 	if len(got) != 1 {
 		t.Fatalf("%s: Content-Security-Policy = %q, want exactly one policy", label, got)
 	}
-	for _, directive := range []string{"frame-ancestors 'self'", "form-action 'self'", "object-src 'none'", "base-uri 'self'"} {
+	for _, directive := range []string{"frame-ancestors 'none'", "form-action 'self'", "object-src 'none'", "base-uri 'self'"} {
 		if !strings.Contains(got[0], directive) {
 			t.Errorf("%s: Content-Security-Policy = %q, want it to contain %q", label, got[0], directive)
 		}
@@ -62,6 +63,32 @@ func TestSecurityHeaders_ShellRoutes_CarryBaselineAndDocumentPolicy(t *testing.T
 		rec := serveRouter(router, http.MethodGet, path)
 		assertBaselineSecurityHeaders(t, "GET "+path, rec.Header())
 		assertShellCSP(t, "GET "+path, rec.Header())
+	}
+}
+
+// The allowlisted iframe hosts reach the shell's frame-src through the
+// router's FrameSources; without any, only the wiki itself may be framed.
+func TestSecurityHeaders_ShellPolicy_FramesOnlyTheWikiAndAllowedHosts(t *testing.T) {
+	w := createWikiTestInstance(t)
+	defer test_utils.WrapCloseWithErrorCheck(w.Close, t)
+
+	for _, tc := range []struct {
+		name  string
+		hosts []string
+		want  string
+	}{
+		{name: "no allowed hosts", hosts: nil, want: "frame-src 'self';"},
+		{name: "allowed hosts", hosts: []string{"www.youtube-nocookie.com", "player.vimeo.com"}, want: "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com;"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := newTestRouter(w, func(o *httpinternal.RouterOptions) {
+				o.FrameSources = []httpinternal.FrameSourceProvider{iframeembed.Fixed(tc.hosts)}
+			})
+			got := serveRouter(router, http.MethodGet, "/some/wiki/page").Header().Get("Content-Security-Policy")
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("Content-Security-Policy = %q, want it to contain %q", got, tc.want)
+			}
+		})
 	}
 }
 

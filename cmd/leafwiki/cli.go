@@ -13,6 +13,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/perber/wiki/internal/core/auth"
+	"github.com/perber/wiki/internal/iframeembed"
 )
 
 const (
@@ -205,6 +206,11 @@ func validatePortNumber(n int) error {
 
 func validateByteSizeValue(v string) error {
 	_, err := parseByteSize(v)
+	return err
+}
+
+func validateIframeAllowedHosts(v string) error {
+	_, err := iframeembed.ParseHosts(v)
 	return err
 }
 

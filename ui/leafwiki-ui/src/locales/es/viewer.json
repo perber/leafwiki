@@ -147,6 +147,12 @@
   "pdfEmbed": {
     "defaultTitle": "PDF"
   },
+  "iframeEmbed": {
+    "defaultTitle": "Contenido incrustado",
+    "blockedHost": "{{host}} no está en la lista de sitios que este wiki incrusta",
+    "blockedInvalid": "Este contenido incrustado no se puede mostrar",
+    "openInNewTab": "Abrir en una pestaña nueva"
+  },
   "pageSwitcher": {
     "trigger": "Ir a la página",
     "triggerWithHotkey": "Ir a la página ({{hotkey}})",

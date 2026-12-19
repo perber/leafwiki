@@ -345,3 +345,38 @@ describe('pageDisplay', () => {
     )
   })
 })
+
+describe('iframeAllowedHosts', () => {
+  // Anything but an array of strings (an older server without the field, a
+  // malformed reply) means no host is allowed.
+  it.each([
+    {
+      name: 'a list of hosts',
+      value: ['www.youtube-nocookie.com', 'player.vimeo.com'],
+      want: ['www.youtube-nocookie.com', 'player.vimeo.com'],
+    },
+    { name: 'an empty list', value: [], want: [] },
+    { name: 'a missing field', value: undefined, want: [] },
+    { name: 'null', value: null, want: [] },
+    {
+      name: 'a comma-separated string',
+      value: 'a.example,b.example',
+      want: [],
+    },
+    { name: 'an object', value: { 0: 'a.example' }, want: [] },
+    {
+      name: 'a list with non-string entries',
+      value: ['a.example', 1, null, { host: 'b.example' }],
+      want: ['a.example'],
+    },
+  ])('loadConfig reads $name as $want', async ({ value, want }) => {
+    ;(configApi.getConfig as Mock).mockResolvedValueOnce({
+      ...baseConfig,
+      iframeAllowedHosts: value,
+    })
+
+    await useConfigStore.getState().loadConfig()
+
+    expect(useConfigStore.getState().iframeAllowedHosts).toEqual(want)
+  })
+})

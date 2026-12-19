@@ -37,6 +37,7 @@ import { extractTocEntries } from './extractTocEntries'
 import Headline from './Headline'
 import MarkdownCodeBlock from './MarkdownCodeBlock'
 import MarkdownInlineCode from './MarkdownInlineCode'
+import { MarkdownIframe } from './MarkdownIframe'
 import { MarkdownImage } from './MarkdownImage'
 import { MarkdownLink } from './MarkdownLink'
 import { MarkdownPdfEmbed } from './MarkdownPdfEmbed'
@@ -160,6 +161,7 @@ export default function MarkdownPreview({
         }
         return <MarkdownImage {...props} resolveAssetUrl={resolveAssetUrl} />
       },
+      iframe: MarkdownIframe,
       audio: ({
         node,
         ...props

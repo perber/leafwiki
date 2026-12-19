@@ -81,7 +81,9 @@ test('the shell restricts scripts to its own origin', async ({ page }) => {
   const response = await page.goto(toAppPath('/login'));
   const policy = response?.headers()['content-security-policy'] ?? '';
   expect(policy).toContain("script-src 'self'");
-  expect(policy).toContain("frame-ancestors 'self'");
+  expect(policy).toContain("frame-ancestors 'none'");
+  // run.sh allows these iframe hosts (--iframe-allowed-hosts).
+  expect(policy).toContain("frame-src 'self' https://embed.e2e.test https://localhost;");
 });
 
 test('login, page view, math, Mermaid, PDF embed and editor run without policy violations', async ({

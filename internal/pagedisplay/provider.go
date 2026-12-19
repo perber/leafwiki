@@ -43,10 +43,13 @@ func (s Settings) ConfigFields() map[string]any {
 
 // Provider is the read-only view of the page display settings that the HTTP
 // layer depends on. *Service implements it; so does the value returned by
-// Fixed.
+// Fixed. It is a ConfigFieldsProvider of the router, so GET /api/config
+// carries the current settings.
 type Provider interface {
 	// Settings returns the current page display settings.
 	Settings() Settings
+	// ConfigFields returns Settings().ConfigFields().
+	ConfigFields() map[string]any
 }
 
 // Fixed returns a Provider pinned to a compile-time value, for the router's
@@ -56,3 +59,5 @@ func Fixed(s Settings) Provider { return fixedProvider(s) }
 type fixedProvider Settings
 
 func (f fixedProvider) Settings() Settings { return Settings(f) }
+
+func (f fixedProvider) ConfigFields() map[string]any { return f.Settings().ConfigFields() }

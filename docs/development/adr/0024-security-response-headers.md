@@ -109,3 +109,26 @@ policy. It is permanent; finer options (an embedding allow-list) would be added 
 - Headers are fixed strings; no per-request allocation.
 - Revisit when a second script source or a nonce mode is needed (add the seam first), or when
   an embedding allow-list is requested.
+
+## Later changes
+
+- **2026-11-29, `frame-src`** ([ADR-0028](./0028-raw-iframes-allowlisted-hosts.md)): the shell
+  policy gets `frame-src 'self'` plus the hosts of `--iframe-allowed-hosts` as `https://` sources,
+  e.g. `script-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none';
+  …`. `'self'` keeps the PDF embed. Sources come from `FrameSourceProvider`s in
+  `RouterOptions.FrameSources` (`internal/http/shell_csp.go`), read once when the router is
+  built; only `https://<host>` sources of plain lowercase host names are kept (no keywords,
+  schemes, wildcards, ports or paths). This is the seam for further frame
+  sources; a script or other source gets its own seam the same way. Like `script-src`,
+  `frame-src` is left out while `InjectCodeInHeader` is set at all, since header widgets often
+  frame their own origin.
+- **2026-11-29, shell `frame-ancestors 'none'`** ([ADR-0028](./0028-raw-iframes-allowlisted-hosts.md)):
+  the shell document may no longer be framed by the wiki itself either. Nothing in the app
+  frames the shell; the same-origin frames it does have (the PDF embed) load assets, which keep
+  `X-Frame-Options: SAMEORIGIN` from `security.Headers`. With `'self'`, an embed whose src
+  redirected back into the app would have run the full app, with the reader's session, inside
+  a frame. The alternative above ("breaks the same-origin PDF embed") applies to assets, not to
+  the shell. Installs that frame their own wiki pages (an intranet portal on the same origin)
+  need `--disable-security-headers`. That kill switch drops the whole shell policy, so it also
+  removes `frame-ancestors` and `frame-src`: the shell can then be framed by any origin and
+  frame any source the preview lets through.

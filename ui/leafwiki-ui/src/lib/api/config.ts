@@ -25,6 +25,9 @@ export type Config = {
   // Page reading-column width (instance-wide, see Settings > Display).
   // Missing on servers that predate the setting.
   contentWidth?: ContentWidth
+  // Hosts raw <iframe> embeds may show (--iframe-allowed-hosts). Missing on
+  // servers that predate it; the store checks the shape.
+  iframeAllowedHosts?: unknown
   editorLimit: number
   hideLinkMetadataSection: boolean
   authDisabled: boolean

@@ -64,7 +64,7 @@ func routerWithDisplayAPIKeys(t *testing.T) (*wiki.Wiki, *httpinternal.Router, *
 		o.APIKeyService = w.APIKeyService()
 		o.EnableAPIKeyManagement = true
 		o.PublicAccess = paSvc
-		o.PageDisplay = svc
+		o.ConfigFields = []httpinternal.ConfigFieldsProvider{svc}
 	})
 	return w, router, svc
 }
@@ -183,7 +183,7 @@ func TestDisplaySettings_ShowSubpageCount_ReachesAnonymousConfig(t *testing.T) {
 		t.Run(fmt.Sprintf("public=%v", public), func(t *testing.T) {
 			router := newTestRouter(w, func(o *httpinternal.RouterOptions) {
 				o.PublicAccess = publicaccess.Fixed(public)
-				o.PageDisplay = svc
+				o.ConfigFields = []httpinternal.ConfigFieldsProvider{svc}
 			})
 			if cfg := readConfigJSON(t, router); cfg["showSubpageCount"] != false {
 				t.Fatalf("default config: want showSubpageCount=false, got %v", cfg["showSubpageCount"])
@@ -227,7 +227,9 @@ func TestDisplaySettings_PanelSections_ReachConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router := newTestRouter(w, func(o *httpinternal.RouterOptions) {
 				o.PublicAccess = publicaccess.Fixed(true)
-				o.PageDisplay = tc.display
+				if tc.display != nil {
+					o.ConfigFields = []httpinternal.ConfigFieldsProvider{tc.display}
+				}
 			})
 			cfg := readConfigJSON(t, router)
 			for _, key := range []string{"showPanelHighlights", "showPanelAttachments"} {

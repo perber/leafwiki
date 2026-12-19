@@ -2471,6 +2471,29 @@
     @apply border-border bg-surface hover:bg-surface-alt hover:border-brand flex w-full max-w-md items-center gap-3 rounded-md border px-3 py-2 no-underline;
   }
 
+  .markdown-editor__preview .markdown-iframe-embed,
+  .page-viewer__content .markdown-iframe-embed,
+  .page-history__preview-body .markdown-iframe-embed {
+    @apply my-4 block max-w-full;
+  }
+
+  .markdown-editor__preview .markdown-iframe-embed__frame,
+  .page-viewer__content .markdown-iframe-embed__frame,
+  .page-history__preview-body .markdown-iframe-embed__frame {
+    @apply border-border bg-surface block w-full max-w-full rounded-md border;
+  }
+
+  /* No author height: the common video ratio instead of the browser's 150px. */
+  .markdown-iframe-embed__frame--ratio {
+    aspect-ratio: 16 / 9;
+  }
+
+  .markdown-editor__preview .markdown-iframe-embed__open-link,
+  .page-viewer__content .markdown-iframe-embed__open-link,
+  .page-history__preview-body .markdown-iframe-embed__open-link {
+    @apply text-muted-foreground mt-1 inline-flex items-center gap-1 text-xs no-underline hover:underline;
+  }
+
   .markdown-pdf-card__icon {
     @apply text-brand shrink-0;
   }
@@ -4026,6 +4049,11 @@
     }
 
     .backlinks__pane {
+      display: none !important;
+    }
+
+    /* A framed page does not print; the link below it does. */
+    .markdown-iframe-embed__frame {
       display: none !important;
     }
   }

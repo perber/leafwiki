@@ -68,6 +68,9 @@ func (s *Service) Settings() Settings {
 	}
 }
 
+// ConfigFields returns the current settings as GET /api/config fields.
+func (s *Service) ConfigFields() map[string]any { return s.Settings().ConfigFields() }
+
 // shownUnlessHidden reads a default-on flag from the file: nil (not stored)
 // means on.
 func shownUnlessHidden(stored *bool) bool { return stored == nil || *stored }

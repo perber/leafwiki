@@ -196,6 +196,7 @@ func writeAuthCookieError(c *gin.Context, err error, httpsMsg, internalMsg, logM
 
 func (r *Routes) handleConfig(ctx httpinternal.RouterContext) gin.HandlerFunc {
 	opts := ctx.Opts
+	fields := newConfigFieldMerger(slog.Default().With("component", "config"))
 	return func(c *gin.Context) {
 		if _, err := ctx.CSRFCookie.Issue(c); err != nil {
 			writeAuthCookieError(c, err,
@@ -206,19 +207,17 @@ func (r *Routes) handleConfig(ctx httpinternal.RouterContext) gin.HandlerFunc {
 			return
 		}
 		config := baseConfig(opts)
-		// The page display settings are merged in flat (alwaysShowToc, …) so
-		// a new display setting reaches the frontend without a change here.
-		// TestBaseConfig_PageDisplayFields_DoNotShadowBuiltInKeys keeps their
-		// names apart from the built-in keys.
-		for key, value := range opts.PageDisplay.Settings().ConfigFields() {
-			config[key] = value
-		}
+		// Registered providers (page display settings, …) are merged in flat,
+		// so a feature's fields reach the frontend without a change here.
+		// TestConfigFields_NamesAreUniqueAcrossBuiltInsAndProviders keeps
+		// their names apart; a clash that slips through keeps the built-in.
+		fields.merge(config, opts.ConfigFields)
 		c.JSON(http.StatusOK, config)
 	}
 }
 
-// baseConfig returns the built-in /api/config fields, before the page
-// display settings are merged in.
+// baseConfig returns the built-in /api/config fields, before the
+// ConfigFieldsProvider fields are merged in.
 func baseConfig(opts httpinternal.RouterOptions) gin.H {
 	return gin.H{
 		"publicAccess":            opts.PublicAccess.Enabled(),
