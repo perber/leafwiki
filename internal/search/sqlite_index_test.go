@@ -2266,7 +2266,7 @@ func TestNewSQLiteIndex_ReopenKeepsSearchResultsAndRanking(t *testing.T) {
 	}
 }
 
-// Boot runs Clear and a full reindex on the reopened file; doing that twice
+// A resync runs Clear and a full reindex on the reopened file; doing that twice
 // must leave exactly one row per page.
 func TestNewSQLiteIndex_ClearAndReindexAfterReopenLeavesNoDuplicates(t *testing.T) {
 	dir := t.TempDir()
@@ -2732,7 +2732,7 @@ func TestNewSQLiteIndex_LockHeldPastBusyTimeoutFailsWithoutTouchingTheFile(t *te
 
 // Damage inside the FTS5 shadow tables is not found on open (no
 // integrity-check there, ADR-0022); it surfaces on the first query. Clear,
-// which boot and resync run before the full reindex, must heal it.
+// which a resync runs before the full reindex, must heal it.
 func TestSQLiteIndex_ClearHealsFTS5ShadowTableDamage(t *testing.T) {
 	tests := []struct {
 		name   string

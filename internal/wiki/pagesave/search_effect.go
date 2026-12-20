@@ -13,7 +13,7 @@ import (
 // SearchIndexSideEffect updates the search index after every page mutation.
 type SearchIndexSideEffect struct {
 	index   *search.SQLiteIndex
-	tree    *tree.TreeService // only used by IndexAllPages for the initial walk
+	tree    *tree.TreeService // only used to read every page (collectInputs)
 	log     *slog.Logger
 	metrics *httpmetrics.HTTPMetrics
 }
@@ -76,7 +76,7 @@ func (e *SearchIndexSideEffect) indexSubtree(event PageSaveEvent) {
 }
 
 // buildIndexInput computes the (path, filePath) pair IndexPage/IndexPages
-// need for page, mirroring writeToIndex's single-page logic.
+// need for page.
 func buildIndexInput(page *tree.Page) search.IndexPageInput {
 	path := strings.TrimPrefix(page.CalculatePath(), "/")
 	filePath := path
@@ -88,8 +88,9 @@ func buildIndexInput(page *tree.Page) search.IndexPageInput {
 	}
 }
 
-// IndexAllPages clears the search index and rebuilds it from the current tree state.
-// Call this once at startup; runtime updates are handled via Apply.
+// IndexAllPages clears the search index and rebuilds it from the current tree
+// state. Resync uses it; boot uses SyncAllPagesContext, and runtime updates are
+// handled via Apply.
 func (e *SearchIndexSideEffect) IndexAllPages() error {
 	return e.IndexAllPagesContext(context.Background())
 }
@@ -104,7 +105,50 @@ func (e *SearchIndexSideEffect) IndexAllPagesContext(ctx context.Context) error 
 	if err := e.index.Clear(); err != nil {
 		return err
 	}
+	inputs, err := e.collectInputs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, input := range inputs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		e.writeToIndex(input, "")
+	}
+	return nil
+}
 
+// SyncAllPagesContext brings the persisted search index up to date with the
+// current tree state, writing only pages that changed since it was written
+// (search.SQLiteIndex.SyncPages). A damaged index is rebuilt in full.
+func (e *SearchIndexSideEffect) SyncAllPagesContext(ctx context.Context) error {
+	if e.index == nil {
+		return nil
+	}
+	result, err := e.index.SyncPages(ctx, e.collectInputs)
+	if search.IsDamaged(err) {
+		e.log.Warn("search index is damaged, rebuilding it", "error", err)
+		if err := e.index.Clear(); err != nil {
+			return err
+		}
+		// A sync of an empty index is a full reindex that, unlike
+		// IndexAllPagesContext, never overwrites a page saved meanwhile.
+		result, err = e.index.SyncPages(ctx, e.collectInputs)
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range result.Failures {
+		e.log.Warn("failed to update search index for page", "pageID", f.PageID, "error", f.Err)
+	}
+	e.log.Info("search index synced with the pages on disk",
+		"indexed", result.Indexed, "removed", result.Removed, "unchanged", result.Unchanged)
+	return nil
+}
+
+// collectInputs reads every page of the tree. A page that can't be read is
+// skipped and logged.
+func (e *SearchIndexSideEffect) collectInputs(ctx context.Context) ([]search.IndexPageInput, error) {
 	var ids []string
 	if err := e.tree.WalkNodes(func(id string) error {
 		if err := ctx.Err(); err != nil {
@@ -113,38 +157,30 @@ func (e *SearchIndexSideEffect) IndexAllPagesContext(ctx context.Context) error 
 		ids = append(ids, id)
 		return nil
 	}); err != nil {
-		return err
+		return nil, err
 	}
-
 	pages, errs := e.tree.GetPages(ids)
+	inputs := make([]search.IndexPageInput, 0, len(pages))
 	for i, page := range pages {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		if errs[i] != nil {
 			e.log.Warn("skipping page during search bootstrap", "pageID", ids[i], "error", errs[i])
 			continue
 		}
-		e.writeToIndex(page, page.RawContent, "")
+		inputs = append(inputs, buildIndexInput(page))
 	}
-	return nil
+	return inputs, nil
 }
 
 func (e *SearchIndexSideEffect) indexPage(page *tree.Page, operation PageOperationType) {
 	if page == nil {
 		return
 	}
-	e.writeToIndex(page, page.RawContent, operation)
+	e.writeToIndex(buildIndexInput(page), operation)
 }
 
-func (e *SearchIndexSideEffect) writeToIndex(page *tree.Page, content string, operation PageOperationType) {
-	path := strings.TrimPrefix(page.CalculatePath(), "/")
-	filePath := path
-	if filePath != "" {
-		filePath += ".md"
-	}
-	if err := e.index.IndexPage(path, filePath, page.ID, page.Title, page.Kind, content); err != nil {
-		e.log.Warn("failed to update search index for page", "pageID", page.ID, "error", err)
+func (e *SearchIndexSideEffect) writeToIndex(in search.IndexPageInput, operation PageOperationType) {
+	if err := e.index.IndexPage(in.Path, in.FilePath, in.PageID, in.Title, in.Kind, in.Raw); err != nil {
+		e.log.Warn("failed to update search index for page", "pageID", in.PageID, "error", err)
 		if operation != "" {
 			e.metrics.IncPageSaveSideEffectFailure(string(operation), e.Name())
 		}

@@ -121,8 +121,7 @@ table `pages` in `internal/search/sqlite_index.go`, filled from the Markdown fil
 
 ## Later changes
 
-<!-- Dated entries from the follow-up PRs (page_text and contentless tables, normaliser,
-fingerprint sync at boot, trigram table): what changed and which searchSchemaVersion it set. -->
+<!-- Dated entries from the follow-up PRs (page_text and contentless tables, normaliser): what changed and which searchSchemaVersion it set. -->
 
 - **2026-11-21, `searchSchemaVersion` 2:** the index replaces char(2) and char(3) in title,
   headings and content with a space before writing them. `highlight()` marks hits with these two
@@ -133,3 +132,26 @@ fingerprint sync at boot, trigram table): what changed and which searchSchemaVer
   and deleted in the same transaction, for substring matching
   ([ADR-0025](./0025-substring-search-through-a-trigram-table.md)). An existing search.db is
   rebuilt empty once and refilled by the boot reindex.
+- **2026-12-20, `searchSchemaVersion` 4: boot syncs instead of reindexing.** A plain table
+  `page_rows` (rowid, page ID, file path, fingerprint) joins the schema, and boot calls
+  `SQLiteIndex.SyncPages` instead of `Clear` plus a full reindex. Resync keeps the full reindex.
+  - The fingerprint is the SHA-256 of everything the index gets about a page (path, file path,
+    title, kind, raw file content). Boot still reads every page file, but writes only pages whose
+    fingerprint is new or different and removes pages that are gone. So an edit made on disk
+    while LeafWiki was stopped is found, also when the number of pages stays the same.
+  - A page saved or deleted while the sync runs wins: from the start of the sync the index
+    records every page that others write, and the sync skips those. It starts recording before it
+    reads the pages, so nothing it read can be newer. If `Clear` runs meanwhile (a resync), the
+    sync stops, because the caller of `Clear` refills the index. Comparing the fingerprint again
+    before each write would miss a page that was deleted during the sync, or saved back to its
+    old text.
+  - Damage: the sync first compares the row counts of the search tables. A difference or a SQLite
+    corruption error makes boot run `Clear` and sync again, which fills the empty index. Damage inside the
+    inverted index shows only when a search reads it. Such a search sets `user_version` to 0, so
+    the next open rebuilds the file. The change from before: that damage now heals on the start
+    **after** a search met it (or on a resync), not on every start.
+  - A forgotten version bump used to be corrected by the next boot and no longer is, so
+    `TestSQLiteIndex_StoredText_ChangesOnlyWithTheSchemaVersion` pins the text stored for a sample
+    page together with the version.
+  - Looking up a page's rows by ID goes through `page_rows` and no longer scans the FTS5 table,
+    which made a full reindex quadratic in the number of pages.

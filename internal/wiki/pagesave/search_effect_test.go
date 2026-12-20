@@ -382,9 +382,9 @@ func TestSearchIndexSideEffect_Apply_UpdateWithNewSlug_MovesTheSubtree(t *testin
 	}
 }
 
-// Boot reopens search.db, which now keeps its rows (ADR-0022), and then runs
-// IndexAllPagesContext. Repeating that must not duplicate any page.
-func TestSearchIndexSideEffect_IndexAllPages_AfterReopenDoesNotDuplicateRows(t *testing.T) {
+// Boot reopens search.db, which keeps its rows (ADR-0022), and then syncs it;
+// a resync reindexes everything. Repeating either must not duplicate any page.
+func TestSearchIndexSideEffect_AfterReopen_DoesNotDuplicateRows(t *testing.T) {
 	tmp := t.TempDir()
 	treeSvc := tree.NewTreeService(tmp, tree.NewSlugService(nil))
 	if err := treeSvc.LoadTree(); err != nil {
