@@ -239,9 +239,9 @@ func TestSQLiteIndex_SyncPages_CanceledContext_KeepsTheIndexUsable(t *testing.T)
 // worthless: the page would be searched for in a table it isn't in.
 func TestSQLiteIndex_SyncPages_IncompleteTables_ReportCorruption(t *testing.T) {
 	for _, damage := range []string{
-		`DELETE FROM pages WHERE pageID = 'a'`,
+		`DELETE FROM page_text WHERE pageID = 'a'`,
 		`DELETE FROM pages_trigram WHERE rowid = 1`,
-		`DELETE FROM pages_content`,
+		`INSERT INTO pages(pages) VALUES('delete-all')`,
 	} {
 		t.Run(damage, func(t *testing.T) {
 			index := newTestIndex(t)
@@ -314,9 +314,12 @@ func TestSQLiteIndex_StoredText_ChangesOnlyWithTheSchemaVersion(t *testing.T) {
 	mustSync(t, index, syncPage("a", raw))
 	var headings, content string
 	if err := index.withDBRead(func(db *sql.DB) error {
-		return db.QueryRow(`SELECT headings, content FROM pages`).Scan(&headings, &content)
+		return db.QueryRow(`SELECT headings, content FROM page_text`).Scan(&headings, &content)
 	}); err != nil {
 		t.Fatalf("read stored text: %v", err)
+	}
+	if got := normalizeText(content); got != wantIndexedContent {
+		t.Errorf("version %d indexes %q, want %q", searchSchemaVersion, got, wantIndexedContent)
 	}
 	if searchSchemaVersion != wantStoredVersion || headings != wantStoredHeadings || content != wantStoredContent {
 		t.Errorf("version %d stores\nheadings %q\ncontent  %q\nwant version %d with\nheadings %q\ncontent  %q",
@@ -325,9 +328,10 @@ func TestSQLiteIndex_StoredText_ChangesOnlyWithTheSchemaVersion(t *testing.T) {
 }
 
 const (
-	wantStoredVersion  = 4
+	wantStoredVersion  = 5
 	wantStoredHeadings = "Über uns Second"
 	wantStoredContent  = "Über uns Text with bold, code &lt;b&gt;, a link &amp; an image. Second [x] item | a | b | |---|---| | 1 | 2 | func main() {} Other Page e-mail, C++ 🚀."
+	wantIndexedContent = "Über uns Text with bold, code &lt;b&gt;, a link &amp; an image Second [x] item | a | b | |---|---| | 1 | 2 | func main() {} Other Page email, C++ 🚀"
 )
 
 func TestPageFingerprint_EveryFieldCounts(t *testing.T) {

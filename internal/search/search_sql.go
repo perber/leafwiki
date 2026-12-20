@@ -127,10 +127,6 @@ func matchTier(expr string) searchTier {
 // Tiers only order coarse match quality. Scores within a tier (proximity,
 // backlinks, recency) belong in the rank expression (searchRankExpr), not in
 // more tiers.
-//
-// Known limitation: the index keeps a sentence's final period on the last
-// word ("voll."), so such a word never matches as a whole word and its page
-// only reaches the prefix tiers.
 func searchTiers(q searchQuery) []searchTier {
 	if q.fts == "" || !q.literalOnly || len(q.literalWords) == 0 {
 		return nil

@@ -124,8 +124,7 @@ var qualityCases = []qualityCase{
 	{category: "Flexion", query: "installieren", want: []string{"Installation unter Windows", "Raspberry Pi einrichten"}},
 	{category: "Flexion", query: "searching", want: []string{"Meeting Notes Q3"}},
 
-	{category: "Umlaut", query: "strasse", want: []string{"Störungsmeldung Straßenbeleuchtung"},
-		knownMiss: "no ß→ss folding"},
+	{category: "Umlaut", query: "strasse", want: []string{"Störungsmeldung Straßenbeleuchtung"}},
 	{category: "Umlaut", query: "stoerung", want: []string{"Störungsmeldung Straßenbeleuchtung"},
 		knownMiss: "no ö→oe folding"},
 	{category: "Umlaut", query: "storung", want: []string{"Störungsmeldung Straßenbeleuchtung"}},
@@ -150,13 +149,10 @@ var qualityCases = []qualityCase{
 	{category: "Technik", query: "std::vector", want: []string{"C++ und C# Snippets"}},
 	{category: "Technik", query: "CHANGELOG.md", want: []string{"Release-Prozess"}},
 	{category: "Technik", query: "e-mail", want: []string{"Meeting Notes Q3", "FAQ"}},
-	{category: "Technik", query: "email", want: []string{"Meeting Notes Q3", "FAQ"},
-		knownMiss: "e-mail is one token, the unhyphenated spelling does not match, #1826"},
+	{category: "Technik", query: "email", want: []string{"Meeting Notes Q3", "FAQ"}},
 
-	{category: "Phrase", query: `"Festplatte voll"`, want: []string{"Logbuch August"},
-		knownMiss: `the index keeps the trailing period ("voll."), so the phrase has no exact token`},
-	{category: "Phrase", query: `"Helm charts"`, want: []string{"Kubernetes Deployment"},
-		knownMiss: `the index keeps the trailing period ("charts."), so the phrase has no exact token`},
+	{category: "Phrase", query: `"Festplatte voll"`, want: []string{"Logbuch August"}},
+	{category: "Phrase", query: `"Helm charts"`, want: []string{"Kubernetes Deployment"}},
 	{category: "Phrase", query: `"Markdown Syntax"`, want: []string{"Markdown Syntax Cheatsheet"}},
 	{category: "Phrase", query: `"ingress-nginx controller"`, want: []string{"Kubernetes Deployment"}},
 	{category: "Phrase", query: "Festplatte voll", want: []string{"Logbuch August"}},
@@ -189,8 +185,7 @@ var qualityCases = []qualityCase{
 
 	{category: "Sonstiges", query: "日本語", want: []string{"日本語ページ"}},
 	{category: "Sonstiges", query: "東京", want: []string{"日本語ページ"}},
-	{category: "Sonstiges", query: "🚀", want: []string{"Emoji Statusseite"},
-		knownMiss: "emoji are no word characters for the tokenizer or the query sanitizer"},
+	{category: "Sonstiges", query: "🚀", want: []string{"Emoji Statusseite"}},
 	// FTS5's only boolean operators are AND, OR and NOT: German users typing
 	// UND get a word search, so every page containing "und" is an equally fine hit.
 	{category: "Sonstiges", query: "UND", want: []string{

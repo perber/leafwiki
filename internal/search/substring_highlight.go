@@ -164,13 +164,9 @@ func foldTerms(terms []string) [][]rune {
 func substringRanges(text string, terms [][]rune, firstOnly bool) []byteRange {
 	var ranges []byteRange
 	for i := 0; i < len(text); {
-		r, size := utf8.DecodeRuneInString(text[i:])
-		first := foldRune(r)
+		_, size := utf8.DecodeRuneInString(text[i:])
 		for _, term := range terms {
-			if term[0] != first {
-				continue
-			}
-			end, ok := matchFolded(text, i+size, term[1:])
+			end, ok := matchFolded(text, i, term)
 			if !ok {
 				continue
 			}
@@ -188,18 +184,32 @@ func substringRanges(text string, terms [][]rune, firstOnly bool) []byteRange {
 	return ranges
 }
 
-// matchFolded reports whether text from byte i on starts with the folded
-// runes rest, and where that match ends.
-func matchFolded(text string, i int, rest []rune) (int, bool) {
-	for _, want := range rest {
+// matchFolded reports whether text from byte i on starts with the folded,
+// normalised term, and where that match ends. It allows for what
+// normalizeWord changes inside a word: "ß" counts as "ss", and a hyphen the
+// term doesn't have is skipped.
+func matchFolded(text string, i int, term []rune) (int, bool) {
+	for n := 0; n < len(term); {
 		if i >= len(text) {
 			return 0, false
 		}
 		r, size := utf8.DecodeRuneInString(text[i:])
-		if foldRune(r) != want {
+		i += size
+		switch {
+		case r == 'ß' || r == 'ẞ':
+			// The term may end between the two: "stras" in "Straße".
+			for range min(2, len(term)-n) {
+				if term[n] != 's' {
+					return 0, false
+				}
+				n++
+			}
+		case foldRune(r) == term[n]:
+			n++
+		case r == '-' && n > 0:
+		default:
 			return 0, false
 		}
-		i += size
 	}
 	return i, true
 }

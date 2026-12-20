@@ -45,6 +45,16 @@ const (
 	heavyQueryTerms = 16000
 )
 
+// insertRows writes the rows of query (path, filepath, pageID, kind, title,
+// headings, content), whose text needs no normalising, into page_text and pages.
+func insertRows(db *sql.DB, query string) error {
+	if _, err := db.Exec(`INSERT INTO page_text (path, filepath, pageID, kind, title, headings, content, fingerprint) SELECT *, '' FROM (` + query + `)`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`INSERT INTO pages (rowid, title, headings, content) SELECT id, title, headings, content FROM page_text`)
+	return err
+}
+
 // newHeavyQueryIndex fills the index with heavyQueryPages pages of 1000
 // words each and returns a query that matches every page through
 // heavyQueryTerms OR'ed terms. The rows are written with one INSERT ...
@@ -54,15 +64,13 @@ func newHeavyQueryIndex(t *testing.T) (*SQLiteIndex, string) {
 	t.Helper()
 	index := newTestIndex(t)
 	err := index.withDB(func(db *sql.DB) error {
-		_, err := db.Exec(fmt.Sprintf(`
+		return insertRows(db, fmt.Sprintf(`
 			WITH RECURSIVE
 				p(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM p WHERE i < %d),
 				w(j) AS (SELECT 1 UNION ALL SELECT j + 1 FROM w WHERE j < 1000)
-			INSERT INTO pages (path, filepath, pageID, kind, title, headings, content)
 			SELECT 'p' || i, 'p' || i || '.md', 'p' || i, 'page', 'title ' || i, '',
 				(SELECT group_concat('w' || ((i * 31 + j * 17) %% 5000), ' ') FROM w)
 			FROM p`, heavyQueryPages))
-		return err
 	})
 	if err != nil {
 		t.Fatalf("fill heavy corpus: %v", err)

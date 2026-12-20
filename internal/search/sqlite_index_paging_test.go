@@ -320,12 +320,10 @@ func TestSQLiteIndex_Search_NegativeLimitWithManyMatches_ReturnsEveryMatch(t *te
 	index := newTestIndex(t)
 	const pages = 33000
 	err := index.withDB(func(db *sql.DB) error {
-		_, err := db.Exec(fmt.Sprintf(`
+		return insertRows(db, fmt.Sprintf(`
 			WITH RECURSIVE p(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM p WHERE i < %d)
-			INSERT INTO pages (path, filepath, pageID, kind, title, headings, content)
 			SELECT 'p' || i, 'p' || i || '.md', 'p' || i, 'page', 'many ' || i, '', 'many words'
 			FROM p`, pages))
-		return err
 	})
 	if err != nil {
 		t.Fatalf("fill: %v", err)

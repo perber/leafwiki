@@ -141,7 +141,7 @@ func (s *SQLiteIndex) beginSync(ctx context.Context) (map[string]string, error) 
 		if err := checkSameRows(ctx, db); err != nil {
 			return err
 		}
-		rows, err := db.QueryContext(ctx, `SELECT pageID, fingerprint FROM page_rows`)
+		rows, err := db.QueryContext(ctx, `SELECT pageID, fingerprint FROM page_text`)
 		if err != nil {
 			return err
 		}
@@ -170,20 +170,19 @@ func (s *SQLiteIndex) endSync() {
 
 // checkSameRows compares the row counts of the search tables. Each write
 // changes all of them in one transaction, so a difference means damage. It
-// reads FTS5's docsize and content tables, whose size doesn't depend on the
-// text, or only their keys. Damage inside the inverted index stays unseen
-// here; a search that meets it calls markDamaged.
+// reads FTS5's docsize tables, whose size doesn't depend on the text. Damage
+// inside the inverted index stays unseen here; a search that meets it calls
+// markDamaged.
 func checkSameRows(ctx context.Context, db *sql.DB) error {
-	var pages, docsize, content, trigram int
+	var text, pages, trigram int
 	if err := db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM page_rows),
+		(SELECT count(*) FROM page_text),
 		(SELECT count(*) FROM pages_docsize),
-		(SELECT count(*) FROM pages_content),
-		(SELECT count(*) FROM pages_trigram_docsize)`).Scan(&pages, &docsize, &content, &trigram); err != nil {
+		(SELECT count(*) FROM pages_trigram_docsize)`).Scan(&text, &pages, &trigram); err != nil {
 		return err
 	}
-	if pages != docsize || pages != content || pages != trigram {
-		return fmt.Errorf("%w: page_rows %d, pages %d, page contents %d, pages_trigram %d", errIncompleteIndex, pages, docsize, content, trigram)
+	if text != pages || text != trigram {
+		return fmt.Errorf("%w: page_text %d, pages %d, pages_trigram %d", errIncompleteIndex, text, pages, trigram)
 	}
 	return nil
 }

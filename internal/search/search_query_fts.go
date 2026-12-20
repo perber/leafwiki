@@ -31,12 +31,24 @@ func renderFTS5(nodes []queryNode) string {
 			b.WriteString(quoteWordsAsPrefixTerms(n.words))
 		case nodeColumn:
 			b.WriteString(n.text + ":(" + quoteWordsAsPrefixTerms(n.words) + ")")
-		default:
+		case nodeKeyword:
 			b.WriteString(n.text)
+		default:
+			b.WriteString(normalizeSyntax(n.text))
 		}
 		left = n
 	}
 	return b.String()
+}
+
+// normalizeSyntax normalises the words inside FTS5 syntax like the index does
+// ("\"Festplatte voll.\""). Should that make syntax of a word (a full-width
+// AND), s stays as it is.
+func normalizeSyntax(s string) string {
+	if normalized := normalizeText(s); fts5Accepts(normalized) == fts5Accepts(s) {
+		return normalized
+	}
+	return s
 }
 
 // needsExplicitAnd reports whether two consecutive rendered nodes meet at a
