@@ -244,7 +244,7 @@ func (w *Wiki) initSearch() error {
 		defer w.reloadWG.Done()
 		w.status.Start()
 		defer w.status.Finish()
-		if err := searchEffect.IndexAllPagesContext(w.shutdownCtx); err != nil {
+		if err := searchEffect.SyncAllPagesContext(w.shutdownCtx); err != nil {
 			w.log.Warn("search bootstrap failed", "error", err)
 			w.status.Fail()
 		} else {

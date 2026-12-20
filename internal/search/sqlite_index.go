@@ -29,6 +29,9 @@ type SQLiteIndex struct {
 	storageDir string
 	filename   string
 	db         *sql.DB
+
+	syncMu sync.Mutex // held for a whole SyncPages
+	sync   *syncState // the running SyncPages, nil when there is none; guarded by mu
 }
 
 func searchIndexDatabasePath(storageDir string, filename string) string {
@@ -159,7 +162,7 @@ func (s *SQLiteIndex) withDBRead(fn func(db *sql.DB) error) error {
 // whenever the columns of a search table change, or the text written into
 // them does, so an existing search.db is rebuilt instead of read in a shape
 // or normalisation this binary doesn't expect (ADR-0022).
-const searchSchemaVersion = 3
+const searchSchemaVersion = 4
 
 // searchSchema creates every table of search.db. ensureSchema compares the
 // schema SQLite stores for it against the one in the file, so it is the
@@ -169,6 +172,10 @@ const searchSchemaVersion = 3
 // under the same rowid for substring matching (ADR-0025). It is contentless,
 // so it costs only its index; rows are deleted by rowid (contentless_delete)
 // and its text is never read back.
+//
+// page_rows has one row per pages row, under the same rowid. It finds a page's
+// rows by key, which an FTS5 table can't, and holds the fingerprint that
+// SyncPages compares.
 var searchSchema = `
 	CREATE VIRTUAL TABLE pages USING fts5(
 		path UNINDEXED,
@@ -188,6 +195,12 @@ var searchSchema = `
 		contentless_delete = 1,
 		tokenize = "trigram remove_diacritics 1"
 	);
+	CREATE TABLE page_rows (
+		id INTEGER PRIMARY KEY,
+		pageID TEXT NOT NULL UNIQUE,
+		filepath TEXT NOT NULL,
+		fingerprint BLOB NOT NULL
+	);
 `
 
 // ensureSchema keeps search.db as it is when its user_version and its schema
@@ -202,9 +215,7 @@ var searchSchema = `
 // the lock lets a waiting opener see the schema the first one just rebuilt
 // and keep it.
 //
-// Boot still clears and refills the index (IndexAllPagesContext) right after
-// this, so keeping the rows only saves the DROP for now; the fingerprint sync
-// planned in ADR-0022 is what will make boot trust them.
+// Boot trusts the rows kept here and syncs only what changed (SyncPages).
 func (s *SQLiteIndex) ensureSchema() error {
 	want, err := expectedSearchSchema()
 	if err != nil {
@@ -416,17 +427,19 @@ func recreateSearchSchema(ctx context.Context, conn schemaConn) (int, error) {
 
 // Clear empties the index by dropping and recreating every search table
 // rather than deleting rows, which keeps damaged FTS5 shadow tables around.
-// It is the healing point: boot and resync run Clear plus a full reindex, so
-// damage that ensureSchema's cheap open check cannot see (ADR-0022) heals
-// there. Anything that replaces that full reindex (the fingerprint sync
-// planned in ADR-0022) has to fall back to Clear plus a full reindex on a
-// corruption error. Searches wait on s.mu while Clear runs.
+// It is the healing point: resync, and boot when SyncPages finds damage, run
+// Clear plus a full reindex, which heals what ensureSchema's cheap open check
+// cannot see (ADR-0022). Searches wait on s.mu while Clear runs.
 func (s *SQLiteIndex) Clear() error {
 	return s.withDB(func(db *sql.DB) error {
-		return inImmediateTx(db, func(ctx context.Context, conn *sql.Conn) error {
+		err := inImmediateTx(db, func(ctx context.Context, conn *sql.Conn) error {
 			_, err := recreateSearchSchema(ctx, conn)
 			return err
 		})
+		if err == nil && s.sync != nil {
+			s.sync.cleared = true
+		}
+		return err
 	})
 }
 
@@ -481,18 +494,30 @@ type IndexFailure struct {
 // isolation for the most likely failure mode (bad content) while still
 // getting the throughput win for the common case (everything valid).
 func (s *SQLiteIndex) IndexPages(inputs []IndexPageInput) ([]IndexFailure, error) {
-	if len(inputs) == 0 {
-		return nil, nil
-	}
+	prepared, failures := preparePages(inputs)
+	err := s.withTx(func(tx *sql.Tx) error {
+		// The failures too: their old text is as outdated as the others'.
+		for _, in := range inputs {
+			s.touchedDuringSync(in.PageID)
+		}
+		return writePages(tx, prepared)
+	})
+	return failures, err
+}
 
-	type prepared struct {
-		path, filePath, pageID, title string
-		kind                          tree.NodeKind
-		headings, sanitizedBody       string
-	}
+// preparedPage is an IndexPageInput turned into the text the index stores.
+type preparedPage struct {
+	path, filePath, pageID, title string
+	kind                          tree.NodeKind
+	headings, sanitizedBody       string
+	fingerprint                   []byte
+}
 
+// preparePages turns inputs into rows, without the database. Inputs whose
+// frontmatter doesn't parse are returned as failures instead.
+func preparePages(inputs []IndexPageInput) ([]preparedPage, []IndexFailure) {
 	var failures []IndexFailure
-	prepped := make([]prepared, 0, len(inputs))
+	prepared := make([]preparedPage, 0, len(inputs))
 	for _, in := range inputs {
 		_, content, _, err := markdown.ParseFrontmatter(in.Raw)
 		if err != nil {
@@ -500,7 +525,7 @@ func (s *SQLiteIndex) IndexPages(inputs []IndexPageInput) ([]IndexFailure, error
 			continue
 		}
 		content = excerpt.NormalizeMarkdownBody(stripHighlightMarkers(content))
-		prepped = append(prepped, prepared{
+		prepared = append(prepared, preparedPage{
 			path:          in.Path,
 			filePath:      in.FilePath,
 			pageID:        in.PageID,
@@ -508,74 +533,75 @@ func (s *SQLiteIndex) IndexPages(inputs []IndexPageInput) ([]IndexFailure, error
 			kind:          in.Kind,
 			headings:      extractHeadings(content),
 			sanitizedBody: excerpt.PlainTextForSearch(content),
+			fingerprint:   pageFingerprint(in),
 		})
 	}
+	return prepared, failures
+}
 
-	if len(prepped) == 0 {
-		return failures, nil
-	}
-
-	err := s.withDB(func(db *sql.DB) error {
+// withTx runs fn in one write transaction and commits it if fn succeeds.
+func (s *SQLiteIndex) withTx(fn func(tx *sql.Tx) error) error {
+	return s.withDB(func(db *sql.DB) error {
 		tx, err := db.Begin()
 		if err != nil {
 			return err
 		}
-		defer func() {
-			_ = tx.Rollback()
-		}()
-
-		deleter, err := preparePageRowDeleter(tx, "pageID = ?")
-		if err != nil {
+		defer func() { _ = tx.Rollback() }()
+		if err := fn(tx); err != nil {
 			return err
 		}
-		defer deleter.close()
-
-		insertStmt, err := tx.Prepare(`
-			INSERT INTO pages (path, filepath, pageID, kind, title, headings, content)
-			VALUES (?, ?, ?, ?, ?, ?, ?);
-		`)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_ = insertStmt.Close()
-		}()
-
-		trigramStmt, err := tx.Prepare(`
-			INSERT INTO pages_trigram (rowid, title, headings, content)
-			VALUES (?, ?, ?, ?);
-		`)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_ = trigramStmt.Close()
-		}()
-
-		for _, p := range prepped {
-			if _, err := deleter.delete(p.pageID); err != nil {
-				return err
-			}
-			res, err := insertStmt.Exec(p.path, p.filePath, p.pageID, string(p.kind), p.title, p.headings, p.sanitizedBody)
-			if err != nil {
-				return err
-			}
-			rowid, err := res.LastInsertId()
-			if err != nil {
-				return err
-			}
-			// pages holds headings and content HTML-escaped for snippet();
-			// the substring index gets the text itself, so a query never
-			// matches inside an entity ("amp" in "&amp;").
-			if _, err := trigramStmt.Exec(rowid, p.title, html.UnescapeString(p.headings), html.UnescapeString(p.sanitizedBody)); err != nil {
-				return err
-			}
-		}
-
 		return tx.Commit()
 	})
+}
 
-	return failures, err
+// writePages replaces the rows of pages in every search table.
+func writePages(tx *sql.Tx, pages []preparedPage) error {
+	insertPage, err := tx.Prepare(`
+		INSERT INTO pages (path, filepath, pageID, kind, title, headings, content)
+		VALUES (?, ?, ?, ?, ?, ?, ?);
+	`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = insertPage.Close() }()
+	insertTrigram, err := tx.Prepare(`
+		INSERT INTO pages_trigram (rowid, title, headings, content)
+		VALUES (?, ?, ?, ?);
+	`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = insertTrigram.Close() }()
+	insertRow, err := tx.Prepare(`INSERT INTO page_rows (id, pageID, filepath, fingerprint) VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = insertRow.Close() }()
+
+	for _, p := range pages {
+		// One page at a time, so the last input wins when one ID comes twice.
+		if _, err := removePages(tx, "pageID = ?", []string{p.pageID}); err != nil {
+			return err
+		}
+		res, err := insertPage.Exec(p.path, p.filePath, p.pageID, string(p.kind), p.title, p.headings, p.sanitizedBody)
+		if err != nil {
+			return err
+		}
+		rowid, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		// pages holds headings and content HTML-escaped for snippet();
+		// the substring index gets the text itself, so a query never
+		// matches inside an entity ("amp" in "&amp;").
+		if _, err := insertTrigram.Exec(rowid, p.title, html.UnescapeString(p.headings), html.UnescapeString(p.sanitizedBody)); err != nil {
+			return err
+		}
+		if _, err := insertRow.Exec(rowid, p.pageID, p.filePath, p.fingerprint); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *SQLiteIndex) IndexPage(path string, filePath string, pageID string, title string, kind tree.NodeKind, raw string) error {
@@ -597,28 +623,10 @@ func (s *SQLiteIndex) RemovePages(pageIDs []string) error {
 	if len(pageIDs) == 0 {
 		return nil
 	}
-	return s.withDB(func(db *sql.DB) error {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_ = tx.Rollback()
-		}()
-
-		deleter, err := preparePageRowDeleter(tx, "pageID = ?")
-		if err != nil {
-			return err
-		}
-		defer deleter.close()
-
-		for _, pageID := range pageIDs {
-			if _, err := deleter.delete(pageID); err != nil {
-				return err
-			}
-		}
-
-		return tx.Commit()
+	return s.withTx(func(tx *sql.Tx) error {
+		s.touchedDuringSync(pageIDs...)
+		_, err := removePages(tx, "pageID = ?", pageIDs)
+		return err
 	})
 }
 
@@ -627,103 +635,58 @@ func (s *SQLiteIndex) RemovePage(pageID string) error {
 }
 
 func (s *SQLiteIndex) RemovePageByFilePath(filePath string) (int64, error) {
-	var rows int64
-	err := s.withDB(func(db *sql.DB) error {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_ = tx.Rollback()
-		}()
-
-		deleter, err := preparePageRowDeleter(tx, "filepath = ?")
-		if err != nil {
-			return err
-		}
-		defer deleter.close()
-
-		n, err := deleter.delete(filePath)
-		if err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		rows = n
-		return nil
+	var removed []string
+	err := s.withTx(func(tx *sql.Tx) error {
+		var err error
+		removed, err = removePages(tx, "filepath = ?", []string{filePath})
+		s.touchedDuringSync(removed...)
+		return err
 	})
-	return rows, err
-}
-
-// pageRowDeleter deletes pages rows together with their pages_trigram rows
-// in one transaction, the only way rows leave the index besides Clear.
-// pages_trigram is contentless and can only be deleted from by rowid, so the
-// rowids of the pages rows are read first.
-type pageRowDeleter struct {
-	selectRowids, deletePage, deleteTrigram *sql.Stmt
-}
-
-// preparePageRowDeleter prepares a deleter for the pages rows that match
-// where, a fixed condition with one placeholder (never user input).
-func preparePageRowDeleter(tx *sql.Tx, where string) (*pageRowDeleter, error) {
-	d := &pageRowDeleter{}
-	var err error
-	if d.selectRowids, err = tx.Prepare(`SELECT rowid FROM pages WHERE ` + where); err != nil {
-		d.close()
-		return nil, err
-	}
-	if d.deletePage, err = tx.Prepare(`DELETE FROM pages WHERE rowid = ?`); err != nil {
-		d.close()
-		return nil, err
-	}
-	if d.deleteTrigram, err = tx.Prepare(`DELETE FROM pages_trigram WHERE rowid = ?`); err != nil {
-		d.close()
-		return nil, err
-	}
-	return d, nil
-}
-
-// delete deletes the rows whose condition matches arg and returns how many
-// pages rows it deleted.
-func (d *pageRowDeleter) delete(arg any) (int64, error) {
-	rows, err := d.selectRowids.Query(arg)
 	if err != nil {
 		return 0, err
 	}
-	var rowids []int64
-	for rows.Next() {
-		var rowid int64
-		if err := rows.Scan(&rowid); err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		rowids = append(rowids, rowid)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return 0, err
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
-	for _, rowid := range rowids {
-		if _, err := d.deletePage.Exec(rowid); err != nil {
-			return 0, err
-		}
-		if _, err := d.deleteTrigram.Exec(rowid); err != nil {
-			return 0, err
-		}
-	}
-	return int64(len(rowids)), nil
+	return int64(len(removed)), nil
 }
 
-func (d *pageRowDeleter) close() {
-	for _, stmt := range []*sql.Stmt{d.selectRowids, d.deletePage, d.deleteTrigram} {
-		if stmt != nil {
-			_ = stmt.Close()
+// removePages deletes the rows of the pages whose page_rows row matches where,
+// a fixed condition with one placeholder (never user input), for each of args,
+// and returns their page IDs. It is the only way rows leave the index besides
+// Clear: every search table shares the rowid, and pages_trigram can only be
+// deleted from by it.
+func removePages(tx *sql.Tx, where string, args []string) ([]string, error) {
+	var removed []string
+	for _, arg := range args {
+		rows, err := tx.Query(`SELECT id, pageID FROM page_rows WHERE `+where, arg)
+		if err != nil {
+			return nil, err
+		}
+		var rowids []int64
+		for rows.Next() {
+			var rowid int64
+			var pageID string
+			if err := rows.Scan(&rowid, &pageID); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			rowids = append(rowids, rowid)
+			removed = append(removed, pageID)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+		for _, rowid := range rowids {
+			for _, stmt := range []string{
+				`DELETE FROM pages WHERE rowid = ?`,
+				`DELETE FROM pages_trigram WHERE rowid = ?`,
+				`DELETE FROM page_rows WHERE id = ?`,
+			} {
+				if _, err := tx.Exec(stmt, rowid); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
+	return removed, nil
 }
 
 // Search returns one page of the hits for query, restricted to pageIDs when
@@ -809,6 +772,7 @@ func (s *SQLiteIndex) Search(ctx context.Context, query string, pageIDs []string
 		return nil
 	})
 	if err != nil {
+		s.markDamaged(err)
 		return nil, err
 	}
 	return sr, nil
@@ -1126,6 +1090,7 @@ func (s *SQLiteIndex) SearchPageIDs(ctx context.Context, query string, pageIDs [
 		return nil
 	})
 	if err != nil {
+		s.markDamaged(err)
 		return nil, err
 	}
 	return result, nil
