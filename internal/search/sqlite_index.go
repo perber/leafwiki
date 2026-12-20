@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/perber/wiki/internal/core/excerpt"
 	"github.com/perber/wiki/internal/core/markdown"
@@ -21,6 +22,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+	"golang.org/x/text/unicode/norm"
 	_ "modernc.org/sqlite"
 )
 
@@ -162,30 +164,48 @@ func (s *SQLiteIndex) withDBRead(fn func(db *sql.DB) error) error {
 // whenever the columns of a search table change, or the text written into
 // them does, so an existing search.db is rebuilt instead of read in a shape
 // or normalisation this binary doesn't expect (ADR-0022).
-const searchSchemaVersion = 4
+const searchSchemaVersion = 5
 
 // searchSchema creates every table of search.db. ensureSchema compares the
 // schema SQLite stores for it against the one in the file, so it is the
 // single description of what a current search.db looks like.
 //
-// pages_trigram indexes the title, headings and content of every pages row
-// under the same rowid for substring matching (ADR-0025). It is contentless,
-// so it costs only its index; rows are deleted by rowid (contentless_delete)
-// and its text is never read back.
+// page_text has one row per page with its original text, as results show it,
+// and the fingerprint that SyncPages compares. pages and pages_trigram index
+// the normalised text (normalize.go) under the same rowid.
 //
-// page_rows has one row per pages row, under the same rowid. It finds a page's
-// rows by key, which an FTS5 table can't, and holds the fingerprint that
-// SyncPages compares.
+// pages takes its column values from page_text (external content), so reading
+// a column, highlight() and snippet() give the original text. Deleting a row
+// needs exactly the text that was indexed, which is normalised again from
+// page_text. The Unicode versions in the DDL make a binary whose normaliser
+// may differ rebuild the index.
+//
+// pages_trigram is for substring matching (ADR-0025). It is contentless, so it
+// costs only its index; rows are deleted by rowid (contentless_delete).
 var searchSchema = `
+	CREATE TABLE page_text (
+		/* normalised with Unicode ` + unicode.Version + ` and ` + norm.Version + ` */
+		id INTEGER PRIMARY KEY,
+		pageID TEXT NOT NULL UNIQUE,
+		fingerprint BLOB NOT NULL,
+		path TEXT NOT NULL,
+		filepath TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		title TEXT NOT NULL,
+		headings TEXT NOT NULL,
+		content TEXT NOT NULL
+	);
 	CREATE VIRTUAL TABLE pages USING fts5(
 		path UNINDEXED,
 		filepath UNINDEXED,
-		pageID,
+		pageID UNINDEXED,
 		kind UNINDEXED,
 		title,
 		headings,
 		content,
-		tokenize = "unicode61 tokenchars '` + searchTokenChars + `'"
+		content = 'page_text',
+		content_rowid = 'id',
+		tokenize = "` + pagesTokenizer + `"
 	);
 	CREATE VIRTUAL TABLE pages_trigram USING fts5(
 		title,
@@ -194,12 +214,6 @@ var searchSchema = `
 		content = '',
 		contentless_delete = 1,
 		tokenize = "trigram remove_diacritics 1"
-	);
-	CREATE TABLE page_rows (
-		id INTEGER PRIMARY KEY,
-		pageID TEXT NOT NULL UNIQUE,
-		filepath TEXT NOT NULL,
-		fingerprint BLOB NOT NULL
 	);
 `
 
@@ -556,34 +570,31 @@ func (s *SQLiteIndex) withTx(fn func(tx *sql.Tx) error) error {
 
 // writePages replaces the rows of pages in every search table.
 func writePages(tx *sql.Tx, pages []preparedPage) error {
-	insertPage, err := tx.Prepare(`
-		INSERT INTO pages (path, filepath, pageID, kind, title, headings, content)
-		VALUES (?, ?, ?, ?, ?, ?, ?);
+	insertText, err := tx.Prepare(`
+		INSERT INTO page_text (pageID, fingerprint, path, filepath, kind, title, headings, content)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 	`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = insertText.Close() }()
+	insertPage, err := tx.Prepare(`INSERT INTO pages (rowid, title, headings, content) VALUES (?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = insertPage.Close() }()
-	insertTrigram, err := tx.Prepare(`
-		INSERT INTO pages_trigram (rowid, title, headings, content)
-		VALUES (?, ?, ?, ?);
-	`)
+	insertTrigram, err := tx.Prepare(`INSERT INTO pages_trigram (rowid, title, headings, content) VALUES (?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = insertTrigram.Close() }()
-	insertRow, err := tx.Prepare(`INSERT INTO page_rows (id, pageID, filepath, fingerprint) VALUES (?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = insertRow.Close() }()
 
 	for _, p := range pages {
 		// One page at a time, so the last input wins when one ID comes twice.
 		if _, err := removePages(tx, "pageID = ?", []string{p.pageID}); err != nil {
 			return err
 		}
-		res, err := insertPage.Exec(p.path, p.filePath, p.pageID, string(p.kind), p.title, p.headings, p.sanitizedBody)
+		res, err := insertText.Exec(p.pageID, p.fingerprint, p.path, p.filePath, string(p.kind), p.title, p.headings, p.sanitizedBody)
 		if err != nil {
 			return err
 		}
@@ -591,13 +602,14 @@ func writePages(tx *sql.Tx, pages []preparedPage) error {
 		if err != nil {
 			return err
 		}
-		// pages holds headings and content HTML-escaped for snippet();
-		// the substring index gets the text itself, so a query never
-		// matches inside an entity ("amp" in "&amp;").
-		if _, err := insertTrigram.Exec(rowid, p.title, html.UnescapeString(p.headings), html.UnescapeString(p.sanitizedBody)); err != nil {
+		title := normalizeText(p.title)
+		if _, err := insertPage.Exec(rowid, title, normalizeText(p.headings), normalizeText(p.sanitizedBody)); err != nil {
 			return err
 		}
-		if _, err := insertRow.Exec(rowid, p.pageID, p.filePath, p.fingerprint); err != nil {
+		// page_text holds headings and content HTML-escaped for snippet();
+		// the substring index gets the text itself, so a query never
+		// matches inside an entity ("amp" in "&amp;").
+		if _, err := insertTrigram.Exec(rowid, title, normalizeText(html.UnescapeString(p.headings)), normalizeText(html.UnescapeString(p.sanitizedBody))); err != nil {
 			return err
 		}
 	}
@@ -648,41 +660,46 @@ func (s *SQLiteIndex) RemovePageByFilePath(filePath string) (int64, error) {
 	return int64(len(removed)), nil
 }
 
-// removePages deletes the rows of the pages whose page_rows row matches where,
+// removePages deletes the rows of the pages whose page_text row matches where,
 // a fixed condition with one placeholder (never user input), for each of args,
 // and returns their page IDs. It is the only way rows leave the index besides
-// Clear: every search table shares the rowid, and pages_trigram can only be
-// deleted from by it.
+// Clear. An external content FTS5 table deletes a row only through the
+// 'delete' command with the values that were indexed.
 func removePages(tx *sql.Tx, where string, args []string) ([]string, error) {
+	type row struct {
+		id                       int64
+		title, headings, content string
+	}
 	var removed []string
 	for _, arg := range args {
-		rows, err := tx.Query(`SELECT id, pageID FROM page_rows WHERE `+where, arg)
+		rows, err := tx.Query(`SELECT id, pageID, title, headings, content FROM page_text WHERE `+where, arg)
 		if err != nil {
 			return nil, err
 		}
-		var rowids []int64
+		var found []row
 		for rows.Next() {
-			var rowid int64
+			var r row
 			var pageID string
-			if err := rows.Scan(&rowid, &pageID); err != nil {
+			if err := rows.Scan(&r.id, &pageID, &r.title, &r.headings, &r.content); err != nil {
 				_ = rows.Close()
 				return nil, err
 			}
-			rowids = append(rowids, rowid)
+			found = append(found, r)
 			removed = append(removed, pageID)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return nil, err
 		}
-		for _, rowid := range rowids {
-			for _, stmt := range []string{
-				`DELETE FROM pages WHERE rowid = ?`,
-				`DELETE FROM pages_trigram WHERE rowid = ?`,
-				`DELETE FROM page_rows WHERE id = ?`,
-			} {
-				if _, err := tx.Exec(stmt, rowid); err != nil {
-					return nil, err
-				}
+		for _, r := range found {
+			if _, err := tx.Exec(`INSERT INTO pages (pages, rowid, title, headings, content) VALUES ('delete', ?, ?, ?, ?)`,
+				r.id, normalizeText(r.title), normalizeText(r.headings), normalizeText(r.content)); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(`DELETE FROM pages_trigram WHERE rowid = ?`, r.id); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(`DELETE FROM page_text WHERE id = ?`, r.id); err != nil {
+				return nil, err
 			}
 		}
 	}

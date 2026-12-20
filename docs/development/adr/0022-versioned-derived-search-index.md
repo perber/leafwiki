@@ -121,7 +121,7 @@ table `pages` in `internal/search/sqlite_index.go`, filled from the Markdown fil
 
 ## Later changes
 
-<!-- Dated entries from the follow-up PRs (page_text and contentless tables, normaliser): what changed and which searchSchemaVersion it set. -->
+<!-- Dated entries from the follow-up PRs: what changed and which searchSchemaVersion it set. -->
 
 - **2026-11-21, `searchSchemaVersion` 2:** the index replaces char(2) and char(3) in title,
   headings and content with a space before writing them. `highlight()` marks hits with these two
@@ -155,3 +155,7 @@ table `pages` in `internal/search/sqlite_index.go`, filled from the Markdown fil
     page together with the version.
   - Looking up a page's rows by ID goes through `page_rows` and no longer scans the FTS5 table,
     which made a full reindex quadratic in the number of pages.
+- **2026-12-20, `searchSchemaVersion` 5: normalised words.** `page_rows` became `page_text`, which
+  also holds the original text, and `pages` indexes the normalised text as an external content
+  table over it ([ADR-0029](./0029-normalised-search-words.md)). The schema names the Unicode
+  versions the normaliser was built with, so the DDL check also covers a toolchain update.

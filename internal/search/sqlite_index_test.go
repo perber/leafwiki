@@ -780,7 +780,7 @@ func TestSQLiteIndex_Search_RanksWholeWordMatchesAbovePrefixOnlyMatches(t *testi
 		{name: "only the last word may be partial", query: "set pi", prefixOnly: []string{"raspberry", "pipelineSetup"}},
 		{name: "diacritics fold for the tier", query: "muller", wholeWord: []string{"mueller"}, prefixOnly: []string{"mullerStreet"}},
 		{name: "umlaut and upper case in the query", query: "MÜLLER", wholeWord: []string{"mueller"}, prefixOnly: []string{"mullerStreet"}},
-		{name: "emoji next to a word is ignored", query: "pi 🚀", wholeWord: []string{"raspberry", "circles"}, prefixOnly: []string{"pipeline", "pipelineSetup"}},
+		{name: "emoji glued to a word is ignored", query: "🚀pi", wholeWord: []string{"raspberry", "circles"}, prefixOnly: []string{"pipeline", "pipelineSetup"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1531,12 +1531,12 @@ func TestSQLiteIndex_Search_BareColonQueriesDoNotCrash(t *testing.T) {
 func TestSQLiteIndex_Search_RealColumnFilterStillWorks(t *testing.T) {
 	index := newTestIndex(t)
 
-	err := index.IndexPage("notes/alpha", "notes/alpha.md", "alpha1", "Alpha Search Test", tree.NodeKindPage, "This content is about SQLite search.")
+	err := index.IndexPage("notes/alpha", "notes/alpha.md", "alpha1", "Alpha Search Test", tree.NodeKindPage, "# Overview\n\nThis content is about SQLite search.")
 	if err != nil {
 		t.Fatalf("failed to index alpha page: %v", err)
 	}
 
-	for _, q := range []string{"content:search*", "title:Alpha*", "PAGEID:alpha1"} {
+	for _, q := range []string{"content:search*", "title:Alpha*", "HEADINGS:overview"} {
 		result, err := index.Search(t.Context(), q, nil, 0, 10)
 		if err != nil {
 			t.Fatalf("Search(%q) failed: %v", q, err)
@@ -2739,7 +2739,7 @@ func TestSQLiteIndex_ClearHealsFTS5ShadowTableDamage(t *testing.T) {
 		damage string
 	}{
 		{name: "inverted index with missing segments", damage: `DELETE FROM pages_data WHERE id > 10`},
-		{name: "missing content rows", damage: `DELETE FROM pages_content`},
+		{name: "missing content rows", damage: `DELETE FROM page_text`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2984,7 +2984,7 @@ func TestQueryTermCount_MatchesTheTokensSentToFTS5(t *testing.T) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`CREATE VIRTUAL TABLE probe USING fts5(c, tokenize = "unicode61 tokenchars '` + searchTokenChars + `'")`); err != nil {
+	if _, err := db.Exec(`CREATE VIRTUAL TABLE probe USING fts5(c, tokenize = "` + pagesTokenizer + `")`); err != nil {
 		t.Fatalf("create probe table: %v", err)
 	}
 	if _, err := db.Exec(`CREATE VIRTUAL TABLE probe_vocab USING fts5vocab(probe, instance)`); err != nil {
@@ -3071,7 +3071,7 @@ func TestIsTokenizerTokenRune_AgreesWithUnicode61(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE VIRTUAL TABLE probe USING fts5(c, tokenize = "unicode61 tokenchars '` + searchTokenChars + `'")`); err != nil {
+	if _, err := db.Exec(`CREATE VIRTUAL TABLE probe USING fts5(c, tokenize = "` + pagesTokenizer + `")`); err != nil {
 		t.Fatalf("create probe table: %v", err)
 	}
 	if _, err := db.Exec(`CREATE VIRTUAL TABLE probe_vocab USING fts5vocab(probe, instance)`); err != nil {

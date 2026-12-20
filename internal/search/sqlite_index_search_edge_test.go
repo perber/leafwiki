@@ -304,7 +304,7 @@ func TestHighlightSubstrings_EdgeCases_MarkEveryFoldedOccurrenceOnce(t *testing.
 		{name: "a term longer than the title", title: "ab", terms: []string{"abc"}, want: "ab"},
 		{name: "HTML in the title", title: `<script>alert("x")</script>`, terms: []string{"alert"}, want: "&lt;script&gt;<b>alert</b>(&#34;x&#34;)&lt;/script&gt;"},
 		{name: "a term that is an entity name", title: "Tom & Jerry", terms: []string{"amp"}, want: "Tom &amp; Jerry"},
-		{name: "multi-byte case and diacritics", title: "STRAßENBELEUCHTUNG", terms: []string{"straßen"}, want: "<b>STRAßEN</b>BELEUCHTUNG"},
+		{name: "multi-byte case and diacritics", title: "STRAßENBELEUCHTUNG", terms: []string{"strassen"}, want: "<b>STRAßEN</b>BELEUCHTUNG"},
 		{name: "diacritics in the term", title: "Storungen", terms: []string{"Störung"}, want: "<b>Storung</b>en"},
 		{name: "CJK", title: "日本語ページ", terms: []string{"本語ペ"}, want: "日<b>本語ペ</b>ージ"},
 		{name: "emoji", title: "Release 🚀🚀🚀 notes", terms: []string{"🚀🚀"}, want: "Release <b>🚀🚀🚀</b> notes"},

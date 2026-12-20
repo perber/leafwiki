@@ -98,7 +98,7 @@ func TestSearchIndexSideEffect_SyncAllPages_RebuildsADamagedIndex(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`DELETE FROM pages_content`); err != nil {
+	if _, err := db.Exec(`DELETE FROM page_text`); err != nil {
 		t.Fatalf("damage: %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -118,9 +118,9 @@ func rowIDs(t *testing.T, dir string) map[string]int64 {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	rows, err := db.Query(`SELECT pageID, id FROM page_rows`)
+	rows, err := db.Query(`SELECT pageID, id FROM page_text`)
 	if err != nil {
-		t.Fatalf("read page_rows: %v", err)
+		t.Fatalf("read page_text: %v", err)
 	}
 	defer func() { _ = rows.Close() }()
 	ids := map[string]int64{}

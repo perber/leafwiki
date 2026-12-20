@@ -66,8 +66,7 @@ func TestSQLiteIndex_Search_FindsAWordInsideALongerToken(t *testing.T) {
 		// remove_diacritics folds the query as well as the text.
 		{query: "BELEUCHTÜNG", want: []string{"umlautCompound"}},
 		{query: "straßen", want: []string{"umlautCompound"}},
-		// Neither tokenizer folds ß to ss.
-		{query: "strassen", want: []string{}},
+		{query: "strassen", want: []string{"umlautCompound"}},
 		{query: "...", want: []string{}},
 		{query: "in fuzzy", want: []string{"camelCase"}},
 		{query: "of fuzzy", want: []string{}},
@@ -216,7 +215,7 @@ func TestSQLiteIndex_Search_PageFilterAppliesToSubstringMatches(t *testing.T) {
 func TestSQLiteIndex_Search_HighlightsTheSubstringInTitleAndExcerpt(t *testing.T) {
 	index := newSubstringIndex(t,
 		// Markdown drops raw HTML outside code, so the markup sits in a code span.
-		substringTestPage{id: "a", title: "<i>Markdwon</i>-Syntax", body: "Intro text. Uses the `<markdwon-SYNTAX>` & more words after it."},
+		substringTestPage{id: "a", title: "<i>Markdwon-Syntax</i>", body: "Intro text. Uses the `<markdwon-SYNTAX>` & more words after it."},
 		substringTestPage{id: "b", title: "Wikisuche", body: "Kein Treffer im Text."},
 		substringTestPage{id: "c", title: "Störungsmeldung", body: "x"},
 		substringTestPage{id: "d", title: "Entities", body: "Tom & Jerry: camping"},
@@ -228,7 +227,7 @@ func TestSQLiteIndex_Search_HighlightsTheSubstringInTitleAndExcerpt(t *testing.T
 		query, id, title, excerpt string
 	}{
 		{query: "syntax", id: "a",
-			title:   "&lt;i&gt;Markdwon&lt;/i&gt;-<b>Syntax</b>",
+			title:   "&lt;i&gt;Markdwon-<b>Syntax</b>&lt;/i&gt;",
 			excerpt: "Intro text. Uses the &lt;markdwon-<b>SYNTAX</b>&gt; &amp; more words after it."},
 		{query: "suche", id: "b", title: "Wiki<b>suche</b>", excerpt: "Kein Treffer im Text."},
 		{query: "orungs", id: "c", title: "St<b>örungs</b>meldung", excerpt: "x"},

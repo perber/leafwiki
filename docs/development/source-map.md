@@ -144,10 +144,11 @@ resync-derived state.
 - **`internal/properties`** — arbitrary-frontmatter-property index (custom, non-reserved
   frontmatter keys): `properties_store.go` (`properties.db`), `properties_service.go`.
 - **`internal/search`** — full-text search index: `sqlite_index.go` (`search.db`, FTS via
-  `modernc.org/sqlite`: the token table `pages` and the substring table `pages_trigram`,
+  `modernc.org/sqlite`: `page_text` with the original text, the token table `pages` and the substring table `pages_trigram`,
   goldmark-based content extraction + `htmlutil` sanitization), `search_query.go` (user input →
   FTS5 MATCH argument and literal terms, WHERE/rank/snippet expressions, the substring-only
-  condition), `sync.go` (boot sync by page fingerprint), `substring_highlight.go` (title and excerpt marks for substring-only matches),
+  condition), `normalize.go` (the word forms the index and
+  queries share, ADR-0029), `sync.go` (boot sync by page fingerprint), `substring_highlight.go` (title and excerpt marks for substring-only matches),
   `indexing_status.go`, `search_result.go`.
 - **`internal/usersettings`** — per-user preferences (language, auto-save, date/time format):
   `usersettings_store.go` (`usersettings.db`), `usersettings_service.go`, `language.go`
