@@ -36,24 +36,15 @@ func (e *SearchIndexSideEffect) Apply(event PageSaveEvent) {
 
 	switch event.Operation {
 	case PageOperationCreate, PageOperationUpdate, PageOperationRestore:
-		if event.After != nil {
+		if event.SlugChanged && len(event.AffectedPages) > 0 {
+			// The whole subtree has a new path, the page itself included.
+			e.indexSubtree(event)
+		} else if event.After != nil {
 			e.indexPage(event.After, event.Operation)
 		}
 
 	case PageOperationMove:
-		inputs := make([]search.IndexPageInput, 0, len(event.AffectedPages))
-		for _, page := range event.AffectedPages {
-			inputs = append(inputs, buildIndexInput(page))
-		}
-		failures, err := e.index.IndexPages(inputs)
-		if err != nil {
-			e.log.Warn("failed to batch-update search index for moved subtree", "pageCount", len(inputs), "error", err)
-			e.metrics.IncPageSaveSideEffectFailure(string(event.Operation), e.Name())
-		}
-		for _, f := range failures {
-			e.log.Warn("failed to update search index for page", "pageID", f.PageID, "error", f.Err)
-			e.metrics.IncPageSaveSideEffectFailure(string(event.Operation), e.Name())
-		}
+		e.indexSubtree(event)
 
 	case PageOperationDelete:
 		ids := make([]string, 0, len(event.AffectedPages))
@@ -64,6 +55,23 @@ func (e *SearchIndexSideEffect) Apply(event PageSaveEvent) {
 			e.log.Warn("failed to batch-remove deleted subtree from search index", "pageCount", len(ids), "error", err)
 			e.metrics.IncPageSaveSideEffectFailure(string(event.Operation), e.Name())
 		}
+	}
+}
+
+// indexSubtree writes every affected page of a move or rename in one batch.
+func (e *SearchIndexSideEffect) indexSubtree(event PageSaveEvent) {
+	inputs := make([]search.IndexPageInput, 0, len(event.AffectedPages))
+	for _, page := range event.AffectedPages {
+		inputs = append(inputs, buildIndexInput(page))
+	}
+	failures, err := e.index.IndexPages(inputs)
+	if err != nil {
+		e.log.Warn("failed to batch-update search index for subtree", "operation", event.Operation, "pageCount", len(inputs), "error", err)
+		e.metrics.IncPageSaveSideEffectFailure(string(event.Operation), e.Name())
+	}
+	for _, f := range failures {
+		e.log.Warn("failed to update search index for page", "pageID", f.PageID, "error", f.Err)
+		e.metrics.IncPageSaveSideEffectFailure(string(event.Operation), e.Name())
 	}
 }
 

@@ -343,6 +343,45 @@ func TestSearchIndexSideEffect_Apply_Move_PageStillSearchableAtNewPath(t *testin
 	}
 }
 
+// A changed slug changes the path of every page below, so the results for
+// those pages have to link to the new path too.
+func TestSearchIndexSideEffect_Apply_UpdateWithNewSlug_MovesTheSubtree(t *testing.T) {
+	treeSvc, index, effect := setupSearchTest(t)
+	parent := createPageWithContent(t, treeSvc, "Parent", "before", "parentterm")
+	kind := tree.NodeKindPage
+	childID, err := treeSvc.CreateNode("system", &parent.ID, "Childterm", "child", &kind)
+	if err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+	if err := effect.IndexAllPages(); err != nil {
+		t.Fatalf("IndexAllPages: %v", err)
+	}
+	if parent, err = treeSvc.GetPage(parent.ID); err != nil {
+		t.Fatalf("GetPage: %v", err)
+	}
+	if err := treeSvc.UpdateNode(tree.UpdateNodeInput{UserID: "system", ID: parent.ID, Title: "Renamedterm", Slug: "after", ExpectedVersion: parent.Version()}); err != nil {
+		t.Fatalf("UpdateNode: %v", err)
+	}
+	pages, errs := treeSvc.GetPages([]string{parent.ID, *childID})
+	for _, err := range errs {
+		if err != nil {
+			t.Fatalf("GetPages: %v", err)
+		}
+	}
+
+	effect.Apply(PageSaveEvent{Operation: PageOperationUpdate, After: pages[0], SlugChanged: true, AffectedPages: pages})
+
+	for query, want := range map[string]string{"renamedterm": "after", "childterm": "after/child"} {
+		result, err := index.Search(t.Context(), query, nil, 0, 10)
+		if err != nil {
+			t.Fatalf("Search(%q): %v", query, err)
+		}
+		if result.Count != 1 || result.Items[0].Path != want {
+			t.Errorf("Search(%q) = %+v, want one result at %q", query, result.Items, want)
+		}
+	}
+}
+
 // Boot reopens search.db, which now keeps its rows (ADR-0022), and then runs
 // IndexAllPagesContext. Repeating that must not duplicate any page.
 func TestSearchIndexSideEffect_IndexAllPages_AfterReopenDoesNotDuplicateRows(t *testing.T) {
