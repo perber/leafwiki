@@ -34,6 +34,10 @@ export default class LoginPage {
     });
     expect(resp.status(), `login as ${identifier}`).toBe(200);
     await this.page.goto(toAppPath('/'));
+    // The app refreshes the session while it starts, which replaces the
+    // refresh token. Navigating away before the answer arrives loses the new
+    // token, and the next page shows the login form.
+    await this.page.getByTestId('user-menu-avatar').waitFor({ state: 'visible' });
   }
 
   async login(identifier: string, password: string) {
