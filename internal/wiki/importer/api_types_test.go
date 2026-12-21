@@ -2,11 +2,14 @@ package importer
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/perber/wiki/internal/core/tree"
 	coreimporter "github.com/perber/wiki/internal/importer"
+	"github.com/perber/wiki/internal/test_utils"
 )
 
 func marshalJSON(t *testing.T, v any) []byte {
@@ -127,6 +130,39 @@ func TestImportPlanResponse_SendsEmptyListsInsteadOfNull(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := string(marshalJSON(t, newImportPlanResponse(tt.state))); got != tt.want {
 				t.Errorf("response =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+// jsonKeys lists the JSON keys of a struct in the order encoding/json writes
+// them; the core state embeds its progress fields, which are flattened.
+func jsonKeys(typ reflect.Type) []string {
+	var keys []string
+	for _, f := range test_utils.JSONFields(typ) {
+		keys = append(keys, f.Name)
+	}
+	return keys
+}
+
+// TestImportResponseTypes_KeepTheCoreKeys pins that each response type has
+// exactly the keys of the core type it is mapped from, in the same order. The
+// byte comparison above only sees keys that are sent, so a key added to the
+// core with omitempty would otherwise be dropped from the response unnoticed.
+func TestImportResponseTypes_KeepTheCoreKeys(t *testing.T) {
+	tests := []struct {
+		name           string
+		core, response reflect.Type
+	}{
+		{"plan", reflect.TypeFor[coreimporter.CurrentPlanState](), reflect.TypeFor[ImportPlanResponse]()},
+		{"plan item", reflect.TypeFor[coreimporter.PlanItem](), reflect.TypeFor[ImportPlanItemResponse]()},
+		{"result", reflect.TypeFor[coreimporter.ExecutionResult](), reflect.TypeFor[ImportResultResponse]()},
+		{"result item", reflect.TypeFor[coreimporter.ExecutionItemResult](), reflect.TypeFor[ImportResultItemResponse]()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, want := jsonKeys(tt.response), jsonKeys(tt.core); !slices.Equal(got, want) {
+				t.Errorf("%s keys = %v, want the keys of %s: %v", tt.response, got, tt.core, want)
 			}
 		})
 	}
