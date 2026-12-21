@@ -27,6 +27,8 @@ type contentTransformer struct {
 	pagesByBasename map[string][]string
 	pagesBySuffix   map[string][]string
 	assetUploads    map[string]string
+
+	assetsByBasename map[string][]string
 }
 
 // newContentTransformer precomputes source->target lookups from the import plan.
@@ -70,16 +72,29 @@ func (t *contentTransformer) TransformContent(
 	page *tree.Page,
 	content string,
 	wiki ImporterWiki,
-) (string, error) {
+) (string, []string, error) {
 	rewritten, err := rewriteOutsideCodeSpans(content, func(segment string) (string, error) {
 		return t.rewriteMarkdownLinks(userID, sourcePath, page, segment, wiki)
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return rewriteOutsideCodeSpans(rewritten, func(segment string) (string, error) {
-		return t.rewriteWikiLinks(userID, sourcePath, page, segment, wiki)
+	var notes []string
+	rewritten, err = rewriteOutsideCodeSpans(rewritten, func(segment string) (string, error) {
+		out, segNotes, segErr := t.rewriteWikiLinks(userID, sourcePath, page, segment, wiki)
+		if segErr != nil {
+			return "", segErr
+		}
+		notes = append(notes, segNotes...)
+		return out, nil
 	})
+	if err != nil {
+		return "", nil, err
+	}
+	if len(notes) > 0 {
+		notes = uniqueStrings(notes)
+	}
+	return rewritten, notes, nil
 }
 
 // rewriteMarkdownLinks rewrites regular Markdown links and images in non-code segments only.
@@ -148,8 +163,9 @@ func (t *contentTransformer) rewriteWikiLinks(
 	page *tree.Page,
 	content string,
 	wiki ImporterWiki,
-) (string, error) {
+) (string, []string, error) {
 	var out strings.Builder
+	var notes []string
 	for i := 0; i < len(content); {
 		nextImage := strings.Index(content[i:], "![[")
 		nextLink := strings.Index(content[i:], "[[")
@@ -184,10 +200,10 @@ func (t *contentTransformer) rewriteWikiLinks(
 		inner := strings.TrimSpace(content[next+startOffset : end])
 		targetPart, label := splitWikiLink(inner)
 		targetPart = normalizeImportedHref(targetPart)
-		_, anchorSuffix := splitURLSuffix(targetPart)
+		rawTarget, anchorSuffix := splitURLSuffix(targetPart)
 		href, isAsset, err := t.resolveDestination(userID, sourcePath, page, targetPart, wiki)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 
 		if isAsset {
@@ -202,6 +218,16 @@ func (t *contentTransformer) rewriteWikiLinks(
 			out.WriteString("](")
 			out.WriteString(href)
 			out.WriteByte(')')
+			i = end + 2
+			continue
+		}
+
+		// Preserve unresolved asset embeds verbatim instead of turning them into broken page links.
+		if isImage && href == "" && isNonMarkdownAssetTarget(rawTarget) {
+			if rawTarget != "" && !isExternalHref(rawTarget) && !strings.HasPrefix(rawTarget, "#") {
+				notes = append(notes, fmt.Sprintf("Unresolved asset embed: %s", rawTarget))
+			}
+			out.WriteString(content[next : end+2])
 			i = end + 2
 			continue
 		}
@@ -258,7 +284,7 @@ func (t *contentTransformer) rewriteWikiLinks(
 		i = end + 2
 	}
 
-	return out.String(), nil
+	return out.String(), notes, nil
 }
 
 // rewriteDestination keeps the original Markdown destination wrapper and title suffix intact
@@ -371,7 +397,10 @@ func (t *contentTransformer) resolveAndUploadAsset(
 	href string,
 	wiki ImporterWiki,
 ) (string, error) {
-	assetAbs, ok := resolveAssetPath(t.sourceBasePath, sourcePath, href)
+	assetAbs, ok, err := t.resolveAssetSource(sourcePath, href)
+	if err != nil {
+		return "", err
+	}
 	if !ok {
 		return "", nil
 	}
@@ -396,6 +425,68 @@ func (t *contentTransformer) resolveAndUploadAsset(
 
 	t.assetUploads[cacheKey] = publicPath
 	return publicPath, nil
+}
+
+func (t *contentTransformer) resolveAssetSource(sourcePath string, href string) (string, bool, error) {
+	if assetAbs, ok := resolveAssetPath(t.sourceBasePath, sourcePath, href); ok {
+		return assetAbs, true, nil
+	}
+
+	raw := filepath.ToSlash(strings.TrimSpace(href))
+	if strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, ".") || !isNonMarkdownAssetTarget(raw) {
+		return "", false, nil
+	}
+	if assetAbs, ok := resolveAssetPath(t.sourceBasePath, sourcePath, "/"+raw); ok {
+		return assetAbs, true, nil
+	}
+	if strings.Contains(raw, "/") {
+		return "", false, nil
+	}
+
+	assetsByBasename, err := t.assetBasenameIndex()
+	if err != nil {
+		return "", false, err
+	}
+	matches := assetsByBasename[strings.ToLower(raw)]
+	if len(matches) != 1 {
+		return "", false, nil
+	}
+	assetAbs, ok := resolveAssetPath(t.sourceBasePath, sourcePath, "/"+matches[0])
+	return assetAbs, ok, nil
+}
+
+func (t *contentTransformer) assetBasenameIndex() (map[string][]string, error) {
+	if t.assetsByBasename != nil {
+		return t.assetsByBasename, nil
+	}
+	if strings.TrimSpace(t.sourceBasePath) == "" {
+		t.assetsByBasename = map[string][]string{}
+		return t.assetsByBasename, nil
+	}
+
+	assetsByBasename := map[string][]string{}
+	err := filepath.WalkDir(t.sourceBasePath, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() || strings.EqualFold(filepath.Ext(d.Name()), ".md") {
+			return nil
+		}
+
+		rel, err := filepath.Rel(t.sourceBasePath, p)
+		if err != nil {
+			return fmt.Errorf("rel: %w", err)
+		}
+		key := strings.ToLower(d.Name())
+		assetsByBasename[key] = append(assetsByBasename[key], filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("index import assets: %w", err)
+	}
+
+	t.assetsByBasename = assetsByBasename
+	return assetsByBasename, nil
 }
 
 func normalizePlanSourcePath(p string) string {
@@ -510,7 +601,7 @@ func (t *contentTransformer) fallbackWikiPageHref(sourcePath string, href string
 func isNonMarkdownAssetTarget(href string) bool {
 	decoded := strings.TrimSpace(decodeImportTarget(href))
 	ext := strings.ToLower(path.Ext(decoded))
-	return ext != "" && ext != ".md"
+	return ext != "" && ext != "." && ext != ".md"
 }
 
 // normalizeWikiHrefToRoutePath slugs every segment of href like the planner slugs source
