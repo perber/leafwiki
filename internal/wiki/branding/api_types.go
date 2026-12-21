@@ -2,6 +2,7 @@ package branding
 
 import (
 	corebanding "github.com/perber/wiki/internal/branding"
+	"github.com/perber/wiki/internal/http/dto"
 )
 
 // ─── DTO types ───────────────────────────────────────────────────────────────
@@ -97,19 +98,12 @@ func newBrandingResponse(cfg *corebanding.BrandingConfigResponse) BrandingRespon
 		FaviconFile:     cfg.FaviconFile,
 		NotFoundContact: cfg.NotFoundContact,
 		BrandingConstraints: BrandingLimitsResponse{
-			LogoExts:                 nonNilStrings(c.LogoExts),
-			FaviconExts:              nonNilStrings(c.FaviconExts),
+			LogoExts:                 dto.NonNil(c.LogoExts),
+			FaviconExts:              dto.NonNil(c.FaviconExts),
 			MaxLogoSize:              c.MaxLogoSize,
 			MaxFaviconSize:           c.MaxFaviconSize,
 			MaxSiteNameLength:        c.MaxSiteNameLength,
 			MaxNotFoundContactLength: c.MaxNotFoundContactLength,
 		},
 	}
-}
-
-func nonNilStrings(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }
