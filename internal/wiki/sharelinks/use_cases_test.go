@@ -414,8 +414,9 @@ func TestListShareLinksUseCase_TreeFailure_Propagates(t *testing.T) {
 // failingSwitch is a share links switch whose file can't be written.
 type failingSwitch struct{ err error }
 
-func (s failingSwitch) Set(bool) error { return s.err }
-func (s failingSwitch) Enabled() bool  { return false }
+func (s failingSwitch) Set(bool) error   { return s.err }
+func (s failingSwitch) Enabled() bool    { return false }
+func (s failingSwitch) EnvManaged() bool { return false }
 
 // An admin switches share links on and off; the answer is the new state, and
 // the log names it and who changed it.
@@ -484,5 +485,45 @@ func TestSetShareLinksEnabledUseCase_WriteFailure_IsNotLocalized(t *testing.T) {
 	_, err := NewSetShareLinksEnabledUseCase(failingSwitch{err: cause}, nil).Execute(context.Background(), SetShareLinksEnabledInput{Enabled: true, ActorID: "admin-1"})
 	if !errors.Is(err, cause) || errorCode(err) != "" {
 		t.Fatalf("err = %v (code %q), want the unlocalized cause", err, errorCode(err))
+	}
+}
+
+// The settings answer whether share links are on and whether
+// --enable-share-links pins that, for a runtime and a pinned switch.
+func TestGetShareLinksSettingsUseCase_ReportsTheSwitch(t *testing.T) {
+	runtimeSwitch := func(t *testing.T, enabled bool) shareLinksSwitch {
+		t.Helper()
+		sw, err := settings.NewToggle(t.TempDir(), "share-links.json")
+		if err != nil {
+			t.Fatalf("NewToggle: %v", err)
+		}
+		if err := sw.Set(enabled); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
+		return sw
+	}
+	pinnedSwitch := func(_ *testing.T, enabled bool) shareLinksSwitch { return settings.NewFixedToggle(enabled) }
+	tests := []struct {
+		name           string
+		newSwitch      func(t *testing.T, enabled bool) shareLinksSwitch
+		enabled        bool
+		wantEnvManaged bool
+	}{
+		{name: "runtime on", newSwitch: runtimeSwitch, enabled: true},
+		{name: "runtime off", newSwitch: runtimeSwitch, enabled: false},
+		{name: "pinned on", newSwitch: pinnedSwitch, enabled: true, wantEnvManaged: true},
+		{name: "pinned off", newSwitch: pinnedSwitch, enabled: false, wantEnvManaged: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := NewGetShareLinksSettingsUseCase(tc.newSwitch(t, tc.enabled)).Execute(context.Background(), GetShareLinksSettingsInput{})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			want := GetShareLinksSettingsOutput{Enabled: tc.enabled, EnvManaged: tc.wantEnvManaged}
+			if *out != want {
+				t.Errorf("Execute = %+v, want %+v", *out, want)
+			}
+		})
 	}
 }

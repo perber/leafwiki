@@ -929,6 +929,21 @@ definitions:
     - pageId
     - status
     type: object
+  sharelinks.ShareLinksSettingsResponse:
+    properties:
+      enabled:
+        description: 'Enabled is whether share links are on: links open and can be
+          created.'
+        type: boolean
+      envManaged:
+        description: |-
+          EnvManaged is whether --enable-share-links pins Enabled, so admins
+          can't switch it here.
+        type: boolean
+    required:
+    - enabled
+    - envManaged
+    type: object
   sharelinks.ShareLinksSwitchRequest:
     properties:
       enabled:
@@ -2740,6 +2755,44 @@ paths:
           schema:
             type: object
       summary: Revoke a share link
+      tags:
+      - share-links
+  /share-links/settings:
+    get:
+      description: |-
+        Says whether share links are on (enabled: links open and can be created) and whether --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS pins that (envManaged: admins can't switch it through PUT /api/admin/settings/share-links). Pinned off by --enable-share-links=false, the route does not exist (404), which tells the UI that share links are unavailable.
+        Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) the public editor may use it.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: The current settings
+          schema:
+            $ref: '#/definitions/sharelinks.ShareLinksSettingsResponse'
+        "401":
+          description: No valid session, an invalid, revoked or expired API key (when
+            API-key management is enabled), or a rejected trusted-proxy identity (when
+            reverse-proxy authentication is enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "403":
+          description: An API key instead of a browser session, or a viewer
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "429":
+          description: API-key attempts throttled
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "500":
+          description: The authentication middleware failed
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+        "503":
+          description: The API-key store is unavailable (when API-key management is
+            enabled)
+          schema:
+            $ref: '#/definitions/dto.LegacyError'
+      summary: Read the share link settings
       tags:
       - share-links
   /shared/{token}/assets/{pageId}/{name}:

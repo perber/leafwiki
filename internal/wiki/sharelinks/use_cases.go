@@ -64,11 +64,12 @@ type routeLookup interface {
 	RouteByID(id string) (tree.RouteEntry, error)
 }
 
-// shareLinksSwitch is the "Allow share links" setting. *settings.Toggle
-// implements it.
+// shareLinksSwitch is the "Allow share links" setting; EnvManaged reports a
+// switch pinned by --enable-share-links. *settings.Toggle implements it.
 type shareLinksSwitch interface {
 	Set(enabled bool) error
 	Enabled() bool
+	EnvManaged() bool
 }
 
 // statusAt is the status of link at now.
@@ -283,4 +284,33 @@ func (uc *SetShareLinksEnabledUseCase) Execute(_ context.Context, in SetShareLin
 	enabled := uc.sw.Enabled()
 	uc.log.Info("share links switched", "enabled", enabled, "actorID", in.ActorID)
 	return &SetShareLinksEnabledOutput{Enabled: enabled}, nil
+}
+
+// ─── GetShareLinksSettingsUseCase ────────────────────────────────────────────
+
+// GetShareLinksSettingsInput is the input for GetShareLinksSettingsUseCase.
+type GetShareLinksSettingsInput struct{}
+
+// GetShareLinksSettingsOutput is whether share links are on and whether
+// --enable-share-links pins that.
+type GetShareLinksSettingsOutput struct {
+	Enabled    bool
+	EnvManaged bool
+}
+
+// GetShareLinksSettingsUseCase reads the "Allow share links" switch, so the
+// UI can tell editors whether links can be created and admins whether they
+// may change it.
+type GetShareLinksSettingsUseCase struct {
+	sw shareLinksSwitch
+}
+
+// NewGetShareLinksSettingsUseCase constructs a GetShareLinksSettingsUseCase.
+func NewGetShareLinksSettingsUseCase(sw shareLinksSwitch) *GetShareLinksSettingsUseCase {
+	return &GetShareLinksSettingsUseCase{sw: sw}
+}
+
+// Execute reports the switch as it is now.
+func (uc *GetShareLinksSettingsUseCase) Execute(_ context.Context, _ GetShareLinksSettingsInput) (*GetShareLinksSettingsOutput, error) {
+	return &GetShareLinksSettingsOutput{Enabled: uc.sw.Enabled(), EnvManaged: uc.sw.EnvManaged()}, nil
 }

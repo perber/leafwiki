@@ -94,6 +94,15 @@ type ShareLinksSwitchResponse struct {
 	Enabled bool `json:"enabled"`
 }
 
+// ShareLinksSettingsResponse is the answer to GET /api/share-links/settings.
+type ShareLinksSettingsResponse struct {
+	// Enabled is whether share links are on: links open and can be created.
+	Enabled bool `json:"enabled"`
+	// EnvManaged is whether --enable-share-links pins Enabled, so admins
+	// can't switch it here.
+	EnvManaged bool `json:"envManaged"`
+}
+
 // CreatorKind is who created a link, as far as the user store knows.
 type CreatorKind string
 

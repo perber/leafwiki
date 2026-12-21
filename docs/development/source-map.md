@@ -360,7 +360,10 @@ shape for that domain.
   computed in one mapper (`creatorOf`). `PUT /api/admin/settings/share-links` switches share
   links on or off for admins in a browser session (`SetShareLinksEnabledUseCase`; 409
   `share_link_env_managed` when `--enable-share-links` pins them); it shares the
-  `/api/admin/settings` prefix with `instancesettings`. Registered next to `shares`, unless share
+  `/api/admin/settings` prefix with `instancesettings`. `GET /api/share-links/settings`
+  answers `{enabled, envManaged}` to editors and admins in a browser session
+  (`GetShareLinksSettingsUseCase`) so the UI can tell whether links can be created; it only
+  reports the switch, `sharing` still enforces it. Registered next to `shares`, unless share
   links are pinned off.
 - **`internal/wiki/apikeys`** — API key CRUD HTTP surface over `core/auth`'s `APIKeyService`.
 - **`internal/wiki/assets`** — per-page asset upload/list/delete HTTP surface over
