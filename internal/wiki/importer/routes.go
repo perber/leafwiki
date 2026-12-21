@@ -113,7 +113,7 @@ func (r *Routes) handleCreatePlan(c *gin.Context) {
 		respondWithImporterError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, out.Plan)
+	c.JSON(http.StatusOK, newImportPlanResponse(out.Plan))
 }
 
 // logRejectedZipExtraction logs the full detail behind a zip-extraction-cap
@@ -138,7 +138,7 @@ func (r *Routes) handleGetPlan(c *gin.Context) {
 		respondWithImporterError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, out.Plan)
+	c.JSON(http.StatusOK, newImportPlanResponse(out.Plan))
 }
 
 func (r *Routes) handleExecute(c *gin.Context) {
@@ -157,7 +157,7 @@ func (r *Routes) handleExecute(c *gin.Context) {
 	if out.Started || out.State.ExecutionStatus == coreimporter.ExecutionStatusRunning {
 		statusCode = http.StatusAccepted
 	}
-	c.JSON(statusCode, out.State)
+	c.JSON(statusCode, newImportPlanResponse(out.State))
 }
 
 func (r *Routes) handleClearPlan(c *gin.Context) {
@@ -168,7 +168,7 @@ func (r *Routes) handleClearPlan(c *gin.Context) {
 	}
 	if state != nil {
 		// Cancel was requested but execution is still running.
-		c.JSON(http.StatusAccepted, state)
+		c.JSON(http.StatusAccepted, newImportPlanResponse(state))
 		return
 	}
 	c.JSON(http.StatusOK, nil)
