@@ -9,6 +9,8 @@ import (
 func TestContentTransformer_TransformContent_TableDriven(t *testing.T) {
 	tmp := t.TempDir()
 	writeTmp(t, tmp, "Note.md", "# Note")
+	writeTmp(t, tmp, "Projects/Roadmap 2025.md", "# Roadmap")
+	writeTmp(t, tmp, "Meeting.md", "# Weekly sync")
 	writeTmp(t, tmp, "Three laws of motion.md", "# Three laws")
 	writeTmp(t, tmp, "foo/bar.md", "# Bar")
 	writeTmp(t, tmp, "Document.pdf", "pdf-bytes")
@@ -18,7 +20,9 @@ func TestContentTransformer_TransformContent_TableDriven(t *testing.T) {
 
 	transformer := newContentTransformer(&PlanResult{
 		Items: []PlanItem{
-			{SourcePath: "Note.md", TargetPath: "note", Kind: tree.NodeKindPage},
+			{SourcePath: "Note.md", TargetPath: "note", Title: "Note", Kind: tree.NodeKindPage},
+			{SourcePath: "Projects/Roadmap 2025.md", TargetPath: "projects/roadmap-2025", Title: "Roadmap", Kind: tree.NodeKindPage},
+			{SourcePath: "Meeting.md", TargetPath: "meeting", Title: "Weekly sync", Kind: tree.NodeKindPage},
 			{SourcePath: "Three laws of motion.md", TargetPath: "three-laws-of-motion", Kind: tree.NodeKindPage},
 			{SourcePath: "foo/bar.md", TargetPath: "foo/bar", Kind: tree.NodeKindPage},
 		},
@@ -104,6 +108,18 @@ func TestContentTransformer_TransformContent_TableDriven(t *testing.T) {
 			sourcePath: "docs/current.md",
 			content:    "[[Note#^block-id]]",
 			want:       "[Note](/note#^block-id)",
+		},
+		{
+			name:       "wiki link to a page titled differently links its path",
+			sourcePath: "docs/current.md",
+			content:    "[[Roadmap 2025]]",
+			want:       "[[projects/roadmap-2025|Roadmap 2025]]",
+		},
+		{
+			name:       "wiki link alias to a top-level page titled differently",
+			sourcePath: "docs/current.md",
+			content:    "[[Meeting|notes]]",
+			want:       "[[/meeting|notes]]",
 		},
 		{
 			name:       "unresolved wiki link stays as wikilink",
