@@ -1480,63 +1480,15 @@ var documentedModels = map[string]reflect.Type{
 }
 
 // alwaysPresentJSONFields lists the JSON keys of a struct's fields without
-// omitempty, selecting fields the way encoding/json does: "-" and unexported
-// fields are skipped, untagged embedded structs are flattened. (encoding/json
-// also drops a nil embedded pointer at runtime; no documented model has one.)
+// omitempty.
 func alwaysPresentJSONFields(typ reflect.Type) []string {
 	var keys []string
-	for i := range typ.NumField() {
-		f := typ.Field(i)
-		tag := f.Tag.Get("json")
-		if tag == "-" {
-			continue
-		}
-		name, opts, _ := strings.Cut(tag, ",")
-		ft := f.Type
-		if ft.Kind() == reflect.Pointer {
-			ft = ft.Elem()
-		}
-		if !f.IsExported() && (!f.Anonymous || ft.Kind() != reflect.Struct) {
-			continue
-		}
-		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
-			keys = append(keys, alwaysPresentJSONFields(ft)...)
-			continue
-		}
-		if name == "" {
-			name = f.Name
-		}
-		if !slices.Contains(strings.Split(opts, ","), "omitempty") {
-			keys = append(keys, name)
+	for _, f := range test_utils.JSONFields(typ) {
+		if !f.OmitEmpty {
+			keys = append(keys, f.Name)
 		}
 	}
 	return keys
-}
-
-// The current models have no embedded or skipped fields, so the helper's
-// handling of them is pinned on a sample type.
-func TestAPIDocs_AlwaysPresentJSONFields_FollowsEncodingJSON(t *testing.T) {
-	type inner struct {
-		A string `json:"a"`
-		B string `json:"b,omitempty"`
-	}
-	type named struct {
-		C string `json:"c"`
-	}
-	type sample struct {
-		*inner
-		named    `json:"named"`
-		Plain    string
-		Skipped  string `json:"-"`
-		Optional string `json:"optional,omitempty"`
-		hidden   string
-	}
-	_ = sample{}.hidden
-
-	want := []string{"a", "named", "Plain"}
-	if got := alwaysPresentJSONFields(reflect.TypeFor[sample]()); !slices.Equal(got, want) {
-		t.Errorf("alwaysPresentJSONFields = %v, want %v", got, want)
-	}
 }
 
 // Required means "always present in the JSON": exactly the fields without
