@@ -108,6 +108,44 @@ func docString(node map[string]any, key string) string {
 	return s
 }
 
+// assertNoCSRFFormField fails when an operation on one of paths mentions the
+// csrf_token form field: the documented CSRF wording is the header only.
+func assertNoCSRFFormField(t *testing.T, doc map[string]any, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		for method, op := range docObject(t, doc, "paths", path) {
+			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
+				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
+			}
+		}
+	}
+}
+
+// apiOperation names one operation of the spec.
+type apiOperation struct{ method, path string }
+
+// assertSameAccessParagraph fails unless the description of each operation
+// has a second paragraph that starts with prefix and is the same in all of
+// them. Writes repeat one access paragraph, since swag has no includes;
+// comparing the copies catches one that drifts.
+func assertSameAccessParagraph(t *testing.T, doc map[string]any, prefix string, ops ...apiOperation) {
+	t.Helper()
+	var access string
+	for _, op := range ops {
+		desc := docString(docObject(t, doc, "paths", op.path, op.method), "description")
+		_, paragraph, _ := strings.Cut(desc, "\n")
+		if !strings.HasPrefix(paragraph, prefix) {
+			t.Errorf("%s %s: no access paragraph: %q", op.method, op.path, paragraph)
+			continue
+		}
+		if access == "" {
+			access = paragraph
+		} else if paragraph != access {
+			t.Errorf("%s %s access paragraph differs from %s %s:\n got: %q\nwant: %q", op.method, op.path, ops[0].method, ops[0].path, paragraph, access)
+		}
+	}
+}
+
 // resolveDefinition follows a "#/definitions/<name>" reference.
 func resolveDefinition(t *testing.T, doc map[string]any, schema map[string]any) (string, map[string]any) {
 	t.Helper()
@@ -916,35 +954,12 @@ func TestAPIDocs_Branding_DescribeOperations(t *testing.T) {
 		}
 	}
 
-	// The CSRF wording is the header only; the form field is no alternative.
-	for _, path := range []string{"/branding", "/branding/logo", "/branding/favicon"} {
-		for method, op := range docObject(t, doc, "paths", path) {
-			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
-				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
-			}
-		}
-	}
-
-	// The five writes repeat one access paragraph, since swag has no
-	// includes. Comparing the copies catches one that drifts.
-	var access string
-	for _, w := range []struct{ method, path string }{
-		{"put", "/branding"},
-		{"post", "/branding/logo"}, {"delete", "/branding/logo"},
-		{"post", "/branding/favicon"}, {"delete", "/branding/favicon"},
-	} {
-		desc := docString(docObject(t, doc, "paths", w.path, w.method), "description")
-		_, paragraph, _ := strings.Cut(desc, "\n")
-		if !strings.HasPrefix(paragraph, "Access: admin only") {
-			t.Errorf("%s %s: no access paragraph: %q", w.method, w.path, paragraph)
-			continue
-		}
-		if access == "" {
-			access = paragraph
-		} else if paragraph != access {
-			t.Errorf("%s %s access paragraph differs from PUT /branding:\n got: %q\nwant: %q", w.method, w.path, paragraph, access)
-		}
-	}
+	assertNoCSRFFormField(t, doc, "/branding", "/branding/logo", "/branding/favicon")
+	assertSameAccessParagraph(t, doc, "Access: admin only",
+		apiOperation{"put", "/branding"},
+		apiOperation{"post", "/branding/logo"}, apiOperation{"delete", "/branding/logo"},
+		apiOperation{"post", "/branding/favicon"}, apiOperation{"delete", "/branding/favicon"},
+	)
 }
 
 // importerPlanRef is the plan state the importer routes answer with.
@@ -1076,33 +1091,10 @@ func TestAPIDocs_Importer_DescriptionsNameTheirCases(t *testing.T) {
 
 func TestAPIDocs_Importer_WritesShareTheAccessWording(t *testing.T) {
 	doc := readAPIDocument(t, "swagger.json")
-	// The CSRF wording is the header only; the form field is no alternative.
-	for _, path := range []string{"/import/plan", "/import/execute"} {
-		for method, op := range docObject(t, doc, "paths", path) {
-			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
-				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
-			}
-		}
-	}
-
-	// The three writes repeat one access paragraph, since swag has no
-	// includes. Comparing the copies catches one that drifts.
-	var access string
-	for _, w := range []struct{ method, path string }{
-		{"post", "/import/plan"}, {"post", "/import/execute"}, {"delete", "/import/plan"},
-	} {
-		desc := docString(docObject(t, doc, "paths", w.path, w.method), "description")
-		_, paragraph, _ := strings.Cut(desc, "\n")
-		if !strings.HasPrefix(paragraph, "Access: editor or admin") {
-			t.Errorf("%s %s: no access paragraph: %q", w.method, w.path, paragraph)
-			continue
-		}
-		if access == "" {
-			access = paragraph
-		} else if paragraph != access {
-			t.Errorf("%s %s access paragraph differs from POST /import/plan:\n got: %q\nwant: %q", w.method, w.path, paragraph, access)
-		}
-	}
+	assertNoCSRFFormField(t, doc, "/import/plan", "/import/execute")
+	assertSameAccessParagraph(t, doc, "Access: editor or admin",
+		apiOperation{"post", "/import/plan"}, apiOperation{"post", "/import/execute"}, apiOperation{"delete", "/import/plan"},
+	)
 }
 
 // apiKeysSessionOnly is the spec of an API key route: APIAuthGroup with
