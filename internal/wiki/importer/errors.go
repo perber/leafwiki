@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	sharederrors "github.com/perber/wiki/internal/core/shared/errors"
+	"github.com/perber/wiki/internal/http/dto"
 )
 
 const (
@@ -22,22 +23,9 @@ const (
 	ErrCodeImporterZipTooManyEntries    = "importer_zip_too_many_entries"
 )
 
-// ImporterErrorResponse is the structured JSON error body returned by importer endpoints.
-type ImporterErrorResponse struct {
-	Error ImporterErrorDetail `json:"error"`
-}
-
-// ImporterErrorDetail carries the localization-ready error data.
-type ImporterErrorDetail struct {
-	Code     string   `json:"code"`
-	Message  string   `json:"message"`
-	Template string   `json:"template"`
-	Args     []string `json:"args,omitempty"`
-}
-
 func respondWithImporterStatusError(c *gin.Context, status int, code, message, template string, args ...string) {
-	c.JSON(status, ImporterErrorResponse{
-		Error: ImporterErrorDetail{
+	c.JSON(status, dto.ErrorResponse{
+		Error: dto.ErrorDetail{
 			Code:     code,
 			Message:  message,
 			Template: template,

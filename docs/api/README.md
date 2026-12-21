@@ -10,8 +10,9 @@ share link management (`POST`/`GET
 /api/pages/{id}/share-links`, `DELETE /api/share-links/{id}`, and the admin list
 `GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`), the
 share link reads (`/api/shared/{token}/…`), the caller's own avatar and settings
-(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update) and the branding
-routes (`/api/branding…`: read, update, upload and delete the logo and favicon) are documented;
+(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update), the branding
+routes (`/api/branding…`: read, update, upload and delete the logo and favicon) and the
+importer routes (`/api/import/plan`: upload a zip, read, discard; `/api/import/execute`) are documented;
 restoring a revision follows with the page routes.
 Anything may change before v1. Discussion, inconsistencies
 and deferred decisions are tracked in [#1661](https://github.com/perber/leafwiki/issues/1661).
@@ -59,7 +60,10 @@ above their handlers, for example `handleHealth` in
 - **Required fields**: the generator runs with `--requiredByDefault`, so a field without
   `omitempty` is always written and listed as `required`; a field with `omitempty` is
   optional. Required means the key is present, not that the value is non-null (Swagger 2.0
-  has no `nullable`): normalize nil slices and maps in required fields to empty ones. For
+  has no `nullable`): normalize nil slices and maps in required fields to empty ones
+  (`dto.NonNil`). A required pointer field of a response that can be `null` carries
+  `extensions:"x-nullable"`; one the handler always sets is listed in `neverNullPointers`
+  in `api_docs_test.go`, which checks both. For
   optional request or query fields use `omitempty` or `validate:"optional"`, never
   `binding:"optional"` (gin panics on it). `api_docs_test.go` checks every definition's
   `required` list against its Go type; add a new model to `documentedModels` there.

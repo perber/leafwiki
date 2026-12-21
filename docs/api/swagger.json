@@ -696,6 +696,273 @@
                 }
             }
         },
+        "/import/execute": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Starts the import of the current plan in the background and answers 202 with the plan in the running state; poll GET /import/plan for its progress. While the import is already running it answers 202 with the current state, and once it has completed it answers 200 with the stored plan and result without importing again. A failed or canceled import runs again from the first item against the same plan; once the earlier run has changed the wiki, it fails at once as stale, so upload a new plan instead. The run fails as a whole (execution_status failed, execution_error set) when the wiki has changed since the plan was made (tree_hash); an item that fails on its own is skipped and carries an error in execution_result.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it: anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. With authentication disabled (--disable-auth) every caller acts as an editor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "importer"
+                ],
+                "summary": "Run the current import plan",
+                "responses": {
+                    "200": {
+                        "description": "The plan was already imported; the stored plan and its result",
+                        "schema": {
+                            "$ref": "#/definitions/importer.ImportPlanResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "The import started or is running; the plan in its current state",
+                        "schema": {
+                            "$ref": "#/definitions/importer.ImportPlanResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required), or a cookie session without a matching CSRF token",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "There is no plan (code importer_no_plan)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "The import state could not be read or saved, or the server is shutting down (code importer_state_unavailable), or starting failed otherwise (code importer_internal_error): the body is an ErrorResponse. Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
+        "/import/plan": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the current import plan with the state of its run (execution_status) and its progress; poll it while an import runs. Answers 404 importer_no_plan when there is no plan.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it: anonymous callers get 401 also when public access is on, and a viewer gets 403. With authentication disabled (--disable-auth) every caller acts as an editor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "importer"
+                ],
+                "summary": "Get the current import plan",
+                "responses": {
+                    "200": {
+                        "description": "The current plan",
+                        "schema": {
+                            "$ref": "#/definitions/importer.ImportPlanResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "404": {
+                        "description": "There is no plan (code importer_no_plan)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Reading the plan failed (code importer_internal_error): the body is an ErrorResponse. Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "API-key store unavailable during a live restore (when API-key management is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Uploads a zip archive, sent as the multipart form field \"file\", and plans its import without writing to the wiki: each Markdown file becomes a page (an index.md becomes a section) under targetBasePath, the wiki root when empty. Answers 200 with the plan, which replaces the current one; POST /import/execute runs it. The size limit is 500 MiB for the whole request body; a larger body answers 413 importer_upload_too_large, and so does a body that is not valid multipart (JSON, empty, a multipart type without boundary); a valid multipart body without a \"file\" part answers 400 importer_missing_file. The archive is extracted with limits per entry, in total, on the compression ratio and on the number of entries; exceeding one answers 413 importer_zip_entry_too_large, importer_zip_extracted_too_large, importer_zip_ratio_too_high or importer_zip_too_many_entries. A targetBasePath the wiki cannot create (a reserved name such as settings or api) answers 400 importer_invalid_target_base_path with the refused segment in args. A new plan while an import runs answers 500.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it: anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. With authentication disabled (--disable-auth) every caller acts as an editor.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "importer"
+                ],
+                "summary": "Plan the import of a zip archive",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "The zip archive to import",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Wiki path to import under; empty or omitted means the wiki root",
+                        "name": "targetBasePath",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The new plan",
+                        "schema": {
+                            "$ref": "#/definitions/importer.ImportPlanResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Valid multipart body without a file part (code importer_missing_file), or a target base path the wiki cannot create (code importer_invalid_target_base_path)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required), or a cookie session without a matching CSRF token",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "413": {
+                        "description": "The body exceeds 500 MiB or is not valid multipart (code importer_upload_too_large), or the archive exceeds an extraction limit (codes importer_zip_entry_too_large, importer_zip_extracted_too_large, importer_zip_ratio_too_high, importer_zip_too_many_entries)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "Planning failed, including a new plan while an import runs (code importer_internal_error): the body is an ErrorResponse. Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Discards the current plan and its extracted files and answers 200 with the JSON value null, also when there is no plan. While an import runs it requests a cancel instead and answers 202 with the plan (cancel_requested true): the run stops before its next item and ends as canceled, and a further DELETE discards it. Pages already imported stay.\nAccess: editor or admin (session cookie, API key or reverse-proxy identity); public access does not open it: anonymous callers get 401 also when public access is on, and a viewer gets 403. Cookie sessions need the CSRF cookie and a matching X-CSRF-Token header; API keys skip CSRF. With authentication disabled (--disable-auth) every caller acts as an editor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "importer"
+                ],
+                "summary": "Discard the current import plan",
+                "responses": {
+                    "200": {
+                        "description": "The plan was discarded, or there was none; the body is the JSON value null"
+                    },
+                    "202": {
+                        "description": "A cancel of the running import was requested; the plan in its current state",
+                        "schema": {
+                            "$ref": "#/definitions/importer.ImportPlanResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session (also when public access is on), an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is a viewer (editor or admin role required), or a cookie session without a matching CSRF token",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "The import state could not be read or saved (code importer_state_unavailable), or discarding failed (code importer_internal_error): the body is an ErrorResponse. Authentication middleware failures return a LegacyError instead. Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Writes are blocked while a live restore runs (an ErrorResponse), or the API-key store is unavailable during one (a LegacyError, when API-key management is enabled). Swagger 2.0 cannot express this alternative, so the schema is a broad object.",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "/links/broken": {
             "get": {
                 "security": [
@@ -3490,6 +3757,242 @@
                 "status": {
                     "description": "Status is \"ok\" when every check passes, otherwise \"degraded\".",
                     "type": "string"
+                }
+            }
+        },
+        "importer.ImportPlanItemResponse": {
+            "type": "object",
+            "required": [
+                "action",
+                "conflicts",
+                "desired_slug",
+                "existing_id",
+                "exists",
+                "kind",
+                "notes",
+                "source_path",
+                "target_path",
+                "title"
+            ],
+            "properties": {
+                "action": {
+                    "description": "Action is what the run does with the item.",
+                    "type": "string",
+                    "enum": [
+                        "create",
+                        "update",
+                        "skip"
+                    ]
+                },
+                "conflicts": {
+                    "description": "Conflicts lists why the item cannot be imported as planned.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "desired_slug": {
+                    "description": "DesiredSlug is the slug of the page, the last segment of target_path.",
+                    "type": "string"
+                },
+                "existing_id": {
+                    "description": "ExistingID is the ID of the page at target_path, or null when none\nexists yet.",
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "exists": {
+                    "description": "Exists is true when a page is already at target_path.",
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "Kind is section for an index.md, page otherwise.",
+                    "type": "string",
+                    "enum": [
+                        "page",
+                        "section"
+                    ]
+                },
+                "notes": {
+                    "description": "Notes are remarks from planning, such as a title that could not be read.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source_path": {
+                    "description": "SourcePath is the path of the Markdown file in the archive.",
+                    "type": "string"
+                },
+                "target_path": {
+                    "description": "TargetPath is the wiki path the item is imported to.",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title is the page title, from the file's front matter or first heading.",
+                    "type": "string"
+                }
+            }
+        },
+        "importer.ImportPlanResponse": {
+            "type": "object",
+            "required": [
+                "cancel_requested",
+                "errors",
+                "execution_status",
+                "id",
+                "items",
+                "processed_items",
+                "total_items",
+                "tree_hash"
+            ],
+            "properties": {
+                "cancel_requested": {
+                    "description": "CancelRequested is true while a cancel of the running import is pending.",
+                    "type": "boolean"
+                },
+                "current_item_source_path": {
+                    "description": "CurrentItemSourcePath is the archive path of the item being applied;\nsent only while the run is at an item.",
+                    "type": "string"
+                },
+                "errors": {
+                    "description": "Errors are the archive entries that could not be planned, one message each.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "execution_error": {
+                    "description": "ExecutionError is why the run failed; sent only for a failed run.",
+                    "type": "string"
+                },
+                "execution_result": {
+                    "description": "ExecutionResult is the outcome so far. It is missing in the answer that\nstarts a run and for a run that fails before its first item, such as a\nstale plan; a run that reaches its first item sends it from then on.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/importer.ImportResultResponse"
+                        }
+                    ]
+                },
+                "execution_status": {
+                    "description": "ExecutionStatus is the state of the run: planned before the first\nexecute, then running and one of completed, failed or canceled.",
+                    "type": "string",
+                    "enum": [
+                        "planned",
+                        "running",
+                        "completed",
+                        "failed",
+                        "canceled"
+                    ]
+                },
+                "finished_at": {
+                    "description": "FinishedAt is when the run ended; sent once it has.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID identifies the plan.",
+                    "type": "string"
+                },
+                "items": {
+                    "description": "Items are the planned pages and sections, in the order the run applies them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.ImportPlanItemResponse"
+                    }
+                },
+                "processed_items": {
+                    "description": "ProcessedItems is the number of items the run has finished.",
+                    "type": "integer"
+                },
+                "started_at": {
+                    "description": "StartedAt is when the run started; sent once it has.",
+                    "type": "string"
+                },
+                "total_items": {
+                    "description": "TotalItems is the number of items the run applies; 0 before the first run.",
+                    "type": "integer"
+                },
+                "tree_hash": {
+                    "description": "TreeHash is the hash of the wiki tree the plan was made against. A run\nfails when the tree has changed since.",
+                    "type": "string"
+                }
+            }
+        },
+        "importer.ImportResultItemResponse": {
+            "type": "object",
+            "required": [
+                "action",
+                "notes",
+                "source_path",
+                "target_path"
+            ],
+            "properties": {
+                "action": {
+                    "description": "Action is what the run did with the item; a failed item is skipped.",
+                    "type": "string",
+                    "enum": [
+                        "created",
+                        "updated",
+                        "skipped"
+                    ]
+                },
+                "error": {
+                    "description": "Error is why the item failed; sent only for a failed item.",
+                    "type": "string"
+                },
+                "notes": {
+                    "description": "Notes are the planning notes of the item.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source_path": {
+                    "description": "SourcePath is the path of the Markdown file in the archive.",
+                    "type": "string"
+                },
+                "target_path": {
+                    "description": "TargetPath is the wiki path the item was imported to.",
+                    "type": "string"
+                }
+            }
+        },
+        "importer.ImportResultResponse": {
+            "type": "object",
+            "required": [
+                "imported_count",
+                "items",
+                "skipped_count",
+                "tree_hash",
+                "tree_hash_before",
+                "updated_count"
+            ],
+            "properties": {
+                "imported_count": {
+                    "description": "ImportedCount is the number of pages created.",
+                    "type": "integer"
+                },
+                "items": {
+                    "description": "Items are the applied items, in the order the run applied them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.ImportResultItemResponse"
+                    }
+                },
+                "skipped_count": {
+                    "description": "SkippedCount is the number of items skipped, failed ones included.",
+                    "type": "integer"
+                },
+                "tree_hash": {
+                    "description": "TreeHash is the hash of the wiki tree after the run.",
+                    "type": "string"
+                },
+                "tree_hash_before": {
+                    "description": "TreeHashBefore is the hash of the wiki tree before the run.",
+                    "type": "string"
+                },
+                "updated_count": {
+                    "description": "UpdatedCount is the number of pages updated.",
+                    "type": "integer"
                 }
             }
         },

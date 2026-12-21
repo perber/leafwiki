@@ -30,13 +30,24 @@ const result: ImportResult = {
   updated_count: 0,
   skipped_count: 1,
   items: [
-    { source_path: 'docs/a.md', target_path: '/docs/a', action: 'created' },
-    { source_path: 'docs/B.md', target_path: '/docs/b', action: 'skipped' },
+    {
+      source_path: 'docs/a.md',
+      target_path: '/docs/a',
+      action: 'created',
+      notes: [],
+    },
+    {
+      source_path: 'docs/B.md',
+      target_path: '/docs/b',
+      action: 'skipped',
+      notes: [],
+    },
     {
       source_path: 'x.md',
       target_path: '/x',
       action: 'conflicted',
       error: 'Slug Taken',
+      notes: [],
     },
   ],
   tree_hash: 'h2',
@@ -256,19 +267,22 @@ describe('importer view state edge cases', () => {
       source_path: 'Ärger/Über.md',
       target_path: '/aerger/ueber',
       action: 'created',
+      notes: [],
     },
     {
       source_path: 'win\\dir\\a.b.md',
       target_path: '/win/dir/a-b',
       action: 'updated',
+      notes: [],
     },
     {
       source_path: 'c.md',
       target_path: '/c',
       action: 'created',
       error: 'write failed',
+      notes: [],
     },
-    { source_path: 'd.md', target_path: '/d', action: 'conflicted' },
+    { source_path: 'd.md', target_path: '/d', action: 'conflicted', notes: [] },
   ]
   const paths = (list: ImportResult['items']) => list.map((i) => i.source_path)
 

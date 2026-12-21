@@ -29,8 +29,8 @@ export type ImportPlanItem = {
   exists: boolean
   existing_id: string | null
   action: 'create' | 'update' | 'skip'
-  conflicts: string[] | null
-  notes: string[] | null
+  conflicts: string[]
+  notes: string[]
 }
 
 export type ImportResult = {
@@ -42,6 +42,7 @@ export type ImportResult = {
     target_path: string
     action: 'created' | 'updated' | 'skipped' | 'conflicted'
     error?: string
+    notes: string[]
   }[]
   tree_hash: string
   tree_hash_before: string

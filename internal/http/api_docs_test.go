@@ -33,6 +33,7 @@ import (
 	wikibackup "github.com/perber/wiki/internal/wiki/backup"
 	wikibranding "github.com/perber/wiki/internal/wiki/branding"
 	"github.com/perber/wiki/internal/wiki/health"
+	wikiimporter "github.com/perber/wiki/internal/wiki/importer"
 	wikiinstancesettings "github.com/perber/wiki/internal/wiki/instancesettings"
 	wikirestore "github.com/perber/wiki/internal/wiki/restore"
 	"github.com/perber/wiki/internal/wiki/revisions"
@@ -105,6 +106,44 @@ func docObject(t *testing.T, node map[string]any, path ...string) map[string]any
 func docString(node map[string]any, key string) string {
 	s, _ := node[key].(string)
 	return s
+}
+
+// assertNoCSRFFormField fails when an operation on one of paths mentions the
+// csrf_token form field: the documented CSRF wording is the header only.
+func assertNoCSRFFormField(t *testing.T, doc map[string]any, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		for method, op := range docObject(t, doc, "paths", path) {
+			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
+				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
+			}
+		}
+	}
+}
+
+// apiOperation names one operation of the spec.
+type apiOperation struct{ method, path string }
+
+// assertSameAccessParagraph fails unless the description of each operation
+// has a second paragraph that starts with prefix and is the same in all of
+// them. Writes repeat one access paragraph, since swag has no includes;
+// comparing the copies catches one that drifts.
+func assertSameAccessParagraph(t *testing.T, doc map[string]any, prefix string, ops ...apiOperation) {
+	t.Helper()
+	var access string
+	for _, op := range ops {
+		desc := docString(docObject(t, doc, "paths", op.path, op.method), "description")
+		_, paragraph, _ := strings.Cut(desc, "\n")
+		if !strings.HasPrefix(paragraph, prefix) {
+			t.Errorf("%s %s: no access paragraph: %q", op.method, op.path, paragraph)
+			continue
+		}
+		if access == "" {
+			access = paragraph
+		} else if paragraph != access {
+			t.Errorf("%s %s access paragraph differs from %s %s:\n got: %q\nwant: %q", op.method, op.path, ops[0].method, ops[0].path, paragraph, access)
+		}
+	}
 }
 
 // resolveDefinition follows a "#/definitions/<name>" reference.
@@ -915,35 +954,147 @@ func TestAPIDocs_Branding_DescribeOperations(t *testing.T) {
 		}
 	}
 
-	// The CSRF wording is the header only; the form field is no alternative.
-	for _, path := range []string{"/branding", "/branding/logo", "/branding/favicon"} {
-		for method, op := range docObject(t, doc, "paths", path) {
-			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
-				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
-			}
-		}
+	assertNoCSRFFormField(t, doc, "/branding", "/branding/logo", "/branding/favicon")
+	assertSameAccessParagraph(t, doc, "Access: admin only",
+		apiOperation{"put", "/branding"},
+		apiOperation{"post", "/branding/logo"}, apiOperation{"delete", "/branding/logo"},
+		apiOperation{"post", "/branding/favicon"}, apiOperation{"delete", "/branding/favicon"},
+	)
+}
+
+// importerPlanRef is the plan state the importer routes answer with.
+const importerPlanRef = "importer.ImportPlanResponse"
+
+func TestAPIDocs_Importer_DescribeOperations(t *testing.T) {
+	planProps := map[string]string{
+		"id": "string", "tree_hash": "string", "items": "array", "errors": "array", "execution_status": "string",
+		"cancel_requested": "boolean", "execution_result": "", "execution_error": "string", "processed_items": "integer",
+		"total_items": "integer", "current_item_source_path": "string", "started_at": "string", "finished_at": "string",
 	}
 
-	// The five writes repeat one access paragraph, since swag has no
-	// includes. Comparing the copies catches one that drifts.
-	var access string
-	for _, w := range []struct{ method, path string }{
-		{"put", "/branding"},
-		{"post", "/branding/logo"}, {"delete", "/branding/logo"},
-		{"post", "/branding/favicon"}, {"delete", "/branding/favicon"},
+	// POST, GET and DELETE share /import/plan.
+	create := apiAuthGroupWrite("post", "/import/plan", "importer")
+	create.consumes = []string{"multipart/form-data"}
+	create.formData = map[string]queryParam{"file": {"file", true}, "targetBasePath": {"string", false}}
+	create.okRef = importerPlanRef
+	create.okProps = planProps
+	create.refs["400"] = "ErrorResponse"
+	create.refs["413"] = "ErrorResponse"
+	create.broad["500"] = append(create.broad["500"], "importer_internal_error")
+	create.absent = []string{"201", "404", "409"}
+
+	// The route guard answers 403 to a viewer, unlike the other reads of the
+	// auth group, and the route takes no parameter that could be invalid.
+	get := apiAuthGroupGET("/import/plan", "importer")
+	get.onlyOperation = false
+	get.descriptionMentions = append(get.descriptionMentions, "editor")
+	get.okRef = importerPlanRef
+	get.okProps = planProps
+	delete(get.refs, "400")
+	get.refs["403"] = "LegacyError"
+	get.refs["404"] = "ErrorResponse"
+	get.broad["500"] = append(get.broad["500"], "importer_internal_error")
+	get.absent = []string{"400", "409"}
+
+	// Execute answers 202 when the run starts or is running and 200 for a
+	// completed plan; the 200 is checked below. It never answers 409: a second
+	// execute during a run gets the running plan (TestImporterRouter_Execute).
+	execute := apiAuthGroupWrite("post", "/import/execute", "importer")
+	execute.onlyOperation = true
+	execute.okStatus = "202"
+	execute.okRef = importerPlanRef
+	execute.okProps = planProps
+	execute.refs["404"] = "ErrorResponse"
+	execute.broad["500"] = append(execute.broad["500"], "importer_state_unavailable", "importer_internal_error")
+	execute.absent = []string{"400", "409", "413"}
+
+	// DELETE answers 200 with the JSON value null, which has no schema, and
+	// 202 with the plan when it requests a cancel instead.
+	clear := apiAuthGroupWrite("delete", "/import/plan", "importer")
+	clear.okNoContent = true
+	clear.refs["202"] = importerPlanRef
+	clear.broad["500"] = append(clear.broad["500"], "importer_state_unavailable", "importer_internal_error")
+	clear.absent = []string{"400", "404", "409", "413"}
+
+	doc := readAPIDocument(t, "swagger.json")
+	for _, spec := range []opSpec{create, get, execute, clear} {
+		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
+	}
+
+	executed := docObject(t, doc, "paths", "/import/execute", "post", "responses")
+	if name, _ := resolveDefinition(t, doc, docObject(t, executed, "200", "schema")); !strings.HasSuffix(name, importerPlanRef) {
+		t.Errorf("execute 200 references %q, want %s", name, importerPlanRef)
+	}
+	cleared := docObject(t, doc, "paths", "/import/plan", "delete", "responses", "200")
+	if !strings.Contains(docString(cleared, "description"), "null") {
+		t.Errorf("DELETE 200 description should say the body is null: %q", docString(cleared, "description"))
+	}
+}
+
+func TestAPIDocs_Importer_DescribeModels(t *testing.T) {
+	doc := readAPIDocument(t, "swagger.json")
+	assertProperties(t, docObject(t, doc, "definitions", "importer.ImportPlanItemResponse"), map[string]string{
+		"source_path": "string", "target_path": "string", "title": "string", "desired_slug": "string", "kind": "string",
+		"exists": "boolean", "existing_id": "string", "action": "string", "conflicts": "array", "notes": "array",
+	})
+	assertProperties(t, docObject(t, doc, "definitions", "importer.ImportResultResponse"), map[string]string{
+		"imported_count": "integer", "updated_count": "integer", "skipped_count": "integer", "items": "array",
+		"tree_hash": "string", "tree_hash_before": "string",
+	})
+	assertProperties(t, docObject(t, doc, "definitions", "importer.ImportResultItemResponse"), map[string]string{
+		"source_path": "string", "target_path": "string", "action": "string", "error": "string", "notes": "array",
+	})
+	assertEnum(t, docObject(t, doc, "definitions", importerPlanRef, "properties", "execution_status"), "planned", "running", "completed", "failed", "canceled")
+	assertEnum(t, docObject(t, doc, "definitions", "importer.ImportPlanItemResponse", "properties", "kind"), "page", "section")
+	assertEnum(t, docObject(t, doc, "definitions", "importer.ImportPlanItemResponse", "properties", "action"), "create", "update", "skip")
+	assertEnum(t, docObject(t, doc, "definitions", "importer.ImportResultItemResponse", "properties", "action"), "created", "updated", "skipped")
+	// The answer that starts a run has no result yet (TestImporterRouter_Execute).
+	result := docObject(t, doc, "definitions", importerPlanRef, "properties", "execution_result")
+	if !strings.Contains(strings.Join(strings.Fields(docString(result, "description")), " "), "missing in the answer that starts a run") {
+		t.Errorf("execution_result description should say when it is missing: %q", docString(result, "description"))
+	}
+	// existing_id is always sent and null when no page exists yet.
+	existingID := docObject(t, doc, "definitions", "importer.ImportPlanItemResponse", "properties", "existing_id")
+	if existingID["x-nullable"] != true || !strings.Contains(docString(existingID, "description"), "null") {
+		t.Errorf("existing_id = %v, want x-nullable and a description that says when it is null", existingID)
+	}
+}
+
+// The descriptions carry what the schema cannot say: limits, the codes of a
+// broad 500, and which state answers which status.
+func TestAPIDocs_Importer_DescriptionsNameTheirCases(t *testing.T) {
+	doc := readAPIDocument(t, "swagger.json")
+	for _, text := range []struct{ method, path, want string }{
+		{"post", "/import/plan", "500 mib"},
+		{"post", "/import/plan", "whole request body"},
+		{"post", "/import/plan", "not valid multipart"},
+		{"post", "/import/plan", "importer_zip_entry_too_large"},
+		{"post", "/import/plan", "importer_zip_extracted_too_large"},
+		{"post", "/import/plan", "importer_zip_ratio_too_high"},
+		{"post", "/import/plan", "importer_zip_too_many_entries"},
+		{"post", "/import/plan", "importer_invalid_target_base_path"},
+		{"post", "/import/plan", "while an import runs"},
+		{"post", "/import/execute", "202"},
+		{"post", "/import/execute", "already"},
+		{"post", "/import/execute", "200"},
+		{"post", "/import/execute", "runs again from the first item"},
+		{"post", "/import/execute", "upload a new plan"},
+		{"delete", "/import/plan", "null"},
+		{"delete", "/import/plan", "cancel"},
 	} {
-		desc := docString(docObject(t, doc, "paths", w.path, w.method), "description")
-		_, paragraph, _ := strings.Cut(desc, "\n")
-		if !strings.HasPrefix(paragraph, "Access: admin only") {
-			t.Errorf("%s %s: no access paragraph: %q", w.method, w.path, paragraph)
-			continue
-		}
-		if access == "" {
-			access = paragraph
-		} else if paragraph != access {
-			t.Errorf("%s %s access paragraph differs from PUT /branding:\n got: %q\nwant: %q", w.method, w.path, paragraph, access)
+		desc := strings.ToLower(docString(docObject(t, doc, "paths", text.path, text.method), "description"))
+		if !strings.Contains(desc, text.want) {
+			t.Errorf("%s %s description should mention %q: %q", text.method, text.path, text.want, desc)
 		}
 	}
+}
+
+func TestAPIDocs_Importer_WritesShareTheAccessWording(t *testing.T) {
+	doc := readAPIDocument(t, "swagger.json")
+	assertNoCSRFFormField(t, doc, "/import/plan", "/import/execute")
+	assertSameAccessParagraph(t, doc, "Access: editor or admin",
+		apiOperation{"post", "/import/plan"}, apiOperation{"post", "/import/execute"}, apiOperation{"delete", "/import/plan"},
+	)
 }
 
 // apiKeysSessionOnly is the spec of an API key route: APIAuthGroup with
@@ -1296,6 +1447,10 @@ var documentedModels = map[string]reflect.Type{
 	"dto.TaggedPage":                         reflect.TypeFor[dto.TaggedPage](),
 	"dto.UserLabel":                          reflect.TypeFor[dto.UserLabel](),
 	"health.HealthResponse":                  reflect.TypeFor[health.HealthResponse](),
+	"importer.ImportPlanItemResponse":        reflect.TypeFor[wikiimporter.ImportPlanItemResponse](),
+	"importer.ImportPlanResponse":            reflect.TypeFor[wikiimporter.ImportPlanResponse](),
+	"importer.ImportResultItemResponse":      reflect.TypeFor[wikiimporter.ImportResultItemResponse](),
+	"importer.ImportResultResponse":          reflect.TypeFor[wikiimporter.ImportResultResponse](),
 	"revisions.RevisionAssetDeltaResponse":   reflect.TypeFor[revisions.RevisionAssetDeltaResponse](),
 	"revisions.RevisionAssetResponse":        reflect.TypeFor[revisions.RevisionAssetResponse](),
 	"revisions.RevisionComparisonResponse":   reflect.TypeFor[revisions.RevisionComparisonResponse](),
@@ -1317,68 +1472,21 @@ var documentedModels = map[string]reflect.Type{
 }
 
 // alwaysPresentJSONFields lists the JSON keys of a struct's fields without
-// omitempty, selecting fields the way encoding/json does: "-" and unexported
-// fields are skipped, untagged embedded structs are flattened. (encoding/json
-// also drops a nil embedded pointer at runtime; no documented model has one.)
+// omitempty.
 func alwaysPresentJSONFields(typ reflect.Type) []string {
 	var keys []string
-	for i := range typ.NumField() {
-		f := typ.Field(i)
-		tag := f.Tag.Get("json")
-		if tag == "-" {
-			continue
-		}
-		name, opts, _ := strings.Cut(tag, ",")
-		ft := f.Type
-		if ft.Kind() == reflect.Pointer {
-			ft = ft.Elem()
-		}
-		if !f.IsExported() && (!f.Anonymous || ft.Kind() != reflect.Struct) {
-			continue
-		}
-		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
-			keys = append(keys, alwaysPresentJSONFields(ft)...)
-			continue
-		}
-		if name == "" {
-			name = f.Name
-		}
-		if !slices.Contains(strings.Split(opts, ","), "omitempty") {
-			keys = append(keys, name)
+	for _, f := range test_utils.JSONFields(typ) {
+		if !f.OmitEmpty {
+			keys = append(keys, f.Name)
 		}
 	}
 	return keys
 }
 
-// The current models have no embedded or skipped fields, so the helper's
-// handling of them is pinned on a sample type.
-func TestAPIDocs_AlwaysPresentJSONFields_FollowsEncodingJSON(t *testing.T) {
-	type inner struct {
-		A string `json:"a"`
-		B string `json:"b,omitempty"`
-	}
-	type named struct {
-		C string `json:"c"`
-	}
-	type sample struct {
-		*inner
-		named    `json:"named"`
-		Plain    string
-		Skipped  string `json:"-"`
-		Optional string `json:"optional,omitempty"`
-		hidden   string
-	}
-	_ = sample{}.hidden
-
-	want := []string{"a", "named", "Plain"}
-	if got := alwaysPresentJSONFields(reflect.TypeFor[sample]()); !slices.Equal(got, want) {
-		t.Errorf("alwaysPresentJSONFields = %v, want %v", got, want)
-	}
-}
-
 // Required means "always present in the JSON": exactly the fields without
-// omitempty (swag --requiredByDefault). Required does not mean non-null;
-// Swagger 2.0 cannot say nullable.
+// omitempty (swag --requiredByDefault). Required does not mean non-null: an
+// always-present pointer is also x-nullable
+// (TestAPIDocs_Definitions_MarkAlwaysPresentPointersNullable).
 func TestAPIDocs_Definitions_RequireAlwaysPresentFields(t *testing.T) {
 	doc := readAPIDocument(t, "swagger.json")
 	definitions := docObject(t, doc, "definitions")
@@ -1405,6 +1513,67 @@ func TestAPIDocs_Definitions_RequireAlwaysPresentFields(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("required = %v, want %v (the %s fields without omitempty)", got, want, typ)
 			}
+		})
+	}
+}
+
+// neverNullPointers lists the always-present pointer fields of documented
+// responses that the handler always sets, keyed "definition.key", with the
+// reason. Every other one is null when unset and must be x-nullable.
+var neverNullPointers = map[string]string{
+	"revisions.RevisionComparisonResponse.base":   "the core returns an error instead of a nil snapshot",
+	"revisions.RevisionComparisonResponse.target": "the core returns an error instead of a nil snapshot",
+	"revisions.RevisionSnapshotResponse.revision": "the core builds a snapshot only from a loaded revision",
+}
+
+// An always-present pointer field of a response is null when unset. Swagger
+// 2.0 has no nullable, so the field carries the x-nullable extension
+// (extensions:"x-nullable" in its tag), which generators read; without it a
+// generated client rejects the null of a required string. Requests are left
+// out, recognised by the Request suffix every request model's name has: there
+// a pointer only tells a missing field from its zero value.
+func TestAPIDocs_Definitions_MarkAlwaysPresentPointersNullable(t *testing.T) {
+	doc := readAPIDocument(t, "swagger.json")
+	for name, typ := range documentedModels {
+		if strings.HasSuffix(name, "Request") {
+			continue
+		}
+		for _, f := range test_utils.JSONFields(typ) {
+			if !f.Pointer || f.OmitEmpty {
+				continue
+			}
+			if _, ok := neverNullPointers[name+"."+f.Name]; ok {
+				continue
+			}
+			t.Run(name+"."+f.Name, func(t *testing.T) {
+				if prop := docObject(t, doc, "definitions", name, "properties", f.Name); prop["x-nullable"] != true {
+					t.Errorf("%s.%s = %v, want x-nullable: the field is always sent and null when unset", name, f.Name, prop)
+				}
+			})
+		}
+	}
+}
+
+// An exception that no longer names an always-present pointer of a
+// documented model is stale and goes.
+func TestAPIDocs_NeverNullPointers_NameAlwaysPresentPointers(t *testing.T) {
+	for key, reason := range neverNullPointers {
+		t.Run(key, func(t *testing.T) {
+			if reason == "" {
+				t.Error("the exception has no reason")
+			}
+			dot := strings.LastIndex(key, ".")
+			name, field := key[:dot], key[dot+1:]
+			typ, ok := documentedModels[name]
+			if !ok {
+				t.Fatalf("%s is not a documented model", name)
+			}
+			for _, f := range test_utils.JSONFields(typ) {
+				if f.Name == field && f.Pointer && !f.OmitEmpty {
+					return
+				}
+			}
+			t.Errorf("%s has no always-present pointer field %q", name, field)
 		})
 	}
 }

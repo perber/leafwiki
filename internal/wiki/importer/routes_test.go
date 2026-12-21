@@ -16,6 +16,7 @@ import (
 	coreauth "github.com/perber/wiki/internal/core/auth"
 	"github.com/perber/wiki/internal/core/tree"
 	httpinternal "github.com/perber/wiki/internal/http"
+	"github.com/perber/wiki/internal/http/dto"
 	coreimporter "github.com/perber/wiki/internal/importer"
 	"github.com/perber/wiki/internal/test_utils"
 )
@@ -330,11 +331,11 @@ func TestHandleCreatePlan_UncreatableTargetBasePath_Returns400(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
 			}
-			var got ImporterErrorResponse
+			var got dto.ErrorResponse
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatalf("decode body %s: %v", rec.Body.String(), err)
 			}
-			want := ImporterErrorDetail{
+			want := dto.ErrorDetail{
 				Code:     ErrCodeImporterInvalidTargetBasePath,
 				Message:  "Target path segment '" + tc.wantSegment + "' cannot be used for a new page",
 				Template: "target path segment %s cannot be used for a new page",

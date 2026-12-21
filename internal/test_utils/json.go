@@ -2,7 +2,10 @@ package test_utils
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -84,4 +87,48 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// JSONField is one key of a struct as encoding/json writes it.
+type JSONField struct {
+	Name      string
+	OmitEmpty bool
+	// Pointer is true for a pointer field, which is null when unset.
+	Pointer bool
+}
+
+// JSONFields lists the JSON keys of a struct in the order encoding/json writes
+// them, selecting fields the way it does: "-" and unexported fields are
+// skipped, untagged embedded structs (also behind a pointer) are flattened.
+// (encoding/json also drops a nil embedded pointer at runtime.)
+func JSONFields(typ reflect.Type) []JSONField {
+	var fields []JSONField
+	for i := range typ.NumField() {
+		f := typ.Field(i)
+		tag := f.Tag.Get("json")
+		if tag == "-" {
+			continue
+		}
+		name, opts, _ := strings.Cut(tag, ",")
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if !f.IsExported() && (!f.Anonymous || ft.Kind() != reflect.Struct) {
+			continue
+		}
+		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
+			fields = append(fields, JSONFields(ft)...)
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		fields = append(fields, JSONField{
+			Name:      name,
+			OmitEmpty: slices.Contains(strings.Split(opts, ","), "omitempty"),
+			Pointer:   f.Type.Kind() == reflect.Pointer,
+		})
+	}
+	return fields
 }
