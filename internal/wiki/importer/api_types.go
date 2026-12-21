@@ -33,7 +33,9 @@ type ImportPlanResponse struct {
 	ExecutionStatus string `json:"execution_status" enums:"planned,running,completed,failed,canceled"`
 	// CancelRequested is true while a cancel of the running import is pending.
 	CancelRequested bool `json:"cancel_requested"`
-	// ExecutionResult is the outcome so far; sent once a run has started.
+	// ExecutionResult is the outcome so far. It is missing in the answer that
+	// starts a run and for a run that fails before its first item, such as a
+	// stale plan; a run that reaches its first item sends it from then on.
 	ExecutionResult *ImportResultResponse `json:"execution_result,omitempty"`
 	// ExecutionError is why the run failed; sent only for a failed run.
 	ExecutionError *string `json:"execution_error,omitempty"`
@@ -66,7 +68,7 @@ type ImportPlanItemResponse struct {
 	Exists bool `json:"exists"`
 	// ExistingID is the ID of the page at target_path, or null when none
 	// exists yet.
-	ExistingID *string `json:"existing_id"`
+	ExistingID *string `json:"existing_id" extensions:"x-nullable"`
 	// Action is what the run does with the item.
 	Action string `json:"action" enums:"create,update,skip"`
 	// Conflicts lists why the item cannot be imported as planned.

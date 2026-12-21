@@ -10,8 +10,9 @@ share link management (`POST`/`GET
 /api/pages/{id}/share-links`, `DELETE /api/share-links/{id}`, and the admin list
 `GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`), the
 share link reads (`/api/shared/{token}/…`), the caller's own avatar and settings
-(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update) and the branding
-routes (`/api/branding…`: read, update, upload and delete the logo and favicon) are documented;
+(`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update), the branding
+routes (`/api/branding…`: read, update, upload and delete the logo and favicon) and the
+importer routes (`/api/import/plan`: upload a zip, read, discard; `/api/import/execute`) are documented;
 restoring a revision follows with the page routes.
 Anything may change before v1. Discussion, inconsistencies
 and deferred decisions are tracked in [#1661](https://github.com/perber/leafwiki/issues/1661).

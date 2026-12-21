@@ -58,12 +58,6 @@ var undocumentedAPIRouteLiteral = map[string]string{
 	// revisions (internal/wiki/revisions)
 	"POST /api/pages/{id}/revisions/{revisionId}/restore": "revisions: returns dto.Page, documented with pages (PR 10 of #1661)",
 
-	// importer (internal/wiki/importer)
-	"POST /api/import/execute": "importer: pending package documentation",
-	"GET /api/import/plan":     "importer: pending package documentation",
-	"POST /api/import/plan":    "importer: pending package documentation",
-	"DELETE /api/import/plan":  "importer: pending package documentation",
-
 	// resync (internal/wiki/resync)
 	"POST /api/admin/resync":       "resync: pending package documentation",
 	"GET /api/admin/resync/status": "resync: pending package documentation",
