@@ -1492,8 +1492,9 @@ func alwaysPresentJSONFields(typ reflect.Type) []string {
 }
 
 // Required means "always present in the JSON": exactly the fields without
-// omitempty (swag --requiredByDefault). Required does not mean non-null;
-// Swagger 2.0 cannot say nullable.
+// omitempty (swag --requiredByDefault). Required does not mean non-null: an
+// always-present pointer is also x-nullable
+// (TestAPIDocs_Definitions_MarkAlwaysPresentPointersNullable).
 func TestAPIDocs_Definitions_RequireAlwaysPresentFields(t *testing.T) {
 	doc := readAPIDocument(t, "swagger.json")
 	definitions := docObject(t, doc, "definitions")
@@ -1520,6 +1521,67 @@ func TestAPIDocs_Definitions_RequireAlwaysPresentFields(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("required = %v, want %v (the %s fields without omitempty)", got, want, typ)
 			}
+		})
+	}
+}
+
+// neverNullPointers lists the always-present pointer fields of documented
+// responses that the handler always sets, keyed "definition.key", with the
+// reason. Every other one is null when unset and must be x-nullable.
+var neverNullPointers = map[string]string{
+	"revisions.RevisionComparisonResponse.base":   "the core returns an error instead of a nil snapshot",
+	"revisions.RevisionComparisonResponse.target": "the core returns an error instead of a nil snapshot",
+	"revisions.RevisionSnapshotResponse.revision": "the core builds a snapshot only from a loaded revision",
+}
+
+// An always-present pointer field of a response is null when unset. Swagger
+// 2.0 has no nullable, so the field carries the x-nullable extension
+// (extensions:"x-nullable" in its tag), which generators read; without it a
+// generated client rejects the null of a required string. Requests are left
+// out, recognised by the Request suffix every request model's name has: there
+// a pointer only tells a missing field from its zero value.
+func TestAPIDocs_Definitions_MarkAlwaysPresentPointersNullable(t *testing.T) {
+	doc := readAPIDocument(t, "swagger.json")
+	for name, typ := range documentedModels {
+		if strings.HasSuffix(name, "Request") {
+			continue
+		}
+		for _, f := range test_utils.JSONFields(typ) {
+			if !f.Pointer || f.OmitEmpty {
+				continue
+			}
+			if _, ok := neverNullPointers[name+"."+f.Name]; ok {
+				continue
+			}
+			t.Run(name+"."+f.Name, func(t *testing.T) {
+				if prop := docObject(t, doc, "definitions", name, "properties", f.Name); prop["x-nullable"] != true {
+					t.Errorf("%s.%s = %v, want x-nullable: the field is always sent and null when unset", name, f.Name, prop)
+				}
+			})
+		}
+	}
+}
+
+// An exception that no longer names an always-present pointer of a
+// documented model is stale and goes.
+func TestAPIDocs_NeverNullPointers_NameAlwaysPresentPointers(t *testing.T) {
+	for key, reason := range neverNullPointers {
+		t.Run(key, func(t *testing.T) {
+			if reason == "" {
+				t.Error("the exception has no reason")
+			}
+			dot := strings.LastIndex(key, ".")
+			name, field := key[:dot], key[dot+1:]
+			typ, ok := documentedModels[name]
+			if !ok {
+				t.Fatalf("%s is not a documented model", name)
+			}
+			for _, f := range test_utils.JSONFields(typ) {
+				if f.Name == field && f.Pointer && !f.OmitEmpty {
+					return
+				}
+			}
+			t.Errorf("%s has no always-present pointer field %q", name, field)
 		})
 	}
 }
