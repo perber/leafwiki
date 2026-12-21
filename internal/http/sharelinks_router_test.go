@@ -300,11 +300,13 @@ func TestShareLinks_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing.T) {
 }
 
 // An admin switches share links off and on again through the API: off, links
-// neither open nor can be created; on, the same link opens again.
+// neither open nor can be created; on, the same link opens again. Editors
+// read the new state from the settings route right away.
 func TestShareLinks_SwitchRoute_TurnsLinksOffAndOn(t *testing.T) {
 	f := newShareLinksFixture(t)
 	_, token := f.link(t)
 	admin := loginSession(t, f.router, "admin", "adminpassword")
+	editor := loginSession(t, f.router, "editor", "editorpassword")
 	shared := func() int {
 		return f.serve(httptest.NewRequest(http.MethodGet, "/api/shared/"+token+"/page", nil)).Code
 	}
@@ -332,6 +334,12 @@ func TestShareLinks_SwitchRoute_TurnsLinksOffAndOn(t *testing.T) {
 			}
 			if rec := admin.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`)); rec.Code != tc.wantCreate {
 				t.Errorf("create = %d %s, want %d", rec.Code, rec.Body.String(), tc.wantCreate)
+			}
+			// The editor's settings read follows the switch from one request
+			// to the next; nothing caches the earlier answer.
+			wantSettings := `{"enabled":` + strconv.FormatBool(tc.enabled) + `,"envManaged":false}`
+			if rec := editor.send(f.router, http.MethodGet, shareLinksSettingsURL, nil); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantSettings {
+				t.Errorf("settings = %d %s, want 200 %s", rec.Code, rec.Body.String(), wantSettings)
 			}
 		})
 	}
