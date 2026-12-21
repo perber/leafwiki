@@ -573,7 +573,7 @@ export default function Importer() {
                               </span>
                             </td>
                             <td className="settings__table-cell importer__details-cell">
-                              {item.notes && item.notes.length > 0 ? (
+                              {item.notes.length > 0 ? (
                                 item.notes.join(', ')
                               ) : (
                                 <span className="importer__muted-copy">

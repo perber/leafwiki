@@ -3,6 +3,7 @@ package importer
 import (
 	"time"
 
+	"github.com/perber/wiki/internal/http/dto"
 	coreimporter "github.com/perber/wiki/internal/importer"
 )
 
@@ -100,41 +101,40 @@ type ImportResultItemResponse struct {
 	Action string `json:"action" enums:"created,updated,skipped"`
 	// Error is why the item failed; sent only for a failed item.
 	Error *string `json:"error,omitempty"`
-	// Notes are the planning notes of the item; omitted when there are none.
-	Notes []string `json:"notes,omitempty"`
+	// Notes are the planning notes of the item.
+	Notes []string `json:"notes"`
 }
 
 // ─── DTO mapper functions ─────────────────────────────────────────────────────
 
 // newImportPlanResponse maps the core plan state to its public JSON shape.
-// A nil state maps to nil, which is sent as null like the state itself.
+// A nil state maps to nil, which is sent as null like the state itself. Every
+// list is sent, [] when empty, never null or omitted; existing_id stays null
+// when no page exists.
 func newImportPlanResponse(s *coreimporter.CurrentPlanState) *ImportPlanResponse {
 	if s == nil {
 		return nil
 	}
-	var items []ImportPlanItemResponse
-	if s.Items != nil {
-		items = make([]ImportPlanItemResponse, 0, len(s.Items))
-		for _, it := range s.Items {
-			items = append(items, ImportPlanItemResponse{
-				SourcePath:  it.SourcePath,
-				TargetPath:  it.TargetPath,
-				Title:       it.Title,
-				DesiredSlug: it.DesiredSlug,
-				Kind:        string(it.Kind),
-				Exists:      it.Exists,
-				ExistingID:  it.ExistingID,
-				Action:      string(it.Action),
-				Conflicts:   it.Conflicts,
-				Notes:       it.Notes,
-			})
-		}
+	items := make([]ImportPlanItemResponse, 0, len(s.Items))
+	for _, it := range s.Items {
+		items = append(items, ImportPlanItemResponse{
+			SourcePath:  it.SourcePath,
+			TargetPath:  it.TargetPath,
+			Title:       it.Title,
+			DesiredSlug: it.DesiredSlug,
+			Kind:        string(it.Kind),
+			Exists:      it.Exists,
+			ExistingID:  it.ExistingID,
+			Action:      string(it.Action),
+			Conflicts:   dto.NonNil(it.Conflicts),
+			Notes:       dto.NonNil(it.Notes),
+		})
 	}
 	return &ImportPlanResponse{
 		ID:                    s.ID,
 		TreeHash:              s.TreeHash,
 		Items:                 items,
-		Errors:                s.Errors,
+		Errors:                dto.NonNil(s.Errors),
 		ExecutionStatus:       string(s.ExecutionStatus),
 		CancelRequested:       s.CancelRequested,
 		ExecutionResult:       newImportResultResponse(s.ExecutionResult),
@@ -151,18 +151,15 @@ func newImportResultResponse(r *coreimporter.ExecutionResult) *ImportResultRespo
 	if r == nil {
 		return nil
 	}
-	var items []ImportResultItemResponse
-	if r.Items != nil {
-		items = make([]ImportResultItemResponse, 0, len(r.Items))
-		for _, it := range r.Items {
-			items = append(items, ImportResultItemResponse{
-				SourcePath: it.SourcePath,
-				TargetPath: it.TargetPath,
-				Action:     string(it.Action),
-				Error:      it.Error,
-				Notes:      it.Notes,
-			})
-		}
+	items := make([]ImportResultItemResponse, 0, len(r.Items))
+	for _, it := range r.Items {
+		items = append(items, ImportResultItemResponse{
+			SourcePath: it.SourcePath,
+			TargetPath: it.TargetPath,
+			Action:     string(it.Action),
+			Error:      it.Error,
+			Notes:      dto.NonNil(it.Notes),
+		})
 	}
 	return &ImportResultResponse{
 		ImportedCount:  r.ImportedCount,

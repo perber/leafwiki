@@ -313,17 +313,17 @@ func assertState(t *testing.T, rec *httptest.ResponseRecorder, wantCode int, wan
 var twoPages = map[string]string{"a.md": "# A\n", "dir/b.md": "# B\n"}
 
 // The planned items of twoPages: no page exists yet, the planner set no
-// conflicts or notes.
+// conflicts or notes, which are sent as [].
 const (
 	twoPagesItems = `"items":[` +
-		`{"source_path":"a.md","target_path":"a","title":"A","desired_slug":"a","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":null,"notes":null},` +
-		`{"source_path":"dir/b.md","target_path":"dir/b","title":"B","desired_slug":"b","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":null,"notes":null}],"errors":[]`
+		`{"source_path":"a.md","target_path":"a","title":"A","desired_slug":"a","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":[],"notes":[]},` +
+		`{"source_path":"dir/b.md","target_path":"dir/b","title":"B","desired_slug":"b","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":[],"notes":[]}],"errors":[]`
 	twoPagesPlanned = `{"id":"ID","tree_hash":"",` + twoPagesItems + `,"execution_status":"planned","cancel_requested":false,"processed_items":0,"total_items":0}`
 	twoPagesRunning = `{"id":"ID","tree_hash":"",` + twoPagesItems + `,"execution_status":"running","cancel_requested":false,"processed_items":0,"total_items":2,"started_at":"TIME"}`
 	// twoPagesInProgress is the plan while the executor is at a.md, with the
 	// cancel flag set or not.
-	twoPagesInProgress = `{"id":"ID","tree_hash":"",` + twoPagesItems + `,"execution_status":"running","cancel_requested":%t,"execution_result":{"imported_count":0,"updated_count":0,"skipped_count":0,"items":null,"tree_hash":"","tree_hash_before":""},"processed_items":0,"total_items":2,"current_item_source_path":"a.md","started_at":"TIME"}`
-	twoPagesResult     = `"execution_result":{"imported_count":2,"updated_count":0,"skipped_count":0,"items":[{"source_path":"a.md","target_path":"a","action":"created"},{"source_path":"dir/b.md","target_path":"dir/b","action":"created"}],"tree_hash":"","tree_hash_before":""}`
+	twoPagesInProgress = `{"id":"ID","tree_hash":"",` + twoPagesItems + `,"execution_status":"running","cancel_requested":%t,"execution_result":{"imported_count":0,"updated_count":0,"skipped_count":0,"items":[],"tree_hash":"","tree_hash_before":""},"processed_items":0,"total_items":2,"current_item_source_path":"a.md","started_at":"TIME"}`
+	twoPagesResult     = `"execution_result":{"imported_count":2,"updated_count":0,"skipped_count":0,"items":[{"source_path":"a.md","target_path":"a","action":"created","notes":[]},{"source_path":"dir/b.md","target_path":"dir/b","action":"created","notes":[]}],"tree_hash":"","tree_hash_before":""}`
 	twoPagesCompleted  = `{"id":"ID","tree_hash":"",` + twoPagesItems + `,"execution_status":"completed","cancel_requested":false,` + twoPagesResult + `,"processed_items":2,"total_items":2,"started_at":"TIME","finished_at":"TIME"}`
 )
 
@@ -336,7 +336,7 @@ func TestImporterRouter_CreatePlan(t *testing.T) {
 	t.Run("puts the items under the target base path", func(t *testing.T) {
 		f := newImporterRouter(t, noSession, newRouterWiki(t))
 		assertState(t, f.createPlan(t, map[string]string{"a.md": "# A\n"}, "docs"), http.StatusOK,
-			`{"id":"ID","tree_hash":"","items":[{"source_path":"a.md","target_path":"docs/a","title":"A","desired_slug":"a","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":null,"notes":null}],"errors":[],"execution_status":"planned","cancel_requested":false,"processed_items":0,"total_items":0}`)
+			`{"id":"ID","tree_hash":"","items":[{"source_path":"a.md","target_path":"docs/a","title":"A","desired_slug":"a","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":[],"notes":[]}],"errors":[],"execution_status":"planned","cancel_requested":false,"processed_items":0,"total_items":0}`)
 	})
 
 	t.Run("rejects a target base path the tree cannot create", func(t *testing.T) {
@@ -456,7 +456,7 @@ func TestImporterRouter_Execute(t *testing.T) {
 		assertState(t, f.createPlan(t, map[string]string{"readme.txt": "not markdown"}, ""), http.StatusOK,
 			`{"id":"ID","tree_hash":"","items":[],"errors":[],"execution_status":"planned","cancel_requested":false,"processed_items":0,"total_items":0}`)
 		f.execute()
-		if got := normalizeState(waitForExecution(t, f, "completed")); got != `{"id":"ID","tree_hash":"","items":[],"errors":[],"execution_status":"completed","cancel_requested":false,"execution_result":{"imported_count":0,"updated_count":0,"skipped_count":0,"items":null,"tree_hash":"","tree_hash_before":""},"processed_items":0,"total_items":0,"started_at":"TIME","finished_at":"TIME"}` {
+		if got := normalizeState(waitForExecution(t, f, "completed")); got != `{"id":"ID","tree_hash":"","items":[],"errors":[],"execution_status":"completed","cancel_requested":false,"execution_result":{"imported_count":0,"updated_count":0,"skipped_count":0,"items":[],"tree_hash":"","tree_hash_before":""},"processed_items":0,"total_items":0,"started_at":"TIME","finished_at":"TIME"}` {
 			t.Errorf("completed plan = %s", got)
 		}
 	})
@@ -521,7 +521,7 @@ func TestImporterRouter_ClearPlan(t *testing.T) {
 		release()
 		canceled := normalizeState(waitForExecution(t, f, "canceled"))
 		if want := `{"id":"ID","tree_hash":"",` + twoPagesItems + `,"execution_status":"canceled","cancel_requested":false,` +
-			`"execution_result":{"imported_count":1,"updated_count":0,"skipped_count":0,"items":[{"source_path":"a.md","target_path":"a","action":"created"}],"tree_hash":"","tree_hash_before":""},` +
+			`"execution_result":{"imported_count":1,"updated_count":0,"skipped_count":0,"items":[{"source_path":"a.md","target_path":"a","action":"created","notes":[]}],"tree_hash":"","tree_hash_before":""},` +
 			`"processed_items":1,"total_items":2,"started_at":"TIME","finished_at":"TIME"}`; canceled != want {
 			t.Errorf("canceled plan =\n%s\nwant\n%s", canceled, want)
 		}

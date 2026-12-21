@@ -43,7 +43,7 @@ func fullPlanState() *coreimporter.CurrentPlanState {
 			ImportedCount: 1, UpdatedCount: 2, SkippedCount: 3,
 			Items: []coreimporter.ExecutionItemResult{
 				{SourcePath: "index.md", TargetPath: "docs", Action: coreimporter.ExecutionActionUpdated, Notes: []string{"note"}},
-				{SourcePath: "dir/b.md", TargetPath: "docs/dir/b", Action: coreimporter.ExecutionActionSkipped, Error: &itemErr},
+				{SourcePath: "dir/b.md", TargetPath: "docs/dir/b", Action: coreimporter.ExecutionActionSkipped, Error: &itemErr, Notes: []string{"other note"}},
 			},
 			TreeHash: "hash-after", TreeHashBefore: "hash-before",
 		},
@@ -55,14 +55,14 @@ func fullPlanState() *coreimporter.CurrentPlanState {
 }
 
 // TestImportPlanResponse_MarshalsLikeCoreState pins that the named response
-// sends the same bytes as the core plan state it is mapped from.
+// sends the same bytes as the core plan state it is mapped from when no list
+// is empty.
 func TestImportPlanResponse_MarshalsLikeCoreState(t *testing.T) {
 	tests := []struct {
 		name  string
 		state *coreimporter.CurrentPlanState
 	}{
 		{"every field set", fullPlanState()},
-		{"zero state", &coreimporter.CurrentPlanState{}},
 		{"no state", nil},
 	}
 	for _, tt := range tests {
@@ -71,6 +71,62 @@ func TestImportPlanResponse_MarshalsLikeCoreState(t *testing.T) {
 			want := marshalJSON(t, tt.state)
 			if string(got) != string(want) {
 				t.Errorf("response =\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// TestImportPlanResponse_SendsEmptyListsInsteadOfNull pins that every nil or
+// empty list of a plan state is sent as [], the notes of a result item
+// included, while existing_id stays null ("no page there yet").
+func TestImportPlanResponse_SendsEmptyListsInsteadOfNull(t *testing.T) {
+	existingID := "page-1"
+	tests := []struct {
+		name  string
+		state *coreimporter.CurrentPlanState
+		want  string
+	}{
+		{
+			"zero state",
+			&coreimporter.CurrentPlanState{},
+			`{"id":"","tree_hash":"","items":[],"errors":[],"execution_status":"","cancel_requested":false,"processed_items":0,"total_items":0}`,
+		},
+		{
+			"items without conflicts or notes",
+			&coreimporter.CurrentPlanState{Items: []coreimporter.PlanItem{
+				{SourcePath: "a.md", TargetPath: "a", Title: "A", DesiredSlug: "a", Kind: tree.NodeKindPage, Action: coreimporter.PlanActionCreate},
+				{SourcePath: "b.md", TargetPath: "b", Title: "B", DesiredSlug: "b", Kind: tree.NodeKindPage, Exists: true, ExistingID: &existingID, Action: coreimporter.PlanActionUpdate},
+			}, Errors: []string{}},
+			`{"id":"","tree_hash":"","items":[` +
+				`{"source_path":"a.md","target_path":"a","title":"A","desired_slug":"a","kind":"page","exists":false,"existing_id":null,"action":"create","conflicts":[],"notes":[]},` +
+				`{"source_path":"b.md","target_path":"b","title":"B","desired_slug":"b","kind":"page","exists":true,"existing_id":"page-1","action":"update","conflicts":[],"notes":[]}` +
+				`],"errors":[],"execution_status":"","cancel_requested":false,"processed_items":0,"total_items":0}`,
+		},
+		{
+			"result without items",
+			&coreimporter.CurrentPlanState{Items: []coreimporter.PlanItem{}, Errors: []string{}, ExecutionStatus: coreimporter.ExecutionStatusCompleted,
+				ExecutionResult: &coreimporter.ExecutionResult{}},
+			`{"id":"","tree_hash":"","items":[],"errors":[],"execution_status":"completed","cancel_requested":false,` +
+				`"execution_result":{"imported_count":0,"updated_count":0,"skipped_count":0,"items":[],"tree_hash":"","tree_hash_before":""},"processed_items":0,"total_items":0}`,
+		},
+		{
+			"result items without notes",
+			&coreimporter.CurrentPlanState{Items: []coreimporter.PlanItem{}, Errors: []string{}, ExecutionStatus: coreimporter.ExecutionStatusCompleted,
+				ExecutionResult: &coreimporter.ExecutionResult{Items: []coreimporter.ExecutionItemResult{
+					{SourcePath: "a.md", TargetPath: "a", Action: coreimporter.ExecutionActionCreated},
+					{SourcePath: "b.md", TargetPath: "b", Action: coreimporter.ExecutionActionCreated, Notes: []string{}},
+				}}},
+			`{"id":"","tree_hash":"","items":[],"errors":[],"execution_status":"completed","cancel_requested":false,` +
+				`"execution_result":{"imported_count":0,"updated_count":0,"skipped_count":0,"items":[` +
+				`{"source_path":"a.md","target_path":"a","action":"created","notes":[]},` +
+				`{"source_path":"b.md","target_path":"b","action":"created","notes":[]}` +
+				`],"tree_hash":"","tree_hash_before":""},"processed_items":0,"total_items":0}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := string(marshalJSON(t, newImportPlanResponse(tt.state))); got != tt.want {
+				t.Errorf("response =\n%s\nwant\n%s", got, tt.want)
 			}
 		})
 	}
