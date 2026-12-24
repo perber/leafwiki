@@ -25,5 +25,37 @@
     "copyButton": "Copiar enlace",
     "copiedToast": "Enlace público copiado",
     "copyErrorToast": "No se pudo copiar el enlace público"
+  },
+  "pageLinks": {
+    "heading_one": "{{count}} enlace público a esta página",
+    "heading_other": "{{count}} enlaces públicos a esta página",
+    "empty": "Esta página aún no tiene enlaces públicos.",
+    "loadError": "Ahora mismo no se pueden cargar los enlaces públicos de esta página.",
+    "status": {
+      "active": "Activo",
+      "expired": "Caducado"
+    },
+    "scope": {
+      "page": "Solo esta página",
+      "subtree": "Esta página y sus subpáginas"
+    },
+    "expires": "Caduca el {{date}}",
+    "expired": "Caducó el {{date}}",
+    "neverExpires": "No caduca nunca",
+    "created": {
+      "user": "Creado el {{date}} por {{name}}",
+      "publicEditor": "Creado el {{date}} por el editor público",
+      "deletedUser": "Creado el {{date}} por un usuario eliminado",
+      "unknown": "Creado el {{date}}"
+    },
+    "revokeButton": "Revocar",
+    "revokedToast": "Enlace público revocado",
+    "revokeErrorFallback": "No se pudo revocar el enlace público"
+  },
+  "revokeDialog": {
+    "title": "¿Revocar este enlace público?",
+    "description": "Quien tenga el enlace pierde el acceso de inmediato. No se puede deshacer; puedes crear un enlace nuevo más adelante.",
+    "cancel": "Cancelar",
+    "confirm": "Revocar enlace"
   }
 }

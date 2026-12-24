@@ -21,6 +21,8 @@ export type ShareLink = {
   id: string
   pageId: string
   includeChildren: boolean
+  // Set only when creatorKind is user.
+  createdBy?: { id: string; username: string }
   creatorKind: 'user' | 'publicEditor' | 'deletedUser' | 'unknown'
   createdAt: string
   expiresAt?: string
@@ -50,10 +52,33 @@ export async function createShareLink(
   input: CreateShareLinkInput,
 ): Promise<CreatedShareLink> {
   return await fetchWithAuth<CreatedShareLink>(
-    `/api/pages/${pageId}/share-links`,
+    `/api/pages/${encodeURIComponent(pageId)}/share-links`,
     {
       method: 'POST',
       body: JSON.stringify(input),
     },
   )
+}
+
+/** The page's links, newest first, expired ones included; never tokens. */
+export async function fetchPageShareLinks(
+  pageId: string,
+  signal?: AbortSignal,
+): Promise<ShareLink[]> {
+  return await fetchWithAuth<ShareLink[]>(
+    `/api/pages/${encodeURIComponent(pageId)}/share-links`,
+    {
+      signal,
+    },
+  )
+}
+
+/**
+ * Rejects with an ApiLocalizedError carrying code `share_link_not_found`
+ * (HTTP 404) when the link is already gone.
+ */
+export async function revokeShareLink(id: string): Promise<void> {
+  await fetchWithAuth(`/api/share-links/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
 }

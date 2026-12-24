@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateShareLinkForm } from './CreateShareLinkForm'
+import { PageShareLinks } from './PageShareLinks'
 import { useShareLinksStore } from './shareLinksStore'
 
 type PublicLinkSectionProps = {
@@ -16,6 +17,7 @@ export function PublicLinkSection({ pageId }: PublicLinkSectionProps) {
   const availability = useShareLinksStore((s) => s.availability)
   const loadSettings = useShareLinksStore((s) => s.loadSettings)
   const markSwitchedOff = useShareLinksStore((s) => s.markSwitchedOff)
+  const refreshPageLinks = useShareLinksStore((s) => s.refreshPageLinks)
 
   useEffect(() => {
     void loadSettings()
@@ -39,6 +41,7 @@ export function PublicLinkSection({ pageId }: PublicLinkSectionProps) {
           <CreateShareLinkForm
             pageId={pageId}
             onSwitchedOff={markSwitchedOff}
+            onCreated={() => void refreshPageLinks(pageId)}
           />
         </>
       )}
@@ -57,6 +60,10 @@ export function PublicLinkSection({ pageId }: PublicLinkSectionProps) {
         >
           {t('section.loadError')}
         </p>
+      )}
+      {/* Switched off, links stay stored and revocable: still listed. */}
+      {(availability === 'on' || availability === 'off') && (
+        <PageShareLinks pageId={pageId} />
       )}
     </section>
   )

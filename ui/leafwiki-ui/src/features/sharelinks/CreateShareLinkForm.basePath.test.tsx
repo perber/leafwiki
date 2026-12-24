@@ -16,7 +16,13 @@ vi.mock('@/lib/api/shareLinks', () => ({
 describe('CreateShareLinkForm under a base path', () => {
   it('builds the link below the base path', async () => {
     const user = userEvent.setup()
-    render(<CreateShareLinkForm pageId="page-1" onSwitchedOff={() => {}} />)
+    render(
+      <CreateShareLinkForm
+        pageId="page-1"
+        onSwitchedOff={() => {}}
+        onCreated={() => {}}
+      />,
+    )
 
     await user.click(screen.getByTestId('public-link-create-button'))
 

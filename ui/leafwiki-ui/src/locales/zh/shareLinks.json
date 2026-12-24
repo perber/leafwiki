@@ -25,5 +25,37 @@
     "copyButton": "复制链接",
     "copiedToast": "已复制公开链接",
     "copyErrorToast": "无法复制公开链接"
+  },
+  "pageLinks": {
+    "heading_one": "此页面有 {{count}} 个公开链接",
+    "heading_other": "此页面有 {{count}} 个公开链接",
+    "empty": "此页面还没有公开链接。",
+    "loadError": "暂时无法加载此页面的公开链接。",
+    "status": {
+      "active": "有效",
+      "expired": "已过期"
+    },
+    "scope": {
+      "page": "仅此页面",
+      "subtree": "此页面及其子页面"
+    },
+    "expires": "{{date}} 过期",
+    "expired": "已于 {{date}} 过期",
+    "neverExpires": "永不过期",
+    "created": {
+      "user": "由 {{name}} 创建于 {{date}}",
+      "publicEditor": "由公共编辑者创建于 {{date}}",
+      "deletedUser": "由已删除的用户创建于 {{date}}",
+      "unknown": "创建于 {{date}}"
+    },
+    "revokeButton": "撤销",
+    "revokedToast": "已撤销公开链接",
+    "revokeErrorFallback": "无法撤销公开链接"
+  },
+  "revokeDialog": {
+    "title": "撤销此公开链接？",
+    "description": "持有该链接的任何人将立即失去访问权限。此操作无法撤消；您可以稍后创建新链接。",
+    "cancel": "取消",
+    "confirm": "撤销链接"
   }
 }

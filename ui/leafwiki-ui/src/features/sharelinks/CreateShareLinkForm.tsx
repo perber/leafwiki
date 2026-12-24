@@ -26,6 +26,8 @@ type CreateShareLinkFormProps = {
   pageId: string
   // Creating answered share_link_disabled.
   onSwitchedOff: () => void
+  // A link was created; the token stays here.
+  onCreated: () => void
 }
 
 // Presets first, a date picker only on request: a public link should end,
@@ -41,6 +43,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export function CreateShareLinkForm({
   pageId,
   onSwitchedOff,
+  onCreated,
 }: CreateShareLinkFormProps) {
   const { t } = useTranslation('shareLinks')
   const ids = useId()
@@ -68,6 +71,7 @@ export function CreateShareLinkForm({
     try {
       const { token } = await createShareLink(pageId, input)
       setUrl(toAbsoluteUrl(`/s/${token}`))
+      onCreated()
     } catch (err) {
       if (asApiLocalizedError(err)?.code === 'share_link_disabled') {
         onSwitchedOff()

@@ -26,11 +26,16 @@ const NOW = new Date('2026-12-24T10:00:00Z')
 const DAY_MS = 24 * 60 * 60 * 1000
 const TOKEN = 'tok_SECRET-abc123'
 const onSwitchedOff = vi.fn()
+const onCreated = vi.fn()
 
 function setup() {
   const user = userEvent.setup({ pointerEventsCheck: 0 })
   const view = render(
-    <CreateShareLinkForm pageId="page-1" onSwitchedOff={onSwitchedOff} />,
+    <CreateShareLinkForm
+      pageId="page-1"
+      onSwitchedOff={onSwitchedOff}
+      onCreated={onCreated}
+    />,
   )
   return { user, ...view }
 }
@@ -279,6 +284,15 @@ describe('CreateShareLinkForm', () => {
     expect(createButton()).toBeEnabled()
   })
 
+  it('tells the section once a link was created, without the token', async () => {
+    const { user } = setup()
+
+    await user.click(createButton())
+
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith()
+  })
+
   it('tells the user when copying fails', async () => {
     copyMock.mockReturnValueOnce(false)
     const { user } = setup()
@@ -303,6 +317,7 @@ describe('CreateShareLinkForm', () => {
     await user.click(createButton())
 
     expect(onSwitchedOff).toHaveBeenCalledTimes(1)
+    expect(onCreated).not.toHaveBeenCalled()
     expect(screen.queryByTestId('public-link-create-error')).toBeNull()
   })
 
@@ -331,6 +346,7 @@ describe('CreateShareLinkForm', () => {
       want,
     )
     expect(onSwitchedOff).not.toHaveBeenCalled()
+    expect(onCreated).not.toHaveBeenCalled()
     expect(createButton()).toBeEnabled()
   })
 

@@ -1,11 +1,17 @@
 import { ApiError } from '@/lib/api/auth'
+import { ApiLocalizedError } from '@/lib/api/errors'
+import type { ShareLink } from '@/lib/api/shareLinks'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useShareLinksStore } from './shareLinksStore'
 
 const fetchShareLinksSettings = vi.fn()
+const fetchPageShareLinks = vi.fn()
+const revokeShareLink = vi.fn()
 vi.mock('@/lib/api/shareLinks', () => ({
   fetchShareLinksSettings: (...args: unknown[]) =>
     fetchShareLinksSettings(...args),
+  fetchPageShareLinks: (...args: unknown[]) => fetchPageShareLinks(...args),
+  revokeShareLink: (...args: unknown[]) => revokeShareLink(...args),
 }))
 
 type Answer = { settle: () => void }
@@ -69,4 +75,208 @@ describe('useShareLinksStore.loadSettings', () => {
       expect(useShareLinksStore.getState().availability).toBe(want)
     },
   )
+})
+
+describe('useShareLinksStore page links', () => {
+  const link = (id: string, pageId = 'page-a'): ShareLink => ({
+    id,
+    pageId,
+    includeChildren: false,
+    creatorKind: 'user',
+    createdAt: '2026-12-01T10:00:00Z',
+    status: 'active',
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useShareLinksStore.setState(useShareLinksStore.getInitialState())
+  })
+
+  const pageLinks = () => useShareLinksStore.getState().pageLinks
+
+  it("loads the page's links", async () => {
+    fetchPageShareLinks.mockResolvedValue([link('l1')])
+
+    await useShareLinksStore.getState().loadPageLinks('page-a')
+
+    expect(fetchPageShareLinks).toHaveBeenCalledWith('page-a')
+    expect(pageLinks()).toEqual({
+      pageId: 'page-a',
+      status: 'ready',
+      links: [link('l1')],
+    })
+  })
+
+  it('drops the links of another page as soon as a new page loads', () => {
+    useShareLinksStore.setState({
+      pageLinks: { pageId: 'page-a', status: 'ready', links: [link('l1')] },
+    })
+    fetchPageShareLinks.mockReturnValue(new Promise(() => {}))
+
+    void useShareLinksStore.getState().loadPageLinks('page-b')
+
+    expect(pageLinks()).toEqual({
+      pageId: 'page-b',
+      status: 'loading',
+      links: [],
+    })
+  })
+
+  it('keeps the links of the same page while reloading', () => {
+    useShareLinksStore.setState({
+      pageLinks: { pageId: 'page-a', status: 'ready', links: [link('l1')] },
+    })
+    fetchPageShareLinks.mockReturnValue(new Promise(() => {}))
+
+    void useShareLinksStore.getState().loadPageLinks('page-a')
+
+    expect(pageLinks()?.links).toEqual([link('l1')])
+  })
+
+  it.each([
+    {
+      name: 'a list already shown',
+      held: { pageId: 'page-a', status: 'ready', links: [link('l1')] },
+      want: { pageId: 'page-a', status: 'ready', links: [link('l1')] },
+    },
+    {
+      name: 'the first load',
+      held: null,
+      want: { pageId: 'page-a', status: 'error', links: [] },
+    },
+    {
+      name: "another page's list",
+      held: { pageId: 'page-b', status: 'ready', links: [link('lb')] },
+      want: { pageId: 'page-a', status: 'error', links: [] },
+    },
+  ] as const)(
+    'on a failed reload keeps $name only if it is the same page',
+    async ({ held, want }) => {
+      useShareLinksStore.setState({
+        pageLinks: held && { ...held, links: [...held.links] },
+      })
+      fetchPageShareLinks.mockRejectedValue(new ApiError('boom', 500))
+
+      await useShareLinksStore.getState().loadPageLinks('page-a')
+
+      expect(pageLinks()).toEqual(want)
+    },
+  )
+
+  it.each([
+    { name: 'a server error', err: new ApiError('boom', 500) },
+    { name: 'a non-error rejection', err: 'nope' },
+  ])(
+    'marks the list as failed on $name, without rejecting',
+    async ({ err }) => {
+      fetchPageShareLinks.mockRejectedValue(err)
+
+      await expect(
+        useShareLinksStore.getState().loadPageLinks('page-a'),
+      ).resolves.toBeUndefined()
+
+      expect(pageLinks()).toEqual({
+        pageId: 'page-a',
+        status: 'error',
+        links: [],
+      })
+    },
+  )
+
+  it('ignores a slow answer for the previous page', async () => {
+    let settleA!: (links: unknown) => void
+    fetchPageShareLinks
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (settleA = resolve)),
+      )
+      .mockResolvedValueOnce([link('l2', 'page-b')])
+    const loadA = useShareLinksStore.getState().loadPageLinks('page-a')
+    await useShareLinksStore.getState().loadPageLinks('page-b')
+
+    settleA([link('l1')])
+    await loadA
+
+    expect(pageLinks()).toEqual({
+      pageId: 'page-b',
+      status: 'ready',
+      links: [link('l2', 'page-b')],
+    })
+  })
+
+  describe('revokePageLink', () => {
+    beforeEach(() => {
+      useShareLinksStore.setState({
+        pageLinks: {
+          pageId: 'page-a',
+          status: 'ready',
+          links: [link('l1'), link('l2')],
+        },
+      })
+    })
+
+    it('revokes the link and reloads the list', async () => {
+      revokeShareLink.mockResolvedValue(null)
+      fetchPageShareLinks.mockResolvedValue([link('l2')])
+
+      await useShareLinksStore.getState().revokePageLink('page-a', 'l1')
+
+      expect(revokeShareLink).toHaveBeenCalledWith('l1')
+      expect(fetchPageShareLinks).toHaveBeenCalledWith('page-a')
+      expect(pageLinks()?.links).toEqual([link('l2')])
+    })
+
+    it('drops the revoked link before the reload answers', async () => {
+      revokeShareLink.mockResolvedValue(null)
+      fetchPageShareLinks.mockReturnValue(new Promise(() => {}))
+
+      void useShareLinksStore.getState().revokePageLink('page-a', 'l1')
+      await vi.waitFor(() => expect(fetchPageShareLinks).toHaveBeenCalled())
+
+      expect(pageLinks()?.links).toEqual([link('l2')])
+    })
+
+    it('keeps the list without the revoked link when the reload fails', async () => {
+      revokeShareLink.mockResolvedValue(null)
+      fetchPageShareLinks.mockRejectedValue(new ApiError('boom', 500))
+
+      await expect(
+        useShareLinksStore.getState().revokePageLink('page-a', 'l1'),
+      ).resolves.toBeUndefined()
+
+      expect(pageLinks()).toEqual({
+        pageId: 'page-a',
+        status: 'ready',
+        links: [link('l2')],
+      })
+    })
+
+    it('treats an already revoked link (share_link_not_found) as revoked', async () => {
+      revokeShareLink.mockRejectedValue(
+        new ApiLocalizedError({
+          code: 'share_link_not_found',
+          message: 'share link not found',
+          template: 'share link not found',
+        }),
+      )
+      fetchPageShareLinks.mockResolvedValue([link('l2')])
+
+      await expect(
+        useShareLinksStore.getState().revokePageLink('page-a', 'l1'),
+      ).resolves.toBeUndefined()
+
+      expect(pageLinks()?.links).toEqual([link('l2')])
+    })
+
+    it('rejects with the request error and keeps the list', async () => {
+      const err = new ApiError('boom', 500)
+      revokeShareLink.mockRejectedValue(err)
+
+      await expect(
+        useShareLinksStore.getState().revokePageLink('page-a', 'l1'),
+      ).rejects.toBe(err)
+
+      expect(fetchPageShareLinks).not.toHaveBeenCalled()
+      expect(pageLinks()?.links).toEqual([link('l1'), link('l2')])
+    })
+  })
 })

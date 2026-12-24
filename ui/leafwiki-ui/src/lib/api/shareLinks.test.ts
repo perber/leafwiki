@@ -5,7 +5,12 @@ vi.mock('./auth', () => ({
   fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
 }))
 
-import { createShareLink, fetchShareLinksSettings } from './shareLinks'
+import {
+  createShareLink,
+  fetchPageShareLinks,
+  fetchShareLinksSettings,
+  revokeShareLink,
+} from './shareLinks'
 
 describe('shareLinks API', () => {
   beforeEach(() => {
@@ -43,5 +48,50 @@ describe('shareLinks API', () => {
       '/api/pages/page-1/share-links',
       { method: 'POST', body: JSON.stringify(input) },
     )
+  })
+
+  it("lists the page's links", async () => {
+    const reply = [{ id: 'l1', pageId: 'page-1', status: 'active' }]
+    mockFetchWithAuth.mockResolvedValueOnce(reply)
+    const signal = new AbortController().signal
+
+    await expect(fetchPageShareLinks('page-1', signal)).resolves.toEqual(reply)
+    expect(mockFetchWithAuth).toHaveBeenCalledWith(
+      '/api/pages/page-1/share-links',
+      { signal },
+    )
+  })
+
+  it('revokes a link by its ID', async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(null)
+
+    await expect(revokeShareLink('l1')).resolves.toBeUndefined()
+    expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/share-links/l1', {
+      method: 'DELETE',
+    })
+  })
+
+  it.each([
+    {
+      name: 'creating',
+      call: () => createShareLink('a/b?c', {}),
+      url: '/api/pages/a%2Fb%3Fc/share-links',
+    },
+    {
+      name: 'listing',
+      call: () => fetchPageShareLinks('a/b?c'),
+      url: '/api/pages/a%2Fb%3Fc/share-links',
+    },
+    {
+      name: 'revoking',
+      call: () => revokeShareLink('l/1?x'),
+      url: '/api/share-links/l%2F1%3Fx',
+    },
+  ])('encodes the ID in the path when $name', async ({ call, url }) => {
+    mockFetchWithAuth.mockResolvedValueOnce(null)
+
+    await call()
+
+    expect(mockFetchWithAuth).toHaveBeenCalledWith(url, expect.anything())
   })
 })

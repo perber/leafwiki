@@ -126,3 +126,70 @@ test.describe('share link create', () => {
     await expect(page.getByTestId('public-link-url-input')).toHaveCount(0);
   });
 });
+
+// AC-L3: a link revoked from the page's list stops opening at once.
+test.describe('share link revoke', () => {
+  let admin: APIRequestContext;
+  const stamp = Date.now();
+  const slug = `share-revoke-${stamp}`;
+
+  test.beforeAll(async () => {
+    admin = await loggedIn();
+    await setShareLinksEnabled(admin, true);
+    await createPageViaApi(admin, {
+      title: `Share Revoke ${stamp}`,
+      slug,
+      content: 'Revoke body text.',
+    });
+  });
+
+  test.afterAll(async () => {
+    await setShareLinksEnabled(admin, false);
+    await admin.dispose();
+  });
+
+  test('revokes a link from the list, after which it no longer opens', async ({ page }) => {
+    await new LoginPage(page).loginViaApi(user, password);
+    await page.goto(toAppPath(`/${slug}`));
+    await expect(page.locator('article').getByText('Revoke body text.')).toBeVisible();
+
+    await new ViewPage(page).clickPermalinkButton();
+    await expect(page.getByTestId('public-link-list-empty')).toBeVisible();
+    await page.getByTestId('public-link-create-button').click();
+    const shareUrl = await page.getByTestId('public-link-url-input').inputValue();
+    const token = /\/s\/([A-Za-z0-9_-]+)$/.exec(shareUrl)![1];
+
+    // The list stays collapsed behind its count after a create.
+    const toggle = page.getByTestId('public-link-list-toggle');
+    await expect(toggle).toHaveText('1 public link to this page');
+    const items = page.getByTestId('public-link-list-item');
+    await expect(items).toHaveCount(0);
+    await toggle.click();
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toContainText('Active');
+    await expect(page.getByTestId('public-link-list')).not.toContainText(token);
+
+    const anonymous = await request.newContext({ baseURL });
+    try {
+      const before = await anonymous.get(toAppPath(`/api/shared/${token}/page`));
+      expect(before.status(), 'the new link opens the page').toBe(200);
+
+      await items.first().getByTestId('public-link-revoke-button').click();
+      // Escape closes only the confirmation, not the share dialog.
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('public-link-revoke-confirm')).toHaveCount(0);
+      await expect(items).toHaveCount(1);
+
+      await items.first().getByTestId('public-link-revoke-button').click();
+      await page.getByTestId('public-link-revoke-confirm').click();
+      await expect(page.getByText('Public link revoked')).toBeVisible();
+      await expect(items).toHaveCount(0);
+      await expect(page.getByTestId('public-link-list-empty')).toBeVisible();
+
+      const after = await anonymous.get(toAppPath(`/api/shared/${token}/page`));
+      expect(after.status(), 'the revoked link no longer opens').toBe(404);
+    } finally {
+      await anonymous.dispose();
+    }
+  });
+});

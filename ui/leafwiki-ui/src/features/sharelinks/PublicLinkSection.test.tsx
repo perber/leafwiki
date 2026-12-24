@@ -19,13 +19,26 @@ const TOKEN = 'tok_SECRET-abc123'
 
 const fetchShareLinksSettings = vi.fn()
 const createShareLink = vi.fn()
+const fetchPageShareLinks = vi.fn()
 vi.mock('@/lib/api/shareLinks', () => ({
   fetchShareLinksSettings: (...args: unknown[]) =>
     fetchShareLinksSettings(...args),
   createShareLink: (...args: unknown[]) => createShareLink(...args),
+  fetchPageShareLinks: (...args: unknown[]) => fetchPageShareLinks(...args),
 }))
 
 const SWITCHED_OFF = 'Public links are switched off on this wiki.'
+
+function shareLink(id: string) {
+  return {
+    id,
+    pageId: 'page-1',
+    includeChildren: false,
+    creatorKind: 'user',
+    createdAt: '2026-12-24T10:00:00Z',
+    status: 'active',
+  }
+}
 
 async function renderSection() {
   const view = render(<PublicLinkSection pageId="page-1" />)
@@ -37,9 +50,87 @@ async function renderSection() {
 beforeEach(() => {
   vi.clearAllMocks()
   useShareLinksStore.setState(useShareLinksStore.getInitialState())
+  fetchPageShareLinks.mockResolvedValue([])
 })
 
 describe('PublicLinkSection', () => {
+  it.each([
+    { name: 'switched on', settings: { enabled: true }, listed: true },
+    // Switched off, existing links stay stored and revocable (#1252).
+    { name: 'switched off', settings: { enabled: false }, listed: true },
+    {
+      name: 'unreadable',
+      settings: new ApiError('boom', 500),
+      listed: false,
+    },
+  ])(
+    "lists the page's links when share links are $name: $listed",
+    async ({ settings, listed }) => {
+      if (settings instanceof Error) {
+        fetchShareLinksSettings.mockRejectedValue(settings)
+      } else {
+        fetchShareLinksSettings.mockResolvedValue({
+          ...settings,
+          envManaged: false,
+        })
+      }
+
+      await renderSection()
+
+      expect(screen.queryByTestId('public-link-list-empty') !== null).toBe(
+        listed,
+      )
+      expect(fetchPageShareLinks).toHaveBeenCalledTimes(listed ? 1 : 0)
+    },
+  )
+
+  // A create leaves the list as the user left it; the count shows the new
+  // link either way.
+  it.each([
+    {
+      name: 'keeps a collapsed list collapsed',
+      before: [],
+      openFirst: false,
+      heading: '1 public link to this page',
+      items: 0,
+    },
+    {
+      name: 'keeps an opened list open',
+      before: [shareLink('l0')],
+      openFirst: true,
+      heading: '2 public links to this page',
+      items: 2,
+    },
+  ])(
+    'refreshes the list after creating a link and $name',
+    async ({ before, openFirst, heading, items }) => {
+      const user = userEvent.setup()
+      fetchShareLinksSettings.mockResolvedValue({
+        enabled: true,
+        envManaged: false,
+      })
+      createShareLink.mockResolvedValue({ link: { id: 'l1' }, token: TOKEN })
+      fetchPageShareLinks
+        .mockResolvedValueOnce(before)
+        .mockResolvedValueOnce([...before, shareLink('l1')])
+      await renderSection()
+      if (openFirst) {
+        await user.click(screen.getByTestId('public-link-list-toggle'))
+      }
+
+      await user.click(screen.getByTestId('public-link-create-button'))
+
+      expect(fetchPageShareLinks).toHaveBeenCalledTimes(2)
+      const toggle = screen.getByTestId('public-link-list-toggle')
+      expect(toggle.textContent).toBe(heading)
+      expect(toggle.getAttribute('aria-expanded')).toBe(String(openFirst))
+      expect(screen.queryAllByTestId('public-link-list-item')).toHaveLength(
+        items,
+      )
+      expect(screen.getByTestId('public-link-url-input')).toBeTruthy()
+    },
+  )
+
   it('renders nothing while the settings are loading', () => {
     fetchShareLinksSettings.mockReturnValue(new Promise(() => {}))
 
@@ -54,6 +145,7 @@ describe('PublicLinkSection', () => {
     const { container } = await renderSection()
 
     expect(container).toBeEmptyDOMElement()
+    expect(fetchPageShareLinks).not.toHaveBeenCalled()
   })
 
   it('shows a notice when share links are switched off', async () => {
