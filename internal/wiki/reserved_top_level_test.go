@@ -143,7 +143,7 @@ func TestWiki_SlugService_RootReservedSet(t *testing.T) {
 	t.Cleanup(func() { test_utils.WrapCloseWithErrorCheck(w.Close, t) })
 	want := []string{
 		"accept-invite", "api", "avatars", "branding", "e", "edit", "forgot-password", "history",
-		"login", "p", "reset-password", "settings", "static", "user", "users",
+		"login", "p", "reset-password", "s", "settings", "static", "user", "users",
 	}
 	if got := w.slug.RootReservedSlugs(); !slices.Equal(got, want) {
 		t.Fatalf("RootReservedSlugs() = %v, want %v", got, want)
