@@ -15,7 +15,7 @@ import (
 type Router struct {
 	engine       *gin.Engine
 	capabilities *capabilityPrefixes
-	notFound     func(http.ResponseWriter)
+	shell        *shellHandler
 }
 
 // ServeHTTP serves req through the engine (see refuseCapabilityRedirects).
@@ -48,7 +48,7 @@ func (r *Router) refuseCapabilityRedirects(next http.Handler, w http.ResponseWri
 		next.ServeHTTP(w, req)
 		return
 	}
-	next.ServeHTTP(&redirectRefuser{ResponseWriter: w, notFound: r.notFound}, req)
+	next.ServeHTTP(&redirectRefuser{ResponseWriter: w, notFound: r.shell.writeNotFound}, req)
 }
 
 // redirectRefuser turns a redirect status into notFound with the capability
