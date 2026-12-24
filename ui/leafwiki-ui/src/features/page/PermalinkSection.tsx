@@ -1,12 +1,11 @@
 import { FormInput } from '@/components/FormInput'
 import { Button } from '@/components/ui/button'
 import type { Page } from '@/lib/api/pages'
-import { buildPermalinkPath, withBasePath } from '@/lib/routePath'
-import copy from 'copy-to-clipboard'
+import { copyWithToast } from '@/lib/copyWithToast'
+import { buildPermalinkPath, toAbsoluteUrl } from '@/lib/routePath'
 import { Copy, ExternalLink, Lock } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
 type PermalinkSectionProps = {
   page: Pick<Page, 'id' | 'slug'>
@@ -16,21 +15,17 @@ type PermalinkSectionProps = {
 // (ADR-0031).
 export function PermalinkSection({ page }: PermalinkSectionProps) {
   const { t } = useTranslation('page')
-  const permalink = useMemo(() => {
-    const path = withBasePath(buildPermalinkPath(page.id, page.slug))
-    if (typeof window === 'undefined') {
-      return path
-    }
-    return new URL(path, window.location.origin).toString()
-  }, [page.id, page.slug])
+  const permalink = useMemo(
+    () => toAbsoluteUrl(buildPermalinkPath(page.id, page.slug)),
+    [page.id, page.slug],
+  )
 
   const handleCopy = () => {
-    if (!copy(permalink)) {
-      toast.error(t('permalinkDialog.copyErrorToast'))
-      return
-    }
-
-    toast.success(t('permalinkDialog.copiedToast'))
+    copyWithToast(
+      permalink,
+      t('permalinkDialog.copiedToast'),
+      t('permalinkDialog.copyErrorToast'),
+    )
   }
 
   return (
