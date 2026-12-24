@@ -243,7 +243,8 @@ resync-derived state.
   the SPA fallback route: it runs the registered `ShellResponder`s and renders `index.html`
   from the `ShellContributor`s on `FrontendConfig` (title, head, `#root` markup, `Vary` fields; built-ins for
   the custom stylesheet and `InjectCodeInHeader` last), see
-  [ADR-0017](./adr/0017-spa-shell-contributors.md). `shell_csp.go` builds the shell's
+  [ADR-0017](./adr/0017-spa-shell-contributors.md); below a capability shell path only the custom
+  stylesheet runs ([ADR-0029](./adr/0029-capability-shell-paths.md)). `shell_csp.go` builds the shell's
   Content-Security-Policy, see [ADR-0024](./adr/0024-security-response-headers.md).
   `reserved_top_level.go` declares the top-level URL namespace (`ReservedTopLevelSegments`:
   server segments, the SPA route segments embedded from `reserved_top_level_spa_routes.json`,
@@ -251,7 +252,9 @@ resync-derived state.
   `registrar.go` defines
   the `RouteRegistrar` interface and `RouterContext` (engine, auth cookie manager, CSRF cookie
   manager, options; `APIAuthGroup`, `APIReadGroup`, and `CapabilityGroup` for identity-free
-  capability URLs, [ADR-0019](./adr/0019-capability-routes-without-identity.md)) that every
+  capability URLs, [ADR-0019](./adr/0019-capability-routes-without-identity.md);
+  `CapabilityShellPath` for SPA routes that carry a secret,
+  [ADR-0029](./adr/0029-capability-shell-paths.md)) that every
   `internal/wiki/<domain>` package's `Routes` implements/receives —
   this is the seam that lets each domain slice register its own routes/middleware without the
   central router knowing about it. `upload.go` holds `ParseUploadedFile`, used by every
@@ -344,7 +347,9 @@ shape for that domain.
   read (not tree or asset) counts one view through `ShareLinkService.RecordView`. The slice is
   registered unless `--enable-share-links=false` pins share links off; while an admin has
   switched them off, `sharing` answers every link like an unknown one, so the routes need no
-  check of their own.
+  check of their own. `ViewerRoutes` registers the viewer's SPA path `/s` as a capability shell
+  path ([ADR-0029](./adr/0029-capability-shell-paths.md)), always, also when share links are
+  pinned off.
 - **`internal/wiki/sharelinks`** — managing share links (#1252):
   `POST`/`GET /api/pages/{id}/share-links` and `DELETE /api/share-links/{id}` for editors and
   admins in a browser session (`RequireCookieSession`, API keys get 403); any editor or admin

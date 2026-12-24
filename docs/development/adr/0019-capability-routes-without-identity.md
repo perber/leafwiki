@@ -122,3 +122,6 @@ caches, search engines and the access log.
 - 2026-12-05: Whether the share link routes exist and answer depends on the share links switch
   ([ADR-0028](./0028-share-links-runtime-switch.md)); switched off, a valid link answers like an
   unknown token.
+- 2026-12-24: SPA routes outside `/api` that carry a secret (the share link viewer's `/s/<token>`)
+  register their prefix with `RouterContext.CapabilityShellPath` and get decisions 4 and 6 for
+  the shell answer, see [ADR-0029](./0029-capability-shell-paths.md).

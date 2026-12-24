@@ -15,10 +15,10 @@ var InjectIntoHead = injectIntoHead
 // RenderShell renders indexTemplate for a GET request to path, the way the SPA
 // fallback route does once the index has been read from the embedded dist.
 func RenderShell(indexTemplate string, cfg FrontendConfig, opts RouterOptions, customStylesheetPath, path string) string {
-	h := newShellHandler(cfg, opts, customStylesheetPath)
+	h := newShellHandler(cfg, opts, customStylesheetPath, nil)
 	h.setIndex([]byte(indexTemplate), nil)
 	routePath, _ := shellRoutePath(path, opts.BasePath)
-	doc, _, _ := h.render(ShellRequest{Request: httptest.NewRequest(http.MethodGet, path, nil), RoutePath: routePath, BasePath: opts.BasePath})
+	doc, _, _ := h.render(ShellRequest{Request: httptest.NewRequest(http.MethodGet, path, nil), RoutePath: routePath, BasePath: opts.BasePath}, h.contributors)
 	return doc
 }
 
@@ -26,7 +26,7 @@ func RenderShell(indexTemplate string, cfg FrontendConfig, opts RouterOptions, c
 // indexTemplate as the embedded index, so tests see status, headers and
 // middleware without a built dist/.
 func ShellEngine(indexTemplate string, cfg FrontendConfig, opts RouterOptions) *gin.Engine {
-	h := newShellHandler(cfg, opts, "")
+	h := newShellHandler(cfg, opts, "", nil)
 	h.setIndex([]byte(indexTemplate), nil)
 	engine := gin.New()
 	engine.NoRoute(h.serve)
@@ -38,6 +38,13 @@ func ServeShell(indexTemplate string, cfg FrontendConfig, opts RouterOptions, pa
 	rec := httptest.NewRecorder()
 	ShellEngine(indexTemplate, cfg, opts).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec
+}
+
+// SetShellIndex makes r's SPA fallback serve indexTemplate, as NewRouter does
+// with the embedded index.html, so tests see the whole router without a
+// built dist/.
+func SetShellIndex(r *Router, indexTemplate string) {
+	r.shell.setIndex([]byte(indexTemplate), nil)
 }
 
 var ConfigureClientAddress = configureClientAddress

@@ -80,6 +80,21 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g.GET("/:token/assets/:pageId/:name", r.handleGetSharedAsset)
 }
 
+// viewerPath is the SPA route of the share link viewer, "/s/<token>/<pageId>".
+const viewerPath = "/s"
+
+// ViewerRoutes is the RouteRegistrar for the share link viewer's SPA path. It
+// registers no route, only the capability shell path, so the shell served
+// there is hardened and the token never logged (ADR-0029). It is separate
+// from Routes because the composition root registers it even when share links
+// are pinned off: an old link opened then must not land in the access log.
+type ViewerRoutes struct{}
+
+// RegisterRoutes implements RouteRegistrar.
+func (ViewerRoutes) RegisterRoutes(ctx httpinternal.RouterContext) {
+	ctx.CapabilityShellPath(viewerPath)
+}
+
 // ─── Handlers ───────────────────────────────────────────────────────────────
 
 // handleGetSharedRootPage handles GET /api/shared/:token/page
