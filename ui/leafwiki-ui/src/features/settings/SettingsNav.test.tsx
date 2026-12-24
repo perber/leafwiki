@@ -1,4 +1,5 @@
 import '@/lib/i18n'
+import type { SettingsSectionContext } from '@/lib/registries/settingsSectionRegistry'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
@@ -18,23 +19,37 @@ vi.mock('@/lib/registries/settingsSectionRegistry', async (importOriginal) => {
   }
 })
 
+// An admin with every optional feature off; each test turns on what it needs.
+function renderNav(overrides: Partial<SettingsSectionContext>) {
+  const ctx: SettingsSectionContext = {
+    role: 'admin',
+    authDisabled: false,
+    gitBackupEnabled: false,
+    gitBackupEnvManaged: false,
+    snapshotEnabled: false,
+    enableApiKeyManagement: false,
+    totpAvailable: false,
+    userManagementUrl: undefined,
+    editorLimit: 0,
+    ...overrides,
+  }
+  mockUseSettingsSectionContext.mockReturnValue(ctx)
+  render(
+    <MemoryRouter initialEntries={['/settings/account']}>
+      <SettingsNav />
+    </MemoryRouter>,
+  )
+}
+
 describe('SettingsNav', () => {
   it('shows only the sections visible to a non-admin user', () => {
-    mockUseSettingsSectionContext.mockReturnValue({
+    renderNav({
       role: 'viewer',
-      authDisabled: false,
       gitBackupEnabled: true,
       snapshotEnabled: true,
       enableApiKeyManagement: true,
       totpAvailable: true,
-      userManagementUrl: undefined,
     })
-
-    render(
-      <MemoryRouter initialEntries={['/settings/account']}>
-        <SettingsNav />
-      </MemoryRouter>,
-    )
 
     expect(screen.getByTestId('settings-nav-item-account')).toBeInTheDocument()
     expect(
@@ -46,21 +61,12 @@ describe('SettingsNav', () => {
   })
 
   it('shows all enabled sections for an admin, and renders users as an external link when userManagementUrl is set', () => {
-    mockUseSettingsSectionContext.mockReturnValue({
-      role: 'admin',
-      authDisabled: false,
+    renderNav({
       gitBackupEnabled: true,
-      snapshotEnabled: false,
       enableApiKeyManagement: true,
       totpAvailable: true,
       userManagementUrl: 'https://control-plane.example.com/users',
     })
-
-    render(
-      <MemoryRouter initialEntries={['/settings/account']}>
-        <SettingsNav />
-      </MemoryRouter>,
-    )
 
     expect(screen.getByTestId('settings-nav-item-branding')).toBeInTheDocument()
     expect(screen.getByTestId('settings-nav-item-backup')).toBeInTheDocument()
@@ -82,21 +88,7 @@ describe('SettingsNav', () => {
 
   it('navigates to a section when its nav item is clicked', async () => {
     const user = userEvent.setup({ delay: null })
-    mockUseSettingsSectionContext.mockReturnValue({
-      role: 'admin',
-      authDisabled: false,
-      gitBackupEnabled: false,
-      snapshotEnabled: false,
-      enableApiKeyManagement: false,
-      totpAvailable: false,
-      userManagementUrl: undefined,
-    })
-
-    render(
-      <MemoryRouter initialEntries={['/settings/account']}>
-        <SettingsNav />
-      </MemoryRouter>,
-    )
+    renderNav({})
 
     await user.click(screen.getByTestId('settings-nav-item-branding'))
 
