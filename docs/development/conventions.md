@@ -86,6 +86,7 @@ Rules:
    | State store registration (`stateDBs` + `restore.SwappableStore`) | `internal/restore/swap.go`, `Wiki.StateStores` | a new SQLite store with real state joins snapshots and live restore ([ADR-0016](./adr/0016-state-store-registration.md)) |
    | Scoped readers (`ReadScope` + one reader per resource) | `internal/scopedread` | reading part of the wiki for a caller that may not see all of it ([ADR-0015](./adr/0015-scoped-read-boundary.md)) |
    | Dialog, panel-item and settings-section registries | `ui/leafwiki-ui/src/lib/registries/` | dialogs, sidebar panels, settings pages |
+   | File embeds (`fileEmbeds`) | `ui/leafwiki-ui/src/lib/registries/fileEmbedRegistry.ts` | file formats that `![alt](file.ext)` shows in the page, with their editor upload and asset manager markup ([ADR-0029](./adr/0029-file-embed-registry.md)) |
    | Toolbar actions | `useToolbarActions` per feature | toolbar buttons |
    | Page panel sections (`PagePanelSection`) | `features/preview/pagePanelSection.ts`, composed in `features/viewer/PageViewer.tsx` | groups in the page side panel and its dropdown (headings, attachments, …) ([ADR-0021](./adr/0021-page-side-panel-sections.md)) |
 

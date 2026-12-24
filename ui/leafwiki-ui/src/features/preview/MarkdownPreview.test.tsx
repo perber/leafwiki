@@ -221,6 +221,43 @@ echo two
     ).not.toBeNull()
   })
 
+  it('embeds the asset of the shown revision and keeps the width of a pdf', () => {
+    const resolveAssetUrl = vi.fn((src: string) => `/revision-7${src}`)
+    const { container } = render(
+      <TooltipProvider>
+        <MarkdownPreview
+          content={'<img src="/assets/p1/manual.pdf#page=3" width="300">'}
+          resolveAssetUrl={resolveAssetUrl}
+        />
+      </TooltipProvider>,
+    )
+
+    expect(resolveAssetUrl).toHaveBeenCalledWith('/assets/p1/manual.pdf#page=3')
+    expect(container.querySelector('iframe')?.getAttribute('src')).toMatch(
+      /^\/revision-7\/assets\/p1\/manual\.pdf(\?v=\d+)?#page=3$/,
+    )
+    expect(container.querySelector('.markdown-pdf-embed')).toHaveStyle({
+      width: '300px',
+    })
+  })
+
+  it('links to a pdf that resolveAssetUrl maps to another origin', () => {
+    const { container } = render(
+      <TooltipProvider>
+        <MarkdownPreview
+          content="![Manual](/assets/p1/manual.pdf)"
+          resolveAssetUrl={(src) => `https://example.com${src}`}
+        />
+      </TooltipProvider>,
+    )
+
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('.markdown-pdf-card')).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^https:\/\/example\.com\/assets\/p1\/manual\.pdf/),
+    )
+  })
+
   it('normalizes audio/video src through the shared assetSrc helper (no local duplicate)', () => {
     const spy = vi.spyOn(assetSrcModule, 'normalizeAssetSrc')
 

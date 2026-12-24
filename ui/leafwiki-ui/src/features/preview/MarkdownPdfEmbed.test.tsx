@@ -70,6 +70,26 @@ describe('MarkdownPdfEmbed', () => {
     expect(link).toHaveTextContent('Open in new tab')
   })
 
+  it('keeps the pdf class names on the card for custom stylesheets', () => {
+    mockIsMobile = true
+    render(<MarkdownPdfEmbed src="/assets/manual.pdf" alt="Manual" />)
+
+    for (const part of [
+      '',
+      '__icon',
+      '__body',
+      '__title',
+      '__meta',
+      '__arrow',
+    ]) {
+      expect(
+        document.querySelectorAll(
+          `.markdown-pdf-embed .markdown-pdf-card${part}`,
+        ),
+      ).toHaveLength(1)
+    }
+  })
+
   it('uses the decoded file name as card title when there is no alt text', () => {
     mockIsMobile = true
     render(<MarkdownPdfEmbed src="/assets/Benutzer%20Handbuch.pdf#page=2" />)

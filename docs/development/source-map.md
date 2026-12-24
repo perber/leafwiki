@@ -464,7 +464,9 @@ light/dark mode application).
   `previewSanitizeSchema.ts`, error boundary in `MarkdownPreviewErrorBoundary.tsx`, pure
   renderer helpers in `previewHelpers.ts`), custom renderers
   (`MarkdownCodeBlock.tsx`, `MarkdownImage.tsx`, `MarkdownLink.tsx`, `MermaidBlock.tsx`,
-  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), rehype/remark plugins
+  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), the shared parts of file
+  embeds (`EmbedFileCard.tsx`, the "open in new tab" card; `useEmbedAsCard.ts`, when to show it
+  instead of the viewer; `embedSource.ts`, same-origin check and file name), rehype/remark plugins
   (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
   `remarkImageSize.ts`), markdown normalizers (`normalizeMarkdownBlocks.ts`,
   `normalizeMarkdownListIndentation.ts`), syntax highlighting (`syntaxHighlightLanguages.ts`,
@@ -608,7 +610,10 @@ building new ones.
 - **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts` (typed registries so
   features self-register dialogs/sidebar-panel-items without a central switch statement),
   `index.tsx` (the actual registration calls, plus icon/shortcut wiring), `lazy-dialogs.tsx`
-  (code-split dialog imports).
+  (code-split dialog imports). `fileEmbedRegistry.ts` lists the file formats that image syntax
+  embeds in a page (PDF); `MarkdownPreview.tsx`, `useEditorFileUpload.ts` and `AssetItem.tsx` look
+  formats up there and import it directly, not through `index.tsx`
+  ([ADR-0029](./adr/0029-file-embed-registry.md)).
 - **`lib/shortcuts/shortcutCatalog.ts`** — canonical list of keyboard shortcuts with metadata,
   consumed by both `features/shortcuts` (help dialog) and `stores/hotkeys.ts`.
 - **`lib/i18n.ts`** — `react-i18next` setup. Uses `import.meta.glob('../locales/*/*.json', {

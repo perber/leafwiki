@@ -1,4 +1,3 @@
-import { PDF_EXTENSIONS } from '@/lib/config'
 import { Children, ReactElement, ReactNode, isValidElement } from 'react'
 import { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 
@@ -78,13 +77,6 @@ export function getSemanticShoutoutTitle(kind: string) {
   }
 
   return null
-}
-
-export function isPdfSrc(src?: string) {
-  if (!src) return false
-  const withoutQuery = src.split(/[?#]/)[0]
-  const ext = withoutQuery.split('.').pop()?.toLowerCase()
-  return !!ext && PDF_EXTENSIONS.includes(ext)
 }
 
 export function normalizeFootnoteHref(href?: string) {

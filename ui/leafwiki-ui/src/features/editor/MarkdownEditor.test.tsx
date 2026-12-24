@@ -94,10 +94,10 @@ vi.mock('@codemirror/view', () => ({
   EditorView: class {},
 }))
 
-vi.mock('@/lib/config', () => ({
+vi.mock('@/lib/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/config')>()),
   formatBytes: (n: number) => `${n}B`,
   IMAGE_EXTENSIONS: ['png', 'jpg', 'gif', 'webp'],
-  PDF_EXTENSIONS: ['pdf'],
 }))
 
 vi.mock('../preview/rehypeLineNumber', () => ({

@@ -2466,28 +2466,36 @@
   }
 
   .markdown-editor__preview .markdown-pdf-card,
+  .markdown-editor__preview .markdown-file-card,
   .page-viewer__content .markdown-pdf-card,
-  .page-history__preview-body .markdown-pdf-card {
+  .page-viewer__content .markdown-file-card,
+  .page-history__preview-body .markdown-pdf-card,
+  .page-history__preview-body .markdown-file-card {
     @apply border-border bg-surface hover:bg-surface-alt hover:border-brand flex w-full max-w-md items-center gap-3 rounded-md border px-3 py-2 no-underline;
   }
 
-  .markdown-pdf-card__icon {
+  .markdown-pdf-card__icon,
+  .markdown-file-card__icon {
     @apply text-brand shrink-0;
   }
 
-  .markdown-pdf-card__body {
+  .markdown-pdf-card__body,
+  .markdown-file-card__body {
     @apply flex min-w-0 flex-col;
   }
 
-  .markdown-pdf-card__title {
+  .markdown-pdf-card__title,
+  .markdown-file-card__title {
     @apply text-foreground truncate text-sm font-medium;
   }
 
-  .markdown-pdf-card__meta {
+  .markdown-pdf-card__meta,
+  .markdown-file-card__meta {
     @apply text-muted-foreground truncate text-xs;
   }
 
-  .markdown-pdf-card__arrow {
+  .markdown-pdf-card__arrow,
+  .markdown-file-card__arrow {
     @apply text-muted-foreground shrink-0;
   }
 

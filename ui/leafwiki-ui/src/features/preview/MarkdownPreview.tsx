@@ -4,6 +4,7 @@ import {
   buildWikiTitleIndex,
   preprocessWikilinks,
 } from '@/lib/preprocessWikilinks'
+import { findFileEmbedBySrc } from '@/lib/registries/fileEmbedRegistry'
 import { useTreeStore } from '@/stores/tree'
 import 'katex/dist/katex.min.css'
 import {
@@ -39,7 +40,6 @@ import MarkdownCodeBlock from './MarkdownCodeBlock'
 import MarkdownInlineCode from './MarkdownInlineCode'
 import { MarkdownImage } from './MarkdownImage'
 import { MarkdownLink } from './MarkdownLink'
-import { MarkdownPdfEmbed } from './MarkdownPdfEmbed'
 import './markdownPreviewCodeTheme.css'
 import MermaidBlock from './MermaidBlock'
 import { normalizeMarkdownListIndentation } from './normalizeMarkdownListIndentation'
@@ -56,7 +56,6 @@ import {
   findScrollParent,
   getSemanticShoutoutTitle,
   getShoutoutConfig,
-  isPdfSrc,
   isPlainListParagraph,
   normalizeFootnoteHref,
   transformMarkdownUrl,
@@ -153,9 +152,15 @@ export default function MarkdownPreview({
         ClassAttributes<HTMLImageElement> &
         ImgHTMLAttributes<HTMLImageElement>) => {
         void node
-        if (isPdfSrc(props.src)) {
+        const fileEmbed = findFileEmbedBySrc(props.src)
+        if (fileEmbed) {
           return (
-            <MarkdownPdfEmbed {...props} resolveAssetUrl={resolveAssetUrl} />
+            <fileEmbed.Component
+              src={props.src}
+              alt={props.alt}
+              width={props.width}
+              resolveAssetUrl={resolveAssetUrl}
+            />
           )
         }
         return <MarkdownImage {...props} resolveAssetUrl={resolveAssetUrl} />

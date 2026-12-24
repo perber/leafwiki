@@ -1,6 +1,7 @@
 import { uploadAsset, UploadAssetResponse } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
-import { formatBytes, IMAGE_EXTENSIONS, PDF_EXTENSIONS } from '@/lib/config'
+import { formatBytes, IMAGE_EXTENSIONS } from '@/lib/config'
+import { findFileEmbedForFile } from '@/lib/registries/fileEmbedRegistry'
 import { useConfigStore } from '@/stores/config'
 import { EditorView } from '@codemirror/view'
 import { ClipboardEvent, DragEvent, RefObject, useCallback } from 'react'
@@ -56,11 +57,10 @@ export function useEditorFileUpload({
 
         const isImage =
           file.type.startsWith('image/') || IMAGE_EXTENSIONS.includes(ext ?? '')
-        const isPdf =
-          file.type === 'application/pdf' || PDF_EXTENSIONS.includes(ext ?? '')
+        const isFileEmbed = !!findFileEmbedForFile(file.name, file.type)
 
         const markdown =
-          isImage || isPdf
+          isImage || isFileEmbed
             ? `![${file.name}](${uploadedFile})\n`
             : `[${file.name}](${uploadedFile})\n`
 
