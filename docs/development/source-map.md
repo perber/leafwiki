@@ -464,8 +464,11 @@ light/dark mode application).
   `previewSanitizeSchema.ts`, error boundary in `MarkdownPreviewErrorBoundary.tsx`, pure
   renderer helpers in `previewHelpers.ts`), custom renderers
   (`MarkdownCodeBlock.tsx`, `MarkdownImage.tsx`, `MarkdownLink.tsx`, `MermaidBlock.tsx`,
-  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), rehype/remark plugins
-  (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
+  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), the link resolver seam
+  (`previewLinkResolver.ts`, [ADR-0030](./adr/0030-preview-link-resolver.md): where page
+  links, wikilinks, assets and image clicks lead; the default `wikiLinkResolver.ts` resolves
+  against the tree store and renders page links through `WikiPageLink.tsx`), rehype/remark
+  plugins (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
   `remarkImageSize.ts`), markdown normalizers (`normalizeMarkdownBlocks.ts`,
   `normalizeMarkdownListIndentation.ts`), syntax highlighting (`syntaxHighlightLanguages.ts`,
   `splitHighlightedLines.ts`), and the page side panel / table of contents
