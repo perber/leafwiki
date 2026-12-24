@@ -47,12 +47,17 @@ describe('fetchSharedPage', () => {
       pageId: 'a/b?c',
       want: '/api/shared/tok_1-A/pages/a%2Fb%3Fc',
     },
-  ])('reads $name', async ({ pageId, want }) => {
+    {
+      // Tokens are base64url; anything else must still stay one segment.
+      name: 'the shared page of a token that needs encoding',
+      token: 'a/b?c#d',
+      pageId: undefined,
+      want: '/api/shared/a%2Fb%3Fc%23d/page',
+    },
+  ])('reads $name', async ({ token = 'tok_1-A', pageId, want }) => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, sharedPage))
 
-    await expect(fetchSharedPage('tok_1-A', pageId)).resolves.toEqual(
-      sharedPage,
-    )
+    await expect(fetchSharedPage(token, pageId)).resolves.toEqual(sharedPage)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][0]).toBe(want)
   })

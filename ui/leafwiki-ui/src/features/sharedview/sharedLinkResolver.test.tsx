@@ -21,14 +21,18 @@ function sharedPage(content: string, links: SharedPageLink[]): SharedPage {
   }
 }
 
-function renderShared(content: string, links: SharedPageLink[] = []) {
+function renderShared(
+  content: string,
+  links: SharedPageLink[] = [],
+  token = TOKEN,
+) {
   useSharedViewStore.setState({
     status: 'ready',
     page: sharedPage(content, links),
   })
-  const resolver = createSharedLinkResolver(TOKEN)
+  const resolver = createSharedLinkResolver(token)
   return render(
-    <MemoryRouter initialEntries={[`/s/${TOKEN}`]}>
+    <MemoryRouter initialEntries={[`/s/${encodeURIComponent(token)}`]}>
       <article data-testid="content">
         <MarkdownPreview content={content} linkResolver={resolver} />
       </article>
@@ -81,6 +85,44 @@ describe('createSharedLinkResolver', () => {
       content: '[[docs/child]]',
       links: [{ kind: 'wikilink', target: 'docs/child', pageId: 'p-2' }],
     },
+    // The server keys an href on its destination as written (minus query
+    // and fragment, path-unescaped); the renderer re-encodes the href, so
+    // these only match if decoding undoes exactly that.
+    {
+      name: 'an href with a trailing slash',
+      content: '[Child](child/)',
+      links: [{ kind: 'href', target: 'child/', pageId: 'p-2' }],
+    },
+    {
+      name: 'a dot-relative href',
+      content: '[Child](./child)',
+      links: [{ kind: 'href', target: './child', pageId: 'p-2' }],
+    },
+    {
+      name: 'a Unicode href the renderer percent-encodes',
+      content: '[Child](über)',
+      links: [{ kind: 'href', target: 'über', pageId: 'p-2' }],
+    },
+    {
+      name: 'an href with an encoded slash',
+      content: '[Child](a%2Fb)',
+      links: [{ kind: 'href', target: 'a/b', pageId: 'p-2' }],
+    },
+    {
+      name: 'an href with a stray percent sign',
+      content: '[Child](100%)',
+      links: [{ kind: 'href', target: '100%', pageId: 'p-2' }],
+    },
+    {
+      name: 'a Unicode wikilink in a different case',
+      content: '[[über uns]]',
+      links: [{ kind: 'wikilink', target: 'Über Uns', pageId: 'p-2' }],
+    },
+    {
+      name: 'a wikilink with an alias',
+      content: '[[Child|Shown]]',
+      links: [{ kind: 'wikilink', target: 'Child', pageId: 'p-2' }],
+    },
   ] satisfies {
     name: string
     content: string
@@ -91,6 +133,28 @@ describe('createSharedLinkResolver', () => {
     const anchors = getByTestId('content').querySelectorAll('a')
     expect(anchors).toHaveLength(1)
     expect(anchors[0].getAttribute('href')).toBe(`/s/${TOKEN}/p-2`)
+  })
+
+  // Tokens are base64url, but a token or page id that needs encoding must
+  // still give a working /s link; a wikilink round-trips the built URL
+  // through the Markdown renderer before it is matched.
+  it.each([
+    { name: 'an href', content: '[Child](child)' },
+    { name: 'a wikilink', content: '[[Child]]' },
+  ])('encodes a token and page id that need it for $name', ({ content }) => {
+    const token = 'a b/ä?#'
+    const { getByTestId } = renderShared(
+      content,
+      [
+        { kind: 'href', target: 'child', pageId: 'x/y z' },
+        { kind: 'wikilink', target: 'Child', pageId: 'x/y z' },
+      ],
+      token,
+    )
+
+    expect(
+      getByTestId('content').querySelector('a')?.getAttribute('href'),
+    ).toBe(`/s/${encodeURIComponent(token)}/${encodeURIComponent('x/y z')}`)
   })
 
   it('encodes the page id it builds the link from', () => {
@@ -181,6 +245,23 @@ describe('createSharedLinkResolver', () => {
       src: '/assets/p-1/my%20pic.png',
       want: `/api/shared/${TOKEN}/assets/p-1/my%20pic.png`,
     },
+    {
+      name: 'a Unicode file name',
+      src: '</assets/p-1/bild ü.png>',
+      want: `/api/shared/${TOKEN}/assets/p-1/bild%20%C3%BC.png`,
+    },
+    {
+      name: 'an asset path with a query',
+      src: '/assets/p-1/pic.png?x=1',
+      want: `/api/shared/${TOKEN}/assets/p-1/pic.png`,
+    },
+    {
+      // The server checks the page against the link's scope and answers
+      // 404 outside it; the view needn't know the scope.
+      name: 'an asset of another page',
+      src: '/assets/other-page/pic.png',
+      want: `/api/shared/${TOKEN}/assets/other-page/pic.png`,
+    },
   ])('loads $name through the share link', ({ src, want }) => {
     const { getByAltText } = renderShared(`![Pic](${src})`)
 
@@ -192,6 +273,21 @@ describe('createSharedLinkResolver', () => {
     { name: 'an external image', src: 'https://example.com/pic.png' },
     { name: 'a path outside the assets', src: '/static/pic.png' },
     { name: 'an asset path without a page', src: '/assets/pic.png' },
+    { name: 'a nested asset path', src: '/assets/p-1/sub/pic.png' },
+    {
+      name: 'an external image with an assets path',
+      src: 'https://example.com/assets/p-1/pic.png',
+    },
+    {
+      name: 'a protocol-relative image with an assets path',
+      src: '//example.com/assets/p-1/pic.png',
+    },
+    // Like the wiki view, which doesn't load `./assets/…` either.
+    { name: 'a dot-relative asset path', src: './assets/p-1/pic.png' },
+    {
+      name: 'an asset of another share link',
+      src: '/api/shared/other/assets/p-1/pic.png',
+    },
   ])('leaves $name unchanged', ({ src }) => {
     const { getByAltText } = renderShared(`![Pic](${src})`)
 
@@ -200,6 +296,46 @@ describe('createSharedLinkResolver', () => {
     const got = new URL(getByAltText('Pic').getAttribute('src')!, origin)
     const want = new URL(src, origin)
     expect(got.origin + got.pathname).toBe(want.origin + want.pathname)
+  })
+
+  // The Markdown sanitizer drops these srcs before rendering, so they are
+  // checked on the resolver itself: no rewrite into a share-link request.
+  it.each([
+    'data:image/png;base64,iVBORw0KGgo=',
+    'blob:http://localhost:3000/assets/p-1/pic.png',
+    'data:text/html,/assets/p-1/pic.png',
+  ])('resolves %s to itself', (src) => {
+    expect(createSharedLinkResolver(TOKEN).resolveAssetUrl?.(src)).toBe(src)
+  })
+
+  // `..` never yields a share-link URL outside /api/shared/<token>/assets/: a
+  // dot segment as page id or name is not rewritten at all, and an encoded
+  // slash stays inside the one file name segment.
+  it.each([
+    { src: '/assets/p-1/..', want: '/assets/' },
+    { src: '/assets/../pic.png', want: '/pic.png' },
+    {
+      src: '/assets/p-1/..%2F..%2Fpic.png',
+      want: `/api/shared/${TOKEN}/assets/p-1/..%2F..%2Fpic.png`,
+    },
+  ])('never resolves $src into another share-link URL', ({ src, want }) => {
+    const { getByAltText } = renderShared(`![Pic](${src})`)
+
+    const url = new URL(getByAltText('Pic').getAttribute('src')!, origin)
+    expect(url.pathname).toBe(want)
+  })
+
+  it.each([
+    { tag: 'video', src: '/assets/p-1/clip.mp4' },
+    { tag: 'audio', src: '/assets/p-1/sound.mp3' },
+  ])('loads a $tag asset through the share link', ({ tag, src }) => {
+    const { container } = renderShared(`<${tag} src="${src}"></${tag}>`)
+
+    const el = container.querySelector(tag)
+    expect(el).not.toBeNull()
+    expect(new URL(el!.getAttribute('src')!, origin).pathname).toBe(
+      `/api/shared/${TOKEN}${src}`,
+    )
   })
 
   it('loads an attachment link through the share link', () => {
