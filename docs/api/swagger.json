@@ -2013,6 +2013,56 @@
                 }
             }
         },
+        "/share-links/settings": {
+            "get": {
+                "description": "Says whether share links are on (enabled: links open and can be created) and whether --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS pins that (envManaged: admins can't switch it through PUT /api/admin/settings/share-links). Pinned off by --enable-share-links=false, the route does not exist (404), which tells the UI that share links are unavailable.\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) the public editor may use it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "share-links"
+                ],
+                "summary": "Read the share link settings",
+                "responses": {
+                    "200": {
+                        "description": "The current settings",
+                        "schema": {
+                            "$ref": "#/definitions/sharelinks.ShareLinksSettingsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "403": {
+                        "description": "An API key instead of a browser session, or a viewer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "429": {
+                        "description": "API-key attempts throttled",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "500": {
+                        "description": "The authentication middleware failed",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    },
+                    "503": {
+                        "description": "The API-key store is unavailable (when API-key management is enabled)",
+                        "schema": {
+                            "$ref": "#/definitions/dto.LegacyError"
+                        }
+                    }
+                }
+            }
+        },
         "/share-links/{id}": {
             "delete": {
                 "description": "Deletes the link; its token stops working on the next request. Any editor or admin may revoke any link, not only their own. Keeps working while an admin has switched share links off. Pinned off by --enable-share-links=false, the route does not exist (404).\nAccess: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. Writes need the CSRF cookie and a matching X-CSRF-Token header. With authentication disabled (--disable-auth) the public editor may use it.",
@@ -3933,6 +3983,23 @@
                         "active",
                         "expired"
                     ]
+                }
+            }
+        },
+        "sharelinks.ShareLinksSettingsResponse": {
+            "type": "object",
+            "required": [
+                "enabled",
+                "envManaged"
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Enabled is whether share links are on: links open and can be created.",
+                    "type": "boolean"
+                },
+                "envManaged": {
+                    "description": "EnvManaged is whether --enable-share-links pins Enabled, so admins\ncan't switch it here.",
+                    "type": "boolean"
                 }
             }
         },

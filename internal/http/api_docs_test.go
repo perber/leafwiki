@@ -1091,8 +1091,20 @@ func TestAPIDocs_ShareLinks_DescribeManagementOperations(t *testing.T) {
 	setEnabled.refs["409"] = "ErrorResponse"
 	setEnabled.absent = []string{"201", "204", "404"}
 
+	// The settings read never touches the store: only the middleware fails it.
+	readSettings := managedShareLinkOp("get", "/share-links/settings")
+	readSettings.onlyOperation = true
+	readSettings.pathParams = nil
+	readSettings.descriptionMentions = append(readSettings.descriptionMentions, "envmanaged", "--enable-share-links=false")
+	readSettings.okRef = "sharelinks.ShareLinksSettingsResponse"
+	readSettings.okProps = map[string]string{"enabled": "boolean", "envManaged": "boolean"}
+	readSettings.refs["500"] = "LegacyError"
+	readSettings.refs["503"] = "LegacyError"
+	readSettings.broad = nil
+	readSettings.absent = []string{"400", "404", "409"}
+
 	doc := readAPIDocument(t, "swagger.json")
-	for _, spec := range []opSpec{create, list, revoke, listAll, setEnabled} {
+	for _, spec := range []opSpec{create, list, revoke, listAll, setEnabled, readSettings} {
 		t.Run(spec.method+" "+spec.path, func(t *testing.T) { assertOperation(t, doc, spec) })
 	}
 
@@ -1310,6 +1322,7 @@ var documentedModels = map[string]reflect.Type{
 	"sharelinks.CreatedShareLinkResponse":    reflect.TypeFor[sharelinks.CreatedShareLinkResponse](),
 	"sharelinks.ShareLinkPage":               reflect.TypeFor[sharelinks.ShareLinkPage](),
 	"sharelinks.ShareLinkResponse":           reflect.TypeFor[sharelinks.ShareLinkResponse](),
+	"sharelinks.ShareLinksSettingsResponse":  reflect.TypeFor[sharelinks.ShareLinksSettingsResponse](),
 	"sharelinks.ShareLinksSwitchRequest":     reflect.TypeFor[sharelinks.ShareLinksSwitchRequest](),
 	"sharelinks.ShareLinksSwitchResponse":    reflect.TypeFor[sharelinks.ShareLinksSwitchResponse](),
 	"usersettings.UpdateUserSettingsRequest": reflect.TypeFor[wikiusersettings.UpdateUserSettingsRequest](),

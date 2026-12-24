@@ -166,11 +166,16 @@ var shareLinkRoutes = []shareLinkRoute{
 		}},
 	{method: http.MethodGet, name: "list all links", okStatus: http.StatusOK, adminOnly: true,
 		url: func(_ *testing.T, _ *shareLinksFixture) string { return "/api/share-links" }},
+	{method: http.MethodGet, name: "read the settings", okStatus: http.StatusOK, storeFree: true,
+		url: func(_ *testing.T, _ *shareLinksFixture) string { return shareLinksSettingsURL }},
 	{method: http.MethodPut, name: "switch share links", body: `{"enabled":true}`, okStatus: http.StatusOK, adminOnly: true, storeFree: true,
 		url: func(_ *testing.T, _ *shareLinksFixture) string { return shareLinksSwitchURL }},
 }
 
-const shareLinksSwitchURL = "/api/admin/settings/share-links"
+const (
+	shareLinksSwitchURL   = "/api/admin/settings/share-links"
+	shareLinksSettingsURL = "/api/share-links/settings"
+)
 
 func TestShareLinks_RoutesByRole_AllowEditorsAndAdmins(t *testing.T) {
 	f := newShareLinksFixture(t)
@@ -259,6 +264,7 @@ func TestShareLinks_RoutesWithShareLinksPinnedOff_Are404(t *testing.T) {
 		{http.MethodDelete, "/api/share-links/some-id"},
 		{http.MethodGet, "/api/share-links"},
 		{http.MethodPut, shareLinksSwitchURL},
+		{http.MethodGet, shareLinksSettingsURL},
 	} {
 		if rec := session.send(router, target.method, target.url, strings.NewReader(`{}`)); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404 with share links pinned off", target.method, target.url, rec.Code)
@@ -294,11 +300,13 @@ func TestShareLinks_SwitchedOff_RefusesCreateKeepsListAndRevoke(t *testing.T) {
 }
 
 // An admin switches share links off and on again through the API: off, links
-// neither open nor can be created; on, the same link opens again.
+// neither open nor can be created; on, the same link opens again. Editors
+// read the new state from the settings route right away.
 func TestShareLinks_SwitchRoute_TurnsLinksOffAndOn(t *testing.T) {
 	f := newShareLinksFixture(t)
 	_, token := f.link(t)
 	admin := loginSession(t, f.router, "admin", "adminpassword")
+	editor := loginSession(t, f.router, "editor", "editorpassword")
 	shared := func() int {
 		return f.serve(httptest.NewRequest(http.MethodGet, "/api/shared/"+token+"/page", nil)).Code
 	}
@@ -327,6 +335,12 @@ func TestShareLinks_SwitchRoute_TurnsLinksOffAndOn(t *testing.T) {
 			if rec := admin.send(f.router, http.MethodPost, f.linksURL(), strings.NewReader(`{}`)); rec.Code != tc.wantCreate {
 				t.Errorf("create = %d %s, want %d", rec.Code, rec.Body.String(), tc.wantCreate)
 			}
+			// The editor's settings read follows the switch from one request
+			// to the next; nothing caches the earlier answer.
+			wantSettings := `{"enabled":` + strconv.FormatBool(tc.enabled) + `,"envManaged":false}`
+			if rec := editor.send(f.router, http.MethodGet, shareLinksSettingsURL, nil); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantSettings {
+				t.Errorf("settings = %d %s, want 200 %s", rec.Code, rec.Body.String(), wantSettings)
+			}
 		})
 	}
 }
@@ -341,6 +355,47 @@ func TestShareLinks_SwitchRoute_PinnedIs409(t *testing.T) {
 	}
 	if !f.shareLinks.Enabled() {
 		t.Error("a pinned switch must stay on")
+	}
+}
+
+// The settings tell an editor whether share links are on and whether
+// --enable-share-links pins that, nothing else; they follow the switch.
+func TestShareLinks_SettingsRoute_ReportsTheSwitch(t *testing.T) {
+	tests := []struct {
+		name      string
+		newSwitch func(t *testing.T, storageDir string) *settings.Toggle
+		want      string
+	}{
+		{name: "runtime on", newSwitch: switchedOnShareLinks, want: `{"enabled":true,"envManaged":false}`},
+		{name: "runtime switched off", newSwitch: func(t *testing.T, storageDir string) *settings.Toggle {
+			sw := switchedOnShareLinks(t, storageDir)
+			if err := sw.Set(false); err != nil {
+				t.Fatalf("switch share links off: %v", err)
+			}
+			return sw
+		}, want: `{"enabled":false,"envManaged":false}`},
+		{name: "pinned on", newSwitch: func(*testing.T, string) *settings.Toggle { return settings.NewFixedToggle(true) },
+			want: `{"enabled":true,"envManaged":true}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newShareLinksFixtureWith(t, func(storageDir string) *settings.Toggle { return tc.newSwitch(t, storageDir) })
+			rec := loginSession(t, f.router, "editor", "editorpassword").send(f.router, http.MethodGet, shareLinksSettingsURL, nil)
+			if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != tc.want {
+				t.Fatalf("settings = %d %s, want 200 %s", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+}
+
+// /share-links/settings is a static segment beside /share-links/:id: the
+// settings read doesn't shadow revoking, and a link ID "settings" is just an
+// unknown link.
+func TestShareLinks_SettingsRoute_DoesNotShadowRevoke(t *testing.T) {
+	f := newShareLinksFixture(t)
+	rec := loginSession(t, f.router, "admin", "adminpassword").send(f.router, http.MethodDelete, shareLinksSettingsURL, nil)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"`+sharing.ErrCodeShareLinkNotFound+`"`) {
+		t.Fatalf("revoke settings = %d %s, want 404 %s", rec.Code, rec.Body.String(), sharing.ErrCodeShareLinkNotFound)
 	}
 }
 

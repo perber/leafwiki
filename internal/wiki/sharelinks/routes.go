@@ -33,6 +33,10 @@ type shareLinksListExecutor interface {
 	Execute(ctx context.Context, in ListShareLinksInput) (*ListShareLinksOutput, error)
 }
 
+type shareLinksSettingsGetter interface {
+	Execute(ctx context.Context, in GetShareLinksSettingsInput) (*GetShareLinksSettingsOutput, error)
+}
+
 type shareLinksEnabledSetter interface {
 	Execute(ctx context.Context, in SetShareLinksEnabledInput) (*SetShareLinksEnabledOutput, error)
 }
@@ -43,6 +47,7 @@ type Routes struct {
 	listPage     pageShareLinksListExecutor
 	revoke       shareLinkRevokeExecutor
 	listAll      shareLinksListExecutor
+	getSettings  shareLinksSettingsGetter
 	setEnabled   shareLinksEnabledSetter
 	userResolver userLabelResolver
 	authService  *coreauth.AuthService
@@ -55,6 +60,7 @@ type RoutesConfig struct {
 	ListPageShareLinks *ListPageShareLinksUseCase
 	Revoke             *RevokeShareLinkUseCase
 	ListShareLinks     *ListShareLinksUseCase
+	GetSettings        *GetShareLinksSettingsUseCase
 	SetEnabled         *SetShareLinksEnabledUseCase
 	UserResolver       *coreauth.UserResolver
 	AuthService        *coreauth.AuthService
@@ -72,6 +78,7 @@ func NewRoutes(cfg RoutesConfig) *Routes {
 		listPage:    cfg.ListPageShareLinks,
 		revoke:      cfg.Revoke,
 		listAll:     cfg.ListShareLinks,
+		getSettings: cfg.GetSettings,
 		setEnabled:  cfg.SetEnabled,
 		authService: cfg.AuthService,
 		log:         log.With("component", "sharelinks"),
@@ -91,6 +98,9 @@ func (r *Routes) RegisterRoutes(ctx httpinternal.RouterContext) {
 	g.GET("/pages/:id/share-links", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleListPageShareLinks)
 	g.DELETE("/share-links/:id", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleRevokeShareLink)
 	g.GET("/share-links", authmw.RequireCookieSession(), authmw.RequireAdmin(ctx.Opts.AuthDisabled), r.handleListShareLinks)
+	// Editors read the settings too: the share dialog shows whether links can
+	// be created. Gin prefers this static segment to /share-links/:id.
+	g.GET("/share-links/settings", authmw.RequireCookieSession(), authmw.RequireEditorOrAdmin(), r.handleGetShareLinksSettings)
 	// /admin/settings is shared with internal/wiki/instancesettings; each
 	// slice registers its own setting there.
 	g.PUT("/admin/settings/share-links", authmw.RequireCookieSession(), authmw.RequireAdmin(ctx.Opts.AuthDisabled), r.handleSetShareLinksEnabled)
@@ -228,6 +238,29 @@ func (r *Routes) handleListShareLinks(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toAdminShareLinkResponses(out.Links, r.userResolver))
+}
+
+// handleGetShareLinksSettings handles GET /api/share-links/settings
+//
+//	@Summary		Read the share link settings
+//	@Description	Says whether share links are on (enabled: links open and can be created) and whether --enable-share-links / LEAFWIKI_ENABLE_SHARE_LINKS pins that (envManaged: admins can't switch it through PUT /api/admin/settings/share-links). Pinned off by --enable-share-links=false, the route does not exist (404), which tells the UI that share links are unavailable.
+//	@Description	Access: editors and admins, browser-session only (session cookie or reverse-proxy identity); API keys are refused with 403. With authentication disabled (--disable-auth) the public editor may use it.
+//	@Tags			share-links
+//	@Produce		json
+//	@Success		200	{object}	ShareLinksSettingsResponse	"The current settings"
+//	@Failure		401	{object}	dto.LegacyError				"No valid session, an invalid, revoked or expired API key (when API-key management is enabled), or a rejected trusted-proxy identity (when reverse-proxy authentication is enabled)"
+//	@Failure		403	{object}	dto.LegacyError				"An API key instead of a browser session, or a viewer"
+//	@Failure		429	{object}	dto.LegacyError				"API-key attempts throttled"
+//	@Failure		500	{object}	dto.LegacyError				"The authentication middleware failed"
+//	@Failure		503	{object}	dto.LegacyError				"The API-key store is unavailable (when API-key management is enabled)"
+//	@Router			/share-links/settings [get]
+func (r *Routes) handleGetShareLinksSettings(c *gin.Context) {
+	out, err := r.getSettings.Execute(c.Request.Context(), GetShareLinksSettingsInput{})
+	if err != nil {
+		r.respondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, ShareLinksSettingsResponse{Enabled: out.Enabled, EnvManaged: out.EnvManaged})
 }
 
 // handleSetShareLinksEnabled handles PUT /api/admin/settings/share-links
