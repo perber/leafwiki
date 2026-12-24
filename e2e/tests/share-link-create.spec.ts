@@ -1,20 +1,17 @@
 import { APIRequestContext, expect, request, test } from '@playwright/test';
-import { createNodeViaApi, createPageViaApi, csrfHeader, loggedIn } from '../helpers/apiContext';
+import {
+  adminPassword,
+  adminUser,
+  createNodeViaApi,
+  createPageViaApi,
+  loggedIn,
+  setShareLinksEnabled,
+} from '../helpers/apiContext';
 import LoginPage from '../pages/LoginPage';
 import ViewPage from '../pages/ViewPage';
 import { e2eBasePath, toAppPath } from '../pages/appPath';
 
-const user = process.env.E2E_ADMIN_USER || 'admin';
-const password = process.env.E2E_ADMIN_PASSWORD || 'admin';
 const baseURL = process.env.E2E_BASE_URL || 'http://localhost:8080';
-
-async function setShareLinksEnabled(admin: APIRequestContext, enabled: boolean) {
-  const resp = await admin.put('/api/admin/settings/share-links', {
-    headers: await csrfHeader(admin),
-    data: { enabled },
-  });
-  expect(resp.ok(), `share links enabled=${enabled}`).toBeTruthy();
-}
 
 // Creating a public share link from the Share dialog (#1252). The /s viewer
 // is a separate step, so the created link is checked through the shared
@@ -53,7 +50,7 @@ test.describe('share link create', () => {
     // A short laptop screen: the dialog is taller than this, so its body
     // has to scroll while Close stays in view.
     await page.setViewportSize({ width: 1280, height: 600 });
-    await new LoginPage(page).loginViaApi(user, password);
+    await new LoginPage(page).loginViaApi(adminUser, adminPassword);
     await page.goto(toAppPath(`/${slug}`));
     await expect(page.locator('article').getByText('Root body text.')).toBeVisible();
 
@@ -149,7 +146,7 @@ test.describe('share link revoke', () => {
   });
 
   test('revokes a link from the list, after which it no longer opens', async ({ page }) => {
-    await new LoginPage(page).loginViaApi(user, password);
+    await new LoginPage(page).loginViaApi(adminUser, adminPassword);
     await page.goto(toAppPath(`/${slug}`));
     await expect(page.locator('article').getByText('Revoke body text.')).toBeVisible();
 
