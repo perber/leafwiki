@@ -119,6 +119,26 @@ describe('AllShareLinks', () => {
       link: link({ status: 'dangling', page: undefined }),
       want: ['Page deleted', 'Deleted page'],
     },
+    {
+      name: 'a dangling subtree link without expiry, creator or views',
+      link: link({
+        status: 'dangling',
+        page: undefined,
+        includeChildren: true,
+        expiresAt: undefined,
+        createdBy: undefined,
+        lastAccessedAt: null,
+        views: 0,
+      }),
+      want: [
+        'Page deleted',
+        'Deleted page',
+        'This page and its subpages',
+        'Never expires',
+        `Created ${formatDateOnly(CREATED, 'en', PREFS)}`,
+        'Never',
+      ],
+    },
   ])('shows the status of $name', async ({ link, want }) => {
     serve([link])
 
@@ -159,32 +179,66 @@ describe('AllShareLinks', () => {
       path: 'docs/guides/setup',
       href: '/docs/guides/setup',
     },
+    {
+      name: 'a page without a title',
+      title: '',
+      linkName: 'docs/setup',
+      path: 'docs/setup',
+      href: '/docs/setup',
+    },
   ])(
     'links the page title to the wiki page for $name',
-    async ({ path, href }) => {
-      serve([link({ page: { title: 'Odd', path } })])
+    async ({ title = 'Odd', linkName = title, path, href }) => {
+      serve([link({ page: { title, path } })])
 
       await renderList()
 
       expect(
-        within(rows()[0]).getByRole('link', { name: 'Odd' }),
+        within(rows()[0]).getByRole('link', { name: linkName }),
       ).toHaveAttribute('href', href)
     },
   )
 
-  it('formats the views in the UI language', async () => {
-    serve([link({ views: 1234567 })])
-    await i18next.changeLanguage('de')
-    try {
-      await renderList()
+  it('shows a page title with markup as text', async () => {
+    const title = '<img src=x onerror=alert(1)>'
+    serve([link({ page: { title, path: 'docs/setup' } })])
 
-      expect(
-        within(rows()[0]).getByTestId('all-share-links-views'),
-      ).toHaveTextContent('1.234.567')
-    } finally {
-      await i18next.changeLanguage('en')
-    }
+    const { container } = await renderList()
+
+    expect(within(rows()[0]).getByRole('link')).toHaveTextContent(title)
+    expect(container.querySelector('img')).toBeNull()
   })
+
+  it.each([
+    { lng: 'en', views: 1234567, want: '1,234,567' },
+    { lng: 'de', views: 1234567, want: '1.234.567' },
+    { lng: 'es', views: 1234567, want: '1.234.567' },
+    // Spanish groups from five digits on.
+    { lng: 'es', views: 1234, want: '1234' },
+    { lng: 'fr', views: 1234567, want: '1\u202f234\u202f567' },
+    { lng: 'zh', views: 1234567, want: '1,234,567' },
+    { lng: 'en', views: 0, want: '0' },
+    {
+      lng: 'en',
+      views: Number.MAX_SAFE_INTEGER,
+      want: '9,007,199,254,740,991',
+    },
+  ])(
+    'formats $views views in the UI language $lng',
+    async ({ lng, views, want }) => {
+      serve([link({ views })])
+      await i18next.changeLanguage(lng)
+      try {
+        await renderList()
+
+        expect(
+          within(rows()[0]).getByTestId('all-share-links-views').textContent,
+        ).toBe(want)
+      } finally {
+        await i18next.changeLanguage('en')
+      }
+    },
+  )
 
   it.each([
     {
@@ -195,6 +249,11 @@ describe('AllShareLinks', () => {
     {
       name: 'never for a link never opened',
       lastAccessedAt: null,
+      want: 'Never',
+    },
+    {
+      name: 'never when the field is absent',
+      lastAccessedAt: undefined,
       want: 'Never',
     },
   ])('shows $name', async ({ lastAccessedAt, want }) => {
@@ -355,5 +414,153 @@ describe('revoking from the list of all links', () => {
       '/api/pages/page-a/share-links',
       expect.anything(),
     )
+  })
+
+  const pageLinkCalls = () =>
+    fetchWithAuth.mock.calls.filter(([url]) => url.startsWith('/api/pages/'))
+
+  it.each([
+    { name: 'no share dialog is open', shown: null },
+    {
+      name: 'the share dialog shows another page',
+      shown: { pageId: 'page-b', status: 'ready' as const, links: [] },
+    },
+  ])('reloads no page links when $name', async ({ shown }) => {
+    useShareLinksStore.setState({ pageLinks: shown })
+    const { user } = await openConfirmation()
+
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    expect(rows()).toHaveLength(1)
+    expect(pageLinkCalls()).toHaveLength(0)
+    expect(useShareLinksStore.getState().pageLinks).toEqual(shown)
+  })
+
+  it('shows an error and keeps the link when the route is gone (404 without code)', async () => {
+    const { user } = await openConfirmation(() =>
+      Promise.reject(new ApiError('not found', 404)),
+    )
+
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('revokes once when confirm is double-clicked', async () => {
+    const { user } = await openConfirmation()
+
+    await user.dblClick(screen.getByTestId('public-link-revoke-confirm'))
+
+    expect(deleteCalls()).toHaveLength(1)
+    expect(rows()).toHaveLength(1)
+  })
+
+  it('disables the button while its revoke is in flight', async () => {
+    const { user } = await openConfirmation(() => new Promise(() => {}))
+
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    const [first, second] = rows()
+    expect(
+      within(first).getByTestId('public-link-revoke-button'),
+    ).toBeDisabled()
+    expect(
+      within(second).getByTestId('public-link-revoke-button'),
+    ).toBeEnabled()
+  })
+
+  it('drops both links when two revokes overlap', async () => {
+    const pending: Array<() => void> = []
+    const { user } = await openConfirmation(
+      () => new Promise<null>((resolve) => pending.push(() => resolve(null))),
+    )
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+    await user.click(within(rows()[1]).getByTestId('public-link-revoke-button'))
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    // The second revoke answers first.
+    await act(async () => pending[1]())
+    await act(async () => pending[0]())
+
+    expect(deleteCalls().map(([url]) => url)).toEqual([
+      '/api/share-links/l1',
+      '/api/share-links/l2',
+    ])
+    expect(rows()).toHaveLength(0)
+    expect(screen.getByTestId('all-share-links-empty')).toBeInTheDocument()
+  })
+
+  it('survives leaving the page while a revoke is in flight', async () => {
+    const consoleError = vi.spyOn(console, 'error')
+    let settle!: () => void
+    const { user, unmount } = await openConfirmation(
+      () => new Promise<null>((resolve) => (settle = () => resolve(null))),
+    )
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    unmount()
+    await act(async () => settle())
+
+    expect(toast.success).toHaveBeenCalledWith('Public link revoked')
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('aborts the list request when the page is left before it answers', async () => {
+    serve(() => new Promise(() => {}))
+    const { unmount } = await renderList()
+    const [[, init]] = listCalls()
+
+    unmount()
+
+    expect((init as { signal: AbortSignal }).signal.aborted).toBe(true)
+  })
+
+  it('names the page and creation each revoke button revokes', async () => {
+    serve([
+      link(),
+      link({ id: 'l2', pageId: 'page-b', page: undefined, status: 'dangling' }),
+    ])
+    await renderList()
+
+    const created = `Created ${formatDateOnly(CREATED, 'en', PREFS)} by alice`
+    expect(
+      screen.getByRole('button', {
+        name: 'Revoke',
+        description: `Setup guide ${created}`,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Revoke',
+        description: `Deleted page ${created}`,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('works by keyboard and returns focus to the button on cancel', async () => {
+    const { user } = await openConfirmation()
+    await user.keyboard('{Escape}')
+    const button = within(rows()[0]).getByTestId('public-link-revoke-button')
+    expect(document.activeElement).toBe(button)
+    expect(deleteCalls()).toHaveLength(0)
+
+    // The page link comes first, then its revoke button.
+    button.blur()
+    await user.tab()
+    expect(document.activeElement).toBe(
+      within(rows()[0]).getByRole('link', { name: 'Setup guide' }),
+    )
+    await user.tab()
+    expect(document.activeElement).toBe(button)
+    await user.keyboard('{Enter}')
+    expect(
+      screen.getByRole('alertdialog').contains(document.activeElement),
+    ).toBe(true)
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    expect(deleteCalls()).toHaveLength(1)
   })
 })
