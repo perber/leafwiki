@@ -7,11 +7,14 @@ import { useShareLinksStore } from './shareLinksStore'
 const fetchShareLinksSettings = vi.fn()
 const fetchPageShareLinks = vi.fn()
 const revokeShareLink = vi.fn()
+const updateShareLinksSettings = vi.fn()
 vi.mock('@/lib/api/shareLinks', () => ({
   fetchShareLinksSettings: (...args: unknown[]) =>
     fetchShareLinksSettings(...args),
   fetchPageShareLinks: (...args: unknown[]) => fetchPageShareLinks(...args),
   revokeShareLink: (...args: unknown[]) => revokeShareLink(...args),
+  updateShareLinksSettings: (...args: unknown[]) =>
+    updateShareLinksSettings(...args),
 }))
 
 type Answer = { settle: () => void }
@@ -73,6 +76,166 @@ describe('useShareLinksStore.loadSettings', () => {
       await firstLoad
 
       expect(useShareLinksStore.getState().availability).toBe(want)
+    },
+  )
+
+  it.each([
+    { name: 'pinned', envManaged: true },
+    { name: 'switched at runtime', envManaged: false },
+  ])('reads whether the switch is $name', async ({ envManaged }) => {
+    fetchShareLinksSettings.mockResolvedValue({ enabled: true, envManaged })
+
+    await useShareLinksStore.getState().loadSettings()
+
+    expect(useShareLinksStore.getState()).toMatchObject({
+      availability: 'on',
+      envManaged,
+    })
+  })
+})
+
+describe('useShareLinksStore.switchSharing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useShareLinksStore.setState(useShareLinksStore.getInitialState())
+  })
+
+  const state = () => useShareLinksStore.getState()
+
+  it.each([
+    { enabled: true, want: 'on' },
+    { enabled: false, want: 'off' },
+  ])(
+    'stores the answer of switching to $enabled',
+    async ({ enabled, want }) => {
+      updateShareLinksSettings.mockResolvedValue({ enabled })
+
+      await state().switchSharing(enabled)
+
+      expect(updateShareLinksSettings).toHaveBeenCalledWith(enabled)
+      expect(state().availability).toBe(want)
+    },
+  )
+
+  it('wins over a settings load that answers after it', async () => {
+    const [stale] = deferredAnswers(off)
+    const staleLoad = state().loadSettings()
+    updateShareLinksSettings.mockResolvedValue({ enabled: true })
+
+    await state().switchSharing(true)
+    stale.settle()
+    await staleLoad
+
+    expect(state().availability).toBe('on')
+  })
+
+  it('keeps the newest sent switch when an older one answers last', async () => {
+    let settleOff!: (value: unknown) => void
+    updateShareLinksSettings
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (settleOff = resolve)),
+      )
+      .mockResolvedValueOnce({ enabled: true })
+    const switchOff = state().switchSharing(false)
+
+    await state().switchSharing(true)
+    settleOff({ enabled: false })
+    await switchOff
+
+    expect(state().availability).toBe('on')
+  })
+
+  it('lets a settings load started after the switch answered win', async () => {
+    updateShareLinksSettings.mockResolvedValue({ enabled: true })
+    await state().switchSharing(true)
+    fetchShareLinksSettings.mockResolvedValue({
+      enabled: false,
+      envManaged: false,
+    })
+
+    await state().loadSettings()
+
+    expect(state().availability).toBe('off')
+  })
+
+  it('shows the pinned state when the switch got pinned meanwhile (409)', async () => {
+    const err = new ApiLocalizedError({
+      code: 'share_link_env_managed',
+      message: 'share links are managed by the environment',
+      template: 'share links are managed by the environment',
+    })
+    updateShareLinksSettings.mockRejectedValue(err)
+    fetchShareLinksSettings.mockResolvedValue({
+      enabled: true,
+      envManaged: true,
+    })
+    useShareLinksStore.setState({ availability: 'off', envManaged: false })
+
+    await expect(state().switchSharing(true)).rejects.toBe(err)
+
+    expect(state()).toMatchObject({ availability: 'on', envManaged: true })
+  })
+
+  it('marks share links unavailable when they got pinned off (404)', async () => {
+    const err = new ApiError('not found', 404)
+    updateShareLinksSettings.mockRejectedValue(err)
+    useShareLinksStore.setState({ availability: 'off' })
+
+    await expect(state().switchSharing(true)).rejects.toBe(err)
+
+    expect(state().availability).toBe('unavailable')
+  })
+
+  it.each([
+    { name: 'was applied', applied: true, want: 'on' },
+    { name: 'was not applied', applied: false, want: 'off' },
+  ])(
+    'reloads the settings after any other failure, as the switch $name',
+    async ({ applied, want }) => {
+      // A proxy can lose the answer of a PUT the server applied.
+      const err = new ApiError('bad gateway', 502)
+      updateShareLinksSettings.mockRejectedValue(err)
+      fetchShareLinksSettings.mockResolvedValue({
+        enabled: applied,
+        envManaged: false,
+      })
+      useShareLinksStore.setState({ availability: 'off' })
+
+      await expect(state().switchSharing(true)).rejects.toBe(err)
+
+      expect(fetchShareLinksSettings).toHaveBeenCalledTimes(1)
+      expect(state().availability).toBe(want)
+    },
+  )
+
+  it.each([
+    {
+      name: '409 share_link_env_managed',
+      err: new ApiLocalizedError({
+        code: 'share_link_env_managed',
+        message: 'share links are managed by the environment',
+        template: 'share links are managed by the environment',
+      }),
+    },
+    { name: '404', err: new ApiError('not found', 404) },
+    { name: '502', err: new ApiError('bad gateway', 502) },
+  ])(
+    'leaves the state of a newer switch alone when an older one fails with $name',
+    async ({ err }) => {
+      let failOlder!: (reason: unknown) => void
+      updateShareLinksSettings
+        .mockImplementationOnce(
+          () => new Promise((_, reject) => (failOlder = reject)),
+        )
+        .mockResolvedValueOnce({ enabled: true })
+      const older = state().switchSharing(false)
+
+      await state().switchSharing(true)
+      failOlder(err)
+
+      await expect(older).rejects.toBe(err)
+      expect(state()).toMatchObject({ availability: 'on', envManaged: false })
+      expect(fetchShareLinksSettings).not.toHaveBeenCalled()
     },
   )
 })

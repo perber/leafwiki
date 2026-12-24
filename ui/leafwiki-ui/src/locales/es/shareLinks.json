@@ -57,5 +57,27 @@
     "description": "Quien tenga el enlace pierde el acceso de inmediato. No se puede deshacer; puedes crear un enlace nuevo más adelante.",
     "cancel": "Cancelar",
     "confirm": "Revocar enlace"
+  },
+  "settings": {
+    "menuLabel": "Enlaces públicos",
+    "pageTitle": "Enlaces públicos",
+    "sectionTitle": "Enlaces públicos a páginas",
+    "sectionDescription": "Con los enlaces públicos, los editores pueden compartir una página, o una página y sus subpáginas, con personas sin cuenta. Cualquier persona que tenga un enlace puede leer lo que abarca.",
+    "statusOn": "Los enlaces públicos están activados. Los editores pueden crear enlaces y los enlaces existentes se abren.",
+    "statusOff": "Los enlaces públicos están desactivados. Ningún enlace se abre y no se pueden crear enlaces nuevos.",
+    "keptNote": "Al desactivarlos se conservan los enlaces existentes: siguen apareciendo en sus páginas, se pueden revocar y vuelven a funcionar cuando se activan de nuevo los enlaces públicos.",
+    "enableButton": "Activar enlaces públicos",
+    "disableButton": "Desactivar enlaces públicos",
+    "confirmTitle": "¿Activar los enlaces públicos?",
+    "confirmDescription": "Los editores podrán crear enlaces públicos. Los enlaces creados antes y no revocados vuelven a abrirse para cualquier persona que los tenga.",
+    "confirmAction": "Activar",
+    "cancel": "Cancelar",
+    "enabledToast": "Los enlaces públicos están activados",
+    "disabledToast": "Los enlaces públicos están desactivados",
+    "updateError": "No se pudieron cambiar los enlaces públicos",
+    "envManagedTitle": "Definido por la configuración del entorno",
+    "envManagedDescription": "Los enlaces públicos se controlan en esta instancia con LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links y solo se pueden cambiar allí.",
+    "unavailable": "Los enlaces públicos no están disponibles en esta instancia: --enable-share-links=false (LEAFWIKI_ENABLE_SHARE_LINKS=false) los desactiva por completo. Elimine ese ajuste para poder cambiarlos aquí.",
+    "loadError": "Ahora mismo no se pueden cargar los ajustes de los enlaces públicos."
   }
 }

@@ -10,6 +10,7 @@ import {
   fetchPageShareLinks,
   fetchShareLinksSettings,
   revokeShareLink,
+  updateShareLinksSettings,
 } from './shareLinks'
 
 describe('shareLinks API', () => {
@@ -28,6 +29,21 @@ describe('shareLinks API', () => {
       { signal },
     )
   })
+
+  it.each([true, false])(
+    'PUTs the admin switch (enabled: %s)',
+    async (enabled) => {
+      mockFetchWithAuth.mockResolvedValueOnce({ enabled })
+
+      await expect(updateShareLinksSettings(enabled)).resolves.toEqual({
+        enabled,
+      })
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        '/api/admin/settings/share-links',
+        { method: 'PUT', body: JSON.stringify({ enabled }) },
+      )
+    },
+  )
 
   it.each([
     { name: 'a single page that never expires', input: {} },

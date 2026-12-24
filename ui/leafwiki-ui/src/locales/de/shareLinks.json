@@ -57,5 +57,27 @@
     "description": "Wer den Link hat, verliert sofort den Zugriff. Das lässt sich nicht rückgängig machen; Sie können später einen neuen Link erstellen.",
     "cancel": "Abbrechen",
     "confirm": "Link widerrufen"
+  },
+  "settings": {
+    "menuLabel": "Öffentliche Links",
+    "pageTitle": "Öffentliche Links",
+    "sectionTitle": "Öffentliche Links auf Seiten",
+    "sectionDescription": "Mit öffentlichen Links können Bearbeiter eine Seite oder eine Seite mit ihren Unterseiten mit Personen ohne Konto teilen. Wer einen Link hat, kann lesen, was er umfasst.",
+    "statusOn": "Öffentliche Links sind eingeschaltet. Bearbeiter können Links erstellen, und vorhandene Links öffnen sich.",
+    "statusOff": "Öffentliche Links sind ausgeschaltet. Kein Link öffnet sich, und es können keine neuen Links erstellt werden.",
+    "keptNote": "Beim Ausschalten bleiben vorhandene Links erhalten: Sie bleiben auf ihren Seiten aufgelistet, können weiterhin widerrufen werden und funktionieren wieder, sobald Sie öffentliche Links wieder einschalten.",
+    "enableButton": "Öffentliche Links einschalten",
+    "disableButton": "Öffentliche Links ausschalten",
+    "confirmTitle": "Öffentliche Links einschalten?",
+    "confirmDescription": "Bearbeiter können dann öffentliche Links erstellen. Früher erstellte und nicht widerrufene Links öffnen sich wieder für alle, die sie haben.",
+    "confirmAction": "Einschalten",
+    "cancel": "Abbrechen",
+    "enabledToast": "Öffentliche Links sind jetzt eingeschaltet",
+    "disabledToast": "Öffentliche Links sind jetzt ausgeschaltet",
+    "updateError": "Öffentliche Links konnten nicht umgeschaltet werden",
+    "envManagedTitle": "Durch Umgebungskonfiguration festgelegt",
+    "envManagedDescription": "Öffentliche Links werden auf dieser Instanz über LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links gesteuert und können nur dort geändert werden.",
+    "unavailable": "Öffentliche Links sind auf dieser Instanz nicht verfügbar: --enable-share-links=false (LEAFWIKI_ENABLE_SHARE_LINKS=false) schaltet sie vollständig ab. Entfernen Sie diese Einstellung, um sie hier umschalten zu können.",
+    "loadError": "Die Einstellungen für öffentliche Links können gerade nicht geladen werden."
   }
 }

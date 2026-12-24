@@ -152,6 +152,12 @@ describe('settingsSections gating (regression for the pre-registry backup/snapsh
     )
   })
 
+  it('shows share-links to admins with no feature flag gate (pinned off is explained inside the section)', () => {
+    const shareLinks = settingsSections.find((s) => s.id === 'share-links')!
+    expect(shareLinks.isEnabled).toBeUndefined()
+    expect(isSectionVisible(shareLinks, baseCtx)).toBe(true)
+  })
+
   it('gates api-keys behind enableApiKeyManagement', () => {
     const apiKeys = settingsSections.find((s) => s.id === 'api-keys')!
     expect(
@@ -191,6 +197,7 @@ describe('settingsSections gating (regression for the pre-registry backup/snapsh
       'public-access',
       'display',
       'brokenLinks',
+      'share-links',
     ]
     for (const id of adminOnlyIds) {
       const s = settingsSections.find((sec) => sec.id === id)!

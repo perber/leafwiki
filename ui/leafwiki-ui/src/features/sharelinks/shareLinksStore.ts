@@ -4,6 +4,7 @@ import {
   fetchPageShareLinks,
   fetchShareLinksSettings,
   revokeShareLink,
+  updateShareLinksSettings,
   type ShareLink,
 } from '@/lib/api/shareLinks'
 import { create } from 'zustand'
@@ -23,12 +24,20 @@ export type PageLinks = {
 
 type ShareLinksStore = {
   availability: ShareLinksAvailability
+  // --enable-share-links pins the switch: admins can't change it.
+  envManaged: boolean
   pageLinks: PageLinks | null
   // Reloads the settings. The last known availability stays until the answer
   // arrives, so a reopened dialog doesn't jump. Never rejects.
   loadSettings: () => Promise<void>
   // Creating a link answered share_link_disabled: switched off meanwhile.
   markSwitchedOff: () => void
+  // The admin switch; only the newest sent switch touches the state. Its
+  // answer wins over a load still in flight, so an open share dialog follows.
+  // On failure it marks share links unavailable (404, pinned off meanwhile)
+  // or reloads the settings (409 marks them pinned first), then rejects. An
+  // older switch resolves or rejects without touching the state.
+  switchSharing: (enabled: boolean) => Promise<void>
   // Reloads the page's links, keeping the shown ones of the same page until
   // the answer arrives. Never rejects.
   loadPageLinks: (pageId: string) => Promise<void>
@@ -40,29 +49,41 @@ type ShareLinksStore = {
   revokePageLink: (pageId: string, id: string) => Promise<void>
 }
 
-// Count settings requests and switch-offs, and page link requests; only the
+// Count settings requests and switch changes, and page link requests; only the
 // newest may write, so a slow older answer can't overwrite a newer state.
 let latestRequest = 0
 let latestLinksRequest = 0
+// Switches are counted when sent: only the newest sent switch may write or
+// reload, even if an older one answers after it. Its answer then bumps
+// latestRequest, so it also wins over any settings load still in flight; a
+// load started after it answered is newer and wins in turn.
+let latestSwitch = 0
+
+// Pinned off, the share link routes don't exist.
+const isNotFound = (err: unknown) =>
+  err instanceof ApiError && err.status === 404
 
 // Holds the switch state and link metadata; a created link's token never
 // goes here (the list API doesn't return tokens).
 export const useShareLinksStore = create<ShareLinksStore>((set, get) => ({
   availability: 'unknown',
+  envManaged: false,
   pageLinks: null,
 
   loadSettings: async () => {
     const request = ++latestRequest
-    let availability: ShareLinksAvailability
+    let next: Partial<ShareLinksStore>
     try {
       const settings = await fetchShareLinksSettings()
-      availability = settings.enabled ? 'on' : 'off'
+      next = {
+        availability: settings.enabled ? 'on' : 'off',
+        envManaged: settings.envManaged,
+      }
     } catch (err) {
-      availability =
-        err instanceof ApiError && err.status === 404 ? 'unavailable' : 'error'
+      next = { availability: isNotFound(err) ? 'unavailable' : 'error' }
     }
     if (request === latestRequest) {
-      set({ availability })
+      set(next)
     }
   },
 
@@ -70,6 +91,35 @@ export const useShareLinksStore = create<ShareLinksStore>((set, get) => ({
     // Newer than any load still in flight: its answer is ignored.
     latestRequest++
     set({ availability: 'off' })
+  },
+
+  switchSharing: async (enabled) => {
+    const request = ++latestSwitch
+    try {
+      const settings = await updateShareLinksSettings(enabled)
+      if (request !== latestSwitch) {
+        return
+      }
+      latestRequest++
+      set({ availability: settings.enabled ? 'on' : 'off' })
+    } catch (err) {
+      // An older switch's failure says nothing about the newer one's state.
+      if (request === latestSwitch) {
+        if (isNotFound(err)) {
+          latestRequest++
+          set({ availability: 'unavailable' })
+        } else {
+          if (asApiLocalizedError(err)?.code === 'share_link_env_managed') {
+            // Read-only at once; the reload brings the pinned value.
+            set({ envManaged: true })
+          }
+          // Also when a proxy lost the answer of a PUT the server applied.
+          // loadSettings never rejects; a failed reload shows the load error.
+          await get().loadSettings()
+        }
+      }
+      throw err
+    }
   },
 
   loadPageLinks: async (pageId) => {

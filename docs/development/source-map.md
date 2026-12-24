@@ -510,6 +510,11 @@ light/dark mode application).
   entry's `redirectFrom` keeps the old `/settings/toc-display` URL working), and `account/`
   (visible to every user: `AccountSettings.tsx`, `PreferencesPanel.tsx` with the language
   switcher, `AvatarPanel.tsx`, `ChangeOwnPasswordPanel.tsx`, `TotpPanel.tsx`).
+- **`features/sharelinks`** — share links (#1252): `PublicLinkSection.tsx`, the share dialog
+  section (create, the page's links, revoke), and `ShareLinksSettings.tsx`, the admin switch
+  under Settings > Public links (read-only when `--enable-share-links` pins it, an explanation
+  when pinned off). Both read the switch from `shareLinksStore.ts`, so an open dialog follows
+  a change made in the settings.
 - **`features/shortcuts`** — keyboard shortcuts help dialog (`ShortcutsDialog.tsx`), consumes
   `lib/shortcuts/shortcutCatalog.ts`.
 - **`features/sidebar`** — left navigation sidebar shell and its accordion sections

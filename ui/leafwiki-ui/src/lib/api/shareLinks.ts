@@ -44,6 +44,23 @@ export async function fetchShareLinksSettings(
 }
 
 /**
+ * Switches share links on or off for the whole instance (admins only).
+ * Rejects with an ApiLocalizedError carrying code `share_link_env_managed`
+ * (HTTP 409) when --enable-share-links pins the setting.
+ */
+export async function updateShareLinksSettings(
+  enabled: boolean,
+): Promise<{ enabled: boolean }> {
+  return await fetchWithAuth<{ enabled: boolean }>(
+    '/api/admin/settings/share-links',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    },
+  )
+}
+
+/**
  * Rejects with an ApiLocalizedError carrying code `share_link_disabled`
  * (HTTP 403) while an admin has switched share links off.
  */

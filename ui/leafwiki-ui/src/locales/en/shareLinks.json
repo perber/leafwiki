@@ -57,5 +57,27 @@
     "description": "Anyone who has the link loses access right away. This cannot be undone; you can create a new link later.",
     "cancel": "Cancel",
     "confirm": "Revoke link"
+  },
+  "settings": {
+    "menuLabel": "Public links",
+    "pageTitle": "Public links",
+    "sectionTitle": "Public links to pages",
+    "sectionDescription": "With public links, editors can share a page, or a page and its subpages, with people who have no account. Anyone who has a link can read what it covers.",
+    "statusOn": "Public links are on. Editors can create links, and existing links open.",
+    "statusOff": "Public links are off. No link opens, and no new link can be created.",
+    "keptNote": "Switching off keeps existing links: they stay listed on their pages, can still be revoked, and work again when public links are switched back on.",
+    "enableButton": "Switch on public links",
+    "disableButton": "Switch off public links",
+    "confirmTitle": "Switch on public links?",
+    "confirmDescription": "Editors can then create public links. Links created earlier and not revoked open again for anyone who has them.",
+    "confirmAction": "Switch on",
+    "cancel": "Cancel",
+    "enabledToast": "Public links are now on",
+    "disabledToast": "Public links are now off",
+    "updateError": "Could not switch public links",
+    "envManagedTitle": "Set by environment configuration",
+    "envManagedDescription": "Public links are controlled by the LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links setting on this instance and can only be changed there.",
+    "unavailable": "Public links are not available on this instance: --enable-share-links=false (LEAFWIKI_ENABLE_SHARE_LINKS=false) turns them off completely. Remove that setting to switch them here.",
+    "loadError": "The public link settings can't be loaded right now."
   }
 }

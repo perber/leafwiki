@@ -65,6 +65,9 @@ describe('SettingsNav', () => {
     expect(screen.getByTestId('settings-nav-item-branding')).toBeInTheDocument()
     expect(screen.getByTestId('settings-nav-item-backup')).toBeInTheDocument()
     expect(
+      screen.getByTestId('settings-nav-item-share-links'),
+    ).toHaveTextContent('Public links')
+    expect(
       screen.queryByTestId('settings-nav-item-snapshots'),
     ).not.toBeInTheDocument()
 

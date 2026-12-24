@@ -57,5 +57,27 @@
     "description": "持有该链接的任何人将立即失去访问权限。此操作无法撤消；您可以稍后创建新链接。",
     "cancel": "取消",
     "confirm": "撤销链接"
+  },
+  "settings": {
+    "menuLabel": "公开链接",
+    "pageTitle": "公开链接",
+    "sectionTitle": "页面的公开链接",
+    "sectionDescription": "借助公开链接，编辑者可以将一个页面（或一个页面及其子页面）分享给没有账户的人。任何持有链接的人都可以阅读其涵盖的内容。",
+    "statusOn": "公开链接已开启。编辑者可以创建链接，现有链接可以打开。",
+    "statusOff": "公开链接已关闭。所有链接都无法打开，也无法创建新链接。",
+    "keptNote": "关闭后现有链接会保留：它们仍会在各自页面中列出，仍可撤销，并会在重新开启公开链接后再次生效。",
+    "enableButton": "开启公开链接",
+    "disableButton": "关闭公开链接",
+    "confirmTitle": "开启公开链接？",
+    "confirmDescription": "之后编辑者可以创建公开链接。之前创建且未撤销的链接将对持有它们的任何人重新开放。",
+    "confirmAction": "开启",
+    "cancel": "取消",
+    "enabledToast": "公开链接现已开启",
+    "disabledToast": "公开链接现已关闭",
+    "updateError": "无法切换公开链接",
+    "envManagedTitle": "由环境配置设置",
+    "envManagedDescription": "此实例的公开链接由 LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links 设置控制，只能在那里更改。",
+    "unavailable": "此实例不提供公开链接：--enable-share-links=false（LEAFWIKI_ENABLE_SHARE_LINKS=false）将其完全关闭。删除该设置后才能在此处切换。",
+    "loadError": "暂时无法加载公开链接设置。"
   }
 }
