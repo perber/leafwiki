@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shareDialogSectionRegistry } from '@/lib/registries'
 import type { ShareDialogSection } from '@/lib/registries/shareDialogSectionRegistry'
@@ -170,6 +170,76 @@ describe('PermalinkDialog sections', () => {
     render(<PermalinkDialog page={page} />)
 
     expect(isEnabled).toHaveBeenCalledWith({ page, role: want })
+  })
+
+  it('leaves nothing behind for a section that renders nothing', () => {
+    function Nothing() {
+      return null
+    }
+    stubSections(section('first', 1), {
+      id: 'empty',
+      order: 2,
+      render: () => <Nothing />,
+    })
+
+    const { container } = render(<PermalinkDialog page={page} />)
+
+    // The mocked dialog body holds the description and the sections; an
+    // empty section adds no wrapper that could take up space.
+    expect(container.firstElementChild?.childNodes).toHaveLength(2)
+    expect(screen.getByTestId('test-section').textContent).toBe(
+      'first: My Page',
+    )
+  })
+
+  it.each([
+    { name: 'unavailable', answer: null, want: [] },
+    { name: 'available', answer: 'switched off', want: ['switched off'] },
+  ])(
+    'lets a section decide after its own request: $name',
+    async ({ answer, want }) => {
+      let resolve: (v: string | null) => void = () => {}
+      const request = new Promise<string | null>((r) => (resolve = r))
+      function Late() {
+        const [note, setNote] = useState<string | null>(null)
+        useEffect(() => {
+          void request.then(setNote)
+        }, [])
+        return note ? <p data-testid="late-section">{note}</p> : null
+      }
+      stubSections(section('first', 1), {
+        id: 'late',
+        order: 2,
+        render: () => <Late />,
+      })
+      render(<PermalinkDialog page={page} />)
+      expect(screen.queryByTestId('late-section')).toBeNull()
+
+      await act(async () => resolve(answer))
+
+      expect(
+        screen.queryAllByTestId('late-section').map((el) => el.textContent),
+      ).toEqual(want)
+      expect(screen.getByTestId('test-section')).toBeTruthy()
+    },
+  )
+
+  it('hides a role-gated section when the user signs out while it is open', () => {
+    signIn('editor')
+    stubSections(
+      section('editors', 1, (ctx) => ctx.role === 'editor'),
+      section('everyone', 2),
+    )
+    render(<PermalinkDialog page={page} />)
+    expect(
+      screen.getAllByTestId('test-section').map((el) => el.textContent),
+    ).toEqual(['editors: My Page', 'everyone: My Page'])
+
+    act(() => useSessionStore.setState({ user: null }))
+
+    expect(
+      screen.getAllByTestId('test-section').map((el) => el.textContent),
+    ).toEqual(['everyone: My Page'])
   })
 
   it('renders the permalink as the only built-in section', () => {

@@ -52,6 +52,16 @@ describe('ShareDialogSectionRegistry', () => {
       want: ['a'],
     },
     {
+      name: 'a negative order goes before zero',
+      sections: [section('zero', 0), section('negative', -1)],
+      want: ['negative', 'zero'],
+    },
+    {
+      name: 'every section disabled',
+      sections: [section('a', 1, () => false), section('b', 2, () => false)],
+      want: [],
+    },
+    {
       name: 'nothing registered',
       sections: [],
       want: [],
@@ -71,6 +81,14 @@ describe('ShareDialogSectionRegistry', () => {
     )
 
     expect(registry.getSections(ctx).map((s) => s.id)).toEqual(['editors-only'])
+  })
+
+  it('keeps the registration order of getAllSections after sorting', () => {
+    const registry = registryWith(section('b', 2), section('a', 1))
+
+    registry.getSections(ctx)
+
+    expect(registry.getAllSections().map((s) => s.id)).toEqual(['b', 'a'])
   })
 
   it('rejects a second section with the same id', () => {
