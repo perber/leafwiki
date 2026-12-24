@@ -86,6 +86,8 @@ describe('useEditorFileUpload', () => {
     ['image by mime', 'a.bin', 'image/png', '![a.bin](/assets/p1/a.bin)\n'],
     ['image by extension', 'a.PNG', '', '![a.PNG](/assets/p1/a.PNG)\n'],
     ['pdf', 'd.pdf', 'application/pdf', '![d.pdf](/assets/p1/d.pdf)\n'],
+    ['pdf by mime', 'd.bin', 'application/pdf', '![d.bin](/assets/p1/d.bin)\n'],
+    ['pdf by extension', 'D.PDF', '', '![D.PDF](/assets/p1/D.PDF)\n'],
     ['other file', 'z.zip', 'application/zip', '[z.zip](/assets/p1/z.zip)\n'],
     ['no extension', 'README', '', '[README](/assets/p1/README)\n'],
     [
