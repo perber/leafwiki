@@ -30,7 +30,9 @@
     "heading_one": "{{count}} public link to this page",
     "heading_other": "{{count}} public links to this page",
     "empty": "This page has no public links yet.",
-    "loadError": "This page's public links can't be loaded right now.",
+    "loadError": "This page's public links can't be loaded right now."
+  },
+  "link": {
     "status": {
       "active": "Active",
       "expired": "Expired"
@@ -47,16 +49,16 @@
       "publicEditor": "Created {{date}} by the public editor",
       "deletedUser": "Created {{date}} by a deleted user",
       "unknown": "Created {{date}}"
-    },
-    "revokeButton": "Revoke",
-    "revokedToast": "Public link revoked",
-    "revokeErrorFallback": "Could not revoke the public link"
+    }
   },
   "revokeDialog": {
+    "revokeButton": "Revoke",
     "title": "Revoke this public link?",
     "description": "Anyone who has the link loses access right away. This cannot be undone; you can create a new link later.",
     "cancel": "Cancel",
-    "confirm": "Revoke link"
+    "confirm": "Revoke link",
+    "revokedToast": "Public link revoked",
+    "errorFallback": "Could not revoke the public link"
   },
   "settings": {
     "menuLabel": "Public links",

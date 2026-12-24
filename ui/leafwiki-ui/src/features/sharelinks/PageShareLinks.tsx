@@ -1,12 +1,13 @@
 import { ListView, ListViewStatus } from '@/components/ListView'
 import { Button } from '@/components/ui/button'
 import type { ShareLink } from '@/lib/api/shareLinks'
-import { useDateTimeFormat } from '@/lib/useDateTimeFormat'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RevokeShareLinkButton } from './RevokeShareLinkButton'
+import { ShareLinkStatusBadge } from './ShareLinkStatusBadge'
 import { useShareLinksStore } from './shareLinksStore'
+import { useShareLinkLabels } from './useShareLinkLabels'
 
 type PageShareLinksProps = {
   pageId: string
@@ -111,19 +112,11 @@ function PageShareLinkItem({
   pageId: string
   link: ShareLink
 }) {
-  const { t } = useTranslation('shareLinks')
-  const { formatDateTime, formatDateOnly } = useDateTimeFormat()
-  const expired = link.status === 'expired'
+  const labels = useShareLinkLabels()
+  const revokePageLink = useShareLinksStore((s) => s.revokePageLink)
   // The metadata describes the item's revoke button, so each one says which
   // link it revokes.
   const detailsId = useId()
-
-  let expiry = t('pageLinks.neverExpires')
-  if (link.expiresAt) {
-    expiry = t(expired ? 'pageLinks.expired' : 'pageLinks.expires', {
-      date: formatDateTime(link.expiresAt),
-    })
-  }
 
   return (
     <li
@@ -132,48 +125,19 @@ function PageShareLinkItem({
     >
       <div id={detailsId} className="min-w-0 space-y-1 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-block rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${
-              expired
-                ? 'bg-muted-surface text-muted-foreground'
-                : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100'
-            }`}
-            data-testid="public-link-status"
-          >
-            {t(`pageLinks.status.${link.status}`)}
-          </span>
-          <span>
-            {t(
-              link.includeChildren
-                ? 'pageLinks.scope.subtree'
-                : 'pageLinks.scope.page',
-            )}
-          </span>
+          <ShareLinkStatusBadge status={link.status} />
+          <span>{labels.scope(link)}</span>
         </div>
         <ListViewStatus className="flex-wrap gap-x-2 gap-y-0 py-0">
-          <span>{expiry}</span>
+          <span>{labels.expiry(link)}</span>
           <span aria-hidden="true">·</span>
-          <span>
-            {t(`pageLinks.created.${creatorKey(link)}`, {
-              date: formatDateOnly(link.createdAt),
-              name: link.createdBy?.username,
-            })}
-          </span>
+          <span>{labels.created(link)}</span>
         </ListViewStatus>
       </div>
       <RevokeShareLinkButton
-        pageId={pageId}
-        linkId={link.id}
+        onRevoke={() => revokePageLink(pageId, link.id)}
         describedBy={detailsId}
       />
     </li>
   )
-}
-
-// A user link without its label would show the name placeholder; it reads
-// like a link whose creator is unknown.
-function creatorKey(link: ShareLink): ShareLink['creatorKind'] {
-  return link.creatorKind === 'user' && !link.createdBy?.username
-    ? 'unknown'
-    : link.creatorKind
 }

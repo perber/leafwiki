@@ -30,7 +30,9 @@
     "heading_one": "{{count}} enlace público a esta página",
     "heading_other": "{{count}} enlaces públicos a esta página",
     "empty": "Esta página aún no tiene enlaces públicos.",
-    "loadError": "Ahora mismo no se pueden cargar los enlaces públicos de esta página.",
+    "loadError": "Ahora mismo no se pueden cargar los enlaces públicos de esta página."
+  },
+  "link": {
     "status": {
       "active": "Activo",
       "expired": "Caducado"
@@ -47,16 +49,16 @@
       "publicEditor": "Creado el {{date}} por el editor público",
       "deletedUser": "Creado el {{date}} por un usuario eliminado",
       "unknown": "Creado el {{date}}"
-    },
-    "revokeButton": "Revocar",
-    "revokedToast": "Enlace público revocado",
-    "revokeErrorFallback": "No se pudo revocar el enlace público"
+    }
   },
   "revokeDialog": {
+    "revokeButton": "Revocar",
     "title": "¿Revocar este enlace público?",
     "description": "Quien tenga el enlace pierde el acceso de inmediato. No se puede deshacer; puedes crear un enlace nuevo más adelante.",
     "cancel": "Cancelar",
-    "confirm": "Revocar enlace"
+    "confirm": "Revocar enlace",
+    "revokedToast": "Enlace público revocado",
+    "errorFallback": "No se pudo revocar el enlace público"
   },
   "settings": {
     "menuLabel": "Enlaces públicos",

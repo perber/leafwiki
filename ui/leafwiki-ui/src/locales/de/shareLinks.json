@@ -30,7 +30,9 @@
     "heading_one": "{{count}} öffentlicher Link auf diese Seite",
     "heading_other": "{{count}} öffentliche Links auf diese Seite",
     "empty": "Für diese Seite gibt es noch keine öffentlichen Links.",
-    "loadError": "Die öffentlichen Links dieser Seite können gerade nicht geladen werden.",
+    "loadError": "Die öffentlichen Links dieser Seite können gerade nicht geladen werden."
+  },
+  "link": {
     "status": {
       "active": "Aktiv",
       "expired": "Abgelaufen"
@@ -47,16 +49,16 @@
       "publicEditor": "Erstellt am {{date}} vom öffentlichen Bearbeiter",
       "deletedUser": "Erstellt am {{date}} von einem gelöschten Benutzer",
       "unknown": "Erstellt am {{date}}"
-    },
-    "revokeButton": "Widerrufen",
-    "revokedToast": "Öffentlicher Link widerrufen",
-    "revokeErrorFallback": "Der öffentliche Link konnte nicht widerrufen werden"
+    }
   },
   "revokeDialog": {
+    "revokeButton": "Widerrufen",
     "title": "Diesen öffentlichen Link widerrufen?",
     "description": "Wer den Link hat, verliert sofort den Zugriff. Das lässt sich nicht rückgängig machen; Sie können später einen neuen Link erstellen.",
     "cancel": "Abbrechen",
-    "confirm": "Link widerrufen"
+    "confirm": "Link widerrufen",
+    "revokedToast": "Öffentlicher Link widerrufen",
+    "errorFallback": "Der öffentliche Link konnte nicht widerrufen werden"
   },
   "settings": {
     "menuLabel": "Öffentliche Links",

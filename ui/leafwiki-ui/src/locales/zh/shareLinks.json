@@ -30,7 +30,9 @@
     "heading_one": "此页面有 {{count}} 个公开链接",
     "heading_other": "此页面有 {{count}} 个公开链接",
     "empty": "此页面还没有公开链接。",
-    "loadError": "暂时无法加载此页面的公开链接。",
+    "loadError": "暂时无法加载此页面的公开链接。"
+  },
+  "link": {
     "status": {
       "active": "有效",
       "expired": "已过期"
@@ -47,16 +49,16 @@
       "publicEditor": "由公共编辑者创建于 {{date}}",
       "deletedUser": "由已删除的用户创建于 {{date}}",
       "unknown": "创建于 {{date}}"
-    },
-    "revokeButton": "撤销",
-    "revokedToast": "已撤销公开链接",
-    "revokeErrorFallback": "无法撤销公开链接"
+    }
   },
   "revokeDialog": {
+    "revokeButton": "撤销",
     "title": "撤销此公开链接？",
     "description": "持有该链接的任何人将立即失去访问权限。此操作无法撤消；您可以稍后创建新链接。",
     "cancel": "取消",
-    "confirm": "撤销链接"
+    "confirm": "撤销链接",
+    "revokedToast": "已撤销公开链接",
+    "errorFallback": "无法撤销公开链接"
   },
   "settings": {
     "menuLabel": "公开链接",

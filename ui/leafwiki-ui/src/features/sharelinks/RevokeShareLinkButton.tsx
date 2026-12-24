@@ -16,12 +16,11 @@ import { useHotKeysStore } from '@/stores/hotkeys'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { useShareLinksStore } from './shareLinksStore'
 
 type RevokeShareLinkButtonProps = {
-  pageId: string
-  linkId: string
-  // The element that tells this link apart from the page's other links.
+  // Revokes the link and updates the list it sits in; rejects on failure.
+  onRevoke: () => Promise<void>
+  // The element that tells this link apart from the other links listed.
   describedBy: string
 }
 
@@ -29,12 +28,10 @@ type RevokeShareLinkButtonProps = {
 // the share dialog, not a DialogManager dialog: the dialog store holds one
 // dialog, and opening another would close the share dialog.
 export function RevokeShareLinkButton({
-  pageId,
-  linkId,
+  onRevoke,
   describedBy,
 }: RevokeShareLinkButtonProps) {
   const { t } = useTranslation('shareLinks')
-  const revokePageLink = useShareLinksStore((s) => s.revokePageLink)
   const [open, setOpen] = useState(false)
   const [revoking, setRevoking] = useState(false)
   useCloseOnEscape(open, setOpen)
@@ -42,10 +39,10 @@ export function RevokeShareLinkButton({
   const handleRevoke = async () => {
     setRevoking(true)
     try {
-      await revokePageLink(pageId, linkId)
-      toast.success(t('pageLinks.revokedToast'))
+      await onRevoke()
+      toast.success(t('revokeDialog.revokedToast'))
     } catch (err) {
-      toast.error(mapApiError(err, t('pageLinks.revokeErrorFallback')).message)
+      toast.error(mapApiError(err, t('revokeDialog.errorFallback')).message)
     } finally {
       setRevoking(false)
     }
@@ -62,7 +59,7 @@ export function RevokeShareLinkButton({
           aria-describedby={describedBy}
           data-testid="public-link-revoke-button"
         >
-          {t('pageLinks.revokeButton')}
+          {t('revokeDialog.revokeButton')}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
