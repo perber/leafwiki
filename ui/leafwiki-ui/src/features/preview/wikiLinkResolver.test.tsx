@@ -56,6 +56,18 @@ describe('wikiLinkResolver', () => {
       expect(result.current(title)).toEqual(want)
     })
 
+    it('keeps its identity across renders while the tree is unchanged', () => {
+      setTree(intro)
+      const { result, rerender } = renderHook(() =>
+        wikiLinkResolver.useWikilinkTitleLookup(),
+      )
+      const first = result.current
+
+      rerender()
+
+      expect(result.current).toBe(first)
+    })
+
     it('follows tree changes', () => {
       setTree(intro)
       const { result } = renderHook(() =>
