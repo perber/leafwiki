@@ -8,6 +8,7 @@ import type { WikilinkTarget } from '@/lib/preprocessWikilinks'
 import { stripBasePath } from '@/lib/routePath'
 import { useCallback, useMemo } from 'react'
 import { Link } from 'react-router'
+import { sharedPagePath } from './sharedPagePath'
 import { useSharedViewStore } from './sharedViewStore'
 
 // `/assets/<pageId>/<name>` plus an optional query or fragment.
@@ -23,8 +24,7 @@ const EMPTY_LINKS: SharedPageLink[] = []
 // token and the listed page IDs, never from an href. Create one per token:
 // every instance calls the same hooks.
 export function createSharedLinkResolver(token: string): PreviewLinkResolver {
-  const pagePath = (pageId: string) =>
-    `/s/${encodeURIComponent(token)}/${encodeURIComponent(pageId)}`
+  const pagePath = (pageId: string) => sharedPagePath(token, pageId)
 
   function useSharedTitleLookup() {
     const links = useSharedViewStore((s) => s.page?.links ?? EMPTY_LINKS)
