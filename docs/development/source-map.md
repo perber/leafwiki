@@ -455,8 +455,10 @@ light/dark mode application).
   `linkStatusStore.ts`).
 - **`features/page`** — page-level dialogs and utilities not owned by the editor/viewer:
   create/copy/move/delete dialogs, `SortPagesDialog.tsx`, `PageRefactorDialog.tsx` (bulk
-  link-refactor trigger UI), `SlugInputWithSuggestion.tsx`, `PermalinkDialog.tsx`/
-  `PermalinkRedirect.tsx`, `RootRedirect.tsx`.
+  link-refactor trigger UI), `SlugInputWithSuggestion.tsx`, `PermalinkDialog.tsx` (the
+  share dialog, renders the registered share dialog sections;
+  [ADR-0031](./adr/0031-share-dialog-sections.md)), `PermalinkSection.tsx` (its permalink
+  section), `PermalinkRedirect.tsx`, `RootRedirect.tsx`.
 - **`features/page-switcher`** — Cmd/Ctrl-K quick page switcher
   (`PageQuickSwitcherDialog.tsx`, `pageQuickSwitcher.ts`).
 - **`features/preview`** — markdown-to-HTML rendering pipeline used by both the editor's live
@@ -605,10 +607,12 @@ building new ones.
   `search.ts`, `snapshot.ts`, `tags.ts`, `userSettings.ts`, `users.ts`), each a thin `fetch`-based client mirroring the matching
   `internal/wiki/<domain>` route surface. `errors.ts` (`mapApiError` — translates backend
   `*LocalizedError` JSON shape into UI-facing errors/field errors).
-- **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts` (typed registries so
-  features self-register dialogs/sidebar-panel-items without a central switch statement),
-  `index.tsx` (the actual registration calls, plus icon/shortcut wiring), `lazy-dialogs.tsx`
-  (code-split dialog imports).
+- **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts`/
+  `shareDialogSectionRegistry.ts` (typed registries so features self-register
+  dialogs/sidebar-panel-items/share dialog sections without a central switch statement;
+  share dialog sections: [ADR-0031](./adr/0031-share-dialog-sections.md)), `index.tsx` (the
+  actual registration calls, plus icon/shortcut wiring), `lazy-dialogs.tsx` (code-split
+  dialog imports).
 - **`lib/shortcuts/shortcutCatalog.ts`** — canonical list of keyboard shortcuts with metadata,
   consumed by both `features/shortcuts` (help dialog) and `stores/hotkeys.ts`.
 - **`lib/i18n.ts`** — `react-i18next` setup. Uses `import.meta.glob('../locales/*/*.json', {

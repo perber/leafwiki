@@ -1,7 +1,9 @@
+import { PermalinkSection } from '@/features/page/PermalinkSection'
 import TreeView from '@/features/tree/TreeView'
 import i18next from '@/lib/i18n'
 import { DialogRegistry } from '@/lib/registries/dialogRegistry'
 import { PanelItemRegistry } from '@/lib/registries/panelItemRegistry'
+import { ShareDialogSectionRegistry } from '@/lib/registries/shareDialogSectionRegistry'
 import { getShortcutDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { FolderTree, Search as SearchIcon } from 'lucide-react'
 import {
@@ -32,6 +34,7 @@ import {
 
 export const panelItemRegistry = new PanelItemRegistry()
 export const dialogRegistry = new DialogRegistry()
+export const shareDialogSectionRegistry = new ShareDialogSectionRegistry()
 
 // Register sidebar panel items here
 
@@ -159,3 +162,13 @@ registerDialog(DIALOG_RESTORE_REVISION_CONFIRMATION, RestoreRevisionDialog, {
 })
 
 registerDialog(DIALOG_WIKILINK_DISAMBIGUATION, WikiLinkDisambiguationDialog)
+
+// Register the sections of the share dialog (PermalinkDialog) here, ADR-0031.
+
+export const SHARE_SECTION_PERMALINK = 'permalink'
+
+shareDialogSectionRegistry.register({
+  id: SHARE_SECTION_PERMALINK,
+  order: 100,
+  render: ({ page }) => <PermalinkSection page={page} />,
+})
