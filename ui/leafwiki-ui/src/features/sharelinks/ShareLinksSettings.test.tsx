@@ -22,7 +22,9 @@ import { toast } from 'sonner'
 const fetchShareLinksSettings = vi.fn()
 const updateShareLinksSettings = vi.fn()
 const fetchPageShareLinks = vi.fn()
+const fetchAllShareLinks = vi.fn()
 vi.mock('@/lib/api/shareLinks', () => ({
+  fetchAllShareLinks: (...args: unknown[]) => fetchAllShareLinks(...args),
   fetchShareLinksSettings: (...args: unknown[]) =>
     fetchShareLinksSettings(...args),
   updateShareLinksSettings: (...args: unknown[]) =>
@@ -47,7 +49,11 @@ const STATUS_ON = 'Public links are on.'
 const STATUS_OFF = 'Public links are off.'
 
 async function renderSettings() {
-  const view = render(<ShareLinksSettings />)
+  const view = render(
+    <MemoryRouter>
+      <ShareLinksSettings />
+    </MemoryRouter>,
+  )
   // Let the settings request settle.
   await act(async () => {})
   return view
@@ -62,6 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   useShareLinksStore.setState(useShareLinksStore.getInitialState())
   fetchPageShareLinks.mockResolvedValue([])
+  fetchAllShareLinks.mockResolvedValue([])
 })
 
 describe('ShareLinksSettings', () => {
@@ -211,6 +218,54 @@ describe('ShareLinksSettings', () => {
     expect(
       await screen.findByTestId('public-link-switched-off'),
     ).toBeInTheDocument()
+  })
+})
+
+describe('ShareLinksSettings list of all links', () => {
+  // Switched off, links stay revocable, so the list stays; pinned off or
+  // unreadable, the routes may not exist and nothing is requested.
+  it.each([
+    { name: 'switched on', answer: settings(true), listed: true },
+    { name: 'switched off', answer: settings(false), listed: true },
+    { name: 'pinned on', answer: settings(true, true), listed: true },
+    { name: 'pinned off (404)', answer: notFound, listed: false },
+    {
+      name: 'unreadable',
+      answer: async () => Promise.reject(new ApiError('boom', 500)),
+      listed: false,
+    },
+  ])('lists all links when $name: $listed', async ({ answer, listed }) => {
+    fetchShareLinksSettings.mockImplementation(answer)
+
+    await renderSettings()
+
+    expect(fetchAllShareLinks).toHaveBeenCalledTimes(listed ? 1 : 0)
+    expect(!!screen.queryByTestId('all-share-links')).toBe(listed)
+  })
+
+  it('names the table after its section heading', async () => {
+    fetchShareLinksSettings.mockImplementation(settings(true))
+
+    await renderSettings()
+
+    expect(
+      await screen.findByRole('table', { name: 'All public links' }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the list when switched off', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0, delay: null })
+    fetchShareLinksSettings.mockImplementation(settings(true))
+    updateShareLinksSettings.mockResolvedValue({ enabled: false })
+    await renderSettings()
+
+    await user.click(screen.getByTestId('share-links-disable'))
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('share-links-enable')).toBeEnabled(),
+    )
+    expect(screen.getByTestId('all-share-links')).toBeInTheDocument()
+    expect(fetchAllShareLinks).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -485,6 +540,7 @@ describe('ShareLinksSettings route by role', () => {
       expect(!!screen.queryByTestId('settings-index')).toBe(!shown)
       expect(fetchShareLinksSettings).toHaveBeenCalledTimes(shown ? 1 : 0)
       expect(updateShareLinksSettings).not.toHaveBeenCalled()
+      expect(fetchAllShareLinks).toHaveBeenCalledTimes(shown ? 1 : 0)
     },
   )
 })

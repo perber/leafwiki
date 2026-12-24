@@ -10,6 +10,7 @@ vi.mock('./auth', async (importOriginal) => ({
 
 import {
   createShareLink,
+  fetchAllShareLinks,
   fetchPageShareLinks,
   fetchShareLinksSettings,
   revokeShareLink,
@@ -79,6 +80,17 @@ describe('shareLinks API', () => {
       '/api/pages/page-1/share-links',
       { signal },
     )
+  })
+
+  it('lists all links for admins', async () => {
+    const reply = [{ id: 'l1', status: 'dangling', views: 3 }]
+    mockFetchWithAuth.mockResolvedValueOnce(reply)
+    const signal = new AbortController().signal
+
+    await expect(fetchAllShareLinks(signal)).resolves.toEqual(reply)
+    expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/share-links', {
+      signal,
+    })
   })
 
   it('revokes a link by its ID', async () => {

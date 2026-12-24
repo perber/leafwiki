@@ -8,7 +8,8 @@ import {
 } from './useShareLinkLabels'
 
 const CREATED = '2026-12-01T10:00:00Z'
-const EXPIRES = '2027-01-01T10:00:00Z'
+const EXPIRES = '2999-01-01T10:00:00Z'
+const PAST = '2021-01-01T00:00:00Z'
 // Fixed formats, so the expected dates don't depend on the test machine.
 const PREFS = { dateFormat: 'iso', timeFormat: '24h' } as const
 
@@ -54,6 +55,23 @@ describe('useShareLinkLabels', () => {
       name: 'an expired link',
       link: source({ status: 'expired' }),
       want: `Expired ${formatDateTime(EXPIRES, 'en', PREFS)}`,
+    },
+    {
+      // Dangling wins over expired on the server; the date still tells.
+      name: 'a dangling link past its expiry',
+      link: source({ status: 'dangling', expiresAt: PAST }),
+      want: `Expired ${formatDateTime(PAST, 'en', PREFS)}`,
+    },
+    {
+      name: 'a dangling link before its expiry',
+      link: source({ status: 'dangling' }),
+      want: `Expires ${formatDateTime(EXPIRES, 'en', PREFS)}`,
+    },
+    {
+      // The status of an active link comes from the server, not the clock.
+      name: 'an active link the server still counts active past its expiry',
+      link: source({ expiresAt: PAST }),
+      want: `Expires ${formatDateTime(PAST, 'en', PREFS)}`,
     },
     {
       name: 'a link without expiry',

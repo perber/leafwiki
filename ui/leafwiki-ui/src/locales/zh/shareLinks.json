@@ -35,7 +35,9 @@
   "link": {
     "status": {
       "active": "有效",
-      "expired": "已过期"
+      "expired": "已过期",
+      "dangling": "页面已删除",
+      "unknown": "未知"
     },
     "scope": {
       "page": "仅此页面",
@@ -59,6 +61,25 @@
     "confirm": "撤销链接",
     "revokedToast": "已撤销公开链接",
     "errorFallback": "无法撤销公开链接"
+  },
+  "allLinks": {
+    "sectionTitle": "所有公开链接",
+    "sectionDescription": "此 wiki 上的所有公开链接，最新的在前。浏览次数统计通过链接阅读的页面，大约每分钟更新一次。此处无法打开或复制链接，只能撤销。",
+    "loading": "正在加载公开链接…",
+    "empty": "还没有公开链接。",
+    "loadError": "暂时无法加载公开链接。",
+    "deletedPage": "已删除的页面",
+    "neverOpened": "从未",
+    "column": {
+      "page": "页面",
+      "status": "状态",
+      "scope": "范围",
+      "created": "创建",
+      "expires": "过期时间",
+      "views": "浏览次数",
+      "lastOpened": "最近打开",
+      "actions": "操作"
+    }
   },
   "settings": {
     "menuLabel": "公开链接",

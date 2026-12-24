@@ -30,6 +30,18 @@ export type ShareLink = {
   status: 'active' | 'expired'
 }
 
+// A link in the admin list of all links (GET /api/share-links).
+export type AdminShareLink = Omit<ShareLink, 'status'> & {
+  // dangling: the page is gone (wins over expired); opens nothing.
+  status: 'active' | 'expired' | 'dangling'
+  // Omitted for a dangling link. path is the route path, no leading slash.
+  page?: { title: string; path: string }
+  // Page reads through the link; stored about once a minute.
+  views: number
+  // UTC, RFC 3339; null when never opened.
+  lastAccessedAt: string | null
+}
+
 export type CreatedShareLink = {
   link: ShareLink
   // Returned only here, never again: keep it out of stores and logs.
@@ -89,6 +101,16 @@ export async function fetchPageShareLinks(
       signal,
     },
   )
+}
+
+/**
+ * Every link of the wiki, newest first, with its page and views; never
+ * tokens. Admins only (403 otherwise, also with --disable-auth).
+ */
+export async function fetchAllShareLinks(
+  signal?: AbortSignal,
+): Promise<AdminShareLink[]> {
+  return await fetchWithAuth<AdminShareLink[]>('/api/share-links', { signal })
 }
 
 /**

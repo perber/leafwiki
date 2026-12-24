@@ -35,7 +35,9 @@
   "link": {
     "status": {
       "active": "Active",
-      "expired": "Expired"
+      "expired": "Expired",
+      "dangling": "Page deleted",
+      "unknown": "Unknown"
     },
     "scope": {
       "page": "This page only",
@@ -59,6 +61,25 @@
     "confirm": "Revoke link",
     "revokedToast": "Public link revoked",
     "errorFallback": "Could not revoke the public link"
+  },
+  "allLinks": {
+    "sectionTitle": "All public links",
+    "sectionDescription": "Every public link on this wiki, newest first. Views count the pages read through a link and are updated about once a minute. A link can't be opened or copied here, only revoked.",
+    "loading": "Loading public links…",
+    "empty": "There are no public links yet.",
+    "loadError": "The public links can't be loaded right now.",
+    "deletedPage": "Deleted page",
+    "neverOpened": "Never",
+    "column": {
+      "page": "Page",
+      "status": "Status",
+      "scope": "Opens",
+      "created": "Created",
+      "expires": "Expires",
+      "views": "Views",
+      "lastOpened": "Last opened",
+      "actions": "Actions"
+    }
   },
   "settings": {
     "menuLabel": "Public links",

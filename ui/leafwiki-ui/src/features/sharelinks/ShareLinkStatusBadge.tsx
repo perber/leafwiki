@@ -1,9 +1,11 @@
-import type { ShareLink } from '@/lib/api/shareLinks'
 import { useTranslation } from 'react-i18next'
 
 type ShareLinkStatusBadgeProps = {
-  status: ShareLink['status']
+  status: string
 }
+
+// A newer server may send a status this client doesn't know yet.
+const KNOWN: readonly string[] = ['active', 'expired', 'dangling']
 
 // Active links stand out; every other status opens nothing.
 export function ShareLinkStatusBadge({ status }: ShareLinkStatusBadgeProps) {
@@ -17,7 +19,11 @@ export function ShareLinkStatusBadge({ status }: ShareLinkStatusBadgeProps) {
       }`}
       data-testid="public-link-status"
     >
-      {t(`link.status.${status}`)}
+      {t(
+        KNOWN.includes(status)
+          ? `link.status.${status}`
+          : 'link.status.unknown',
+      )}
     </span>
   )
 }

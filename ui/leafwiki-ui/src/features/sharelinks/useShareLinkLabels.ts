@@ -30,7 +30,7 @@ export function useShareLinkLabels(): ShareLinkLabels {
         if (!link.expiresAt) {
           return t('link.neverExpires')
         }
-        return t(link.status === 'expired' ? 'link.expired' : 'link.expires', {
+        return t(isExpired(link) ? 'link.expired' : 'link.expires', {
           date: formatDateTime(link.expiresAt),
         })
       },
@@ -42,6 +42,15 @@ export function useShareLinkLabels(): ShareLinkLabels {
     }),
     [t, formatDateTime, formatDateOnly],
   )
+}
+
+// The server's status decides for active and expired links. Dangling wins
+// over expired there, so for any other status the date tells.
+function isExpired(link: ShareLinkLabelSource): boolean {
+  if (link.status === 'active' || link.status === 'expired') {
+    return link.status === 'expired'
+  }
+  return !!link.expiresAt && Date.parse(link.expiresAt) <= Date.now()
 }
 
 // A user link without its label would show the name placeholder; it reads

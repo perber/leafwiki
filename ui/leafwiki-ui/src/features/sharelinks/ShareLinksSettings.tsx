@@ -12,10 +12,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { mapApiError } from '@/lib/api/errors'
 import { Link2, Link2Off, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useSetTitle } from '../viewer/setTitle'
+import { AllShareLinks } from './AllShareLinks'
 import { useShareLinksStore } from './shareLinksStore'
 
 // Settings > Public links: the admin switch for share links (#1252,
@@ -31,6 +32,7 @@ export default function ShareLinksSettings() {
   const switchSharing = useShareLinksStore((s) => s.switchSharing)
 
   const [saving, setSaving] = useState(false)
+  const allLinksHeadingId = useId()
 
   useEffect(() => {
     void loadSettings()
@@ -59,6 +61,8 @@ export default function ShareLinksSettings() {
   }
 
   const on = availability === 'on'
+  // Switched off, links stay revocable; pinned off, the list route is gone.
+  const known = availability === 'on' || availability === 'off'
 
   return (
     <div className="settings" data-testid="share-links-settings">
@@ -91,7 +95,7 @@ export default function ShareLinksSettings() {
               {t('settings.loadError')}
             </p>
           )}
-          {(availability === 'on' || availability === 'off') && (
+          {known && (
             <>
               <p
                 className="settings__status-line"
@@ -163,6 +167,18 @@ export default function ShareLinksSettings() {
           )}
         </div>
       </div>
+
+      {known && (
+        <div className="settings__section">
+          <h2 id={allLinksHeadingId} className="settings__section-title">
+            {t('allLinks.sectionTitle')}
+          </h2>
+          <p className="settings__section-description">
+            {t('allLinks.sectionDescription')}
+          </p>
+          <AllShareLinks labelledBy={allLinksHeadingId} />
+        </div>
+      )}
     </div>
   )
 }

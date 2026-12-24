@@ -35,7 +35,9 @@
   "link": {
     "status": {
       "active": "Activo",
-      "expired": "Caducado"
+      "expired": "Caducado",
+      "dangling": "Página eliminada",
+      "unknown": "Desconocido"
     },
     "scope": {
       "page": "Solo esta página",
@@ -59,6 +61,25 @@
     "confirm": "Revocar enlace",
     "revokedToast": "Enlace público revocado",
     "errorFallback": "No se pudo revocar el enlace público"
+  },
+  "allLinks": {
+    "sectionTitle": "Todos los enlaces públicos",
+    "sectionDescription": "Todos los enlaces públicos de esta wiki, los más recientes primero. Las visitas cuentan las páginas leídas a través de un enlace y se actualizan aproximadamente una vez por minuto. Aquí un enlace no se puede abrir ni copiar, solo revocar.",
+    "loading": "Cargando enlaces públicos…",
+    "empty": "Aún no hay enlaces públicos.",
+    "loadError": "Ahora mismo no se pueden cargar los enlaces públicos.",
+    "deletedPage": "Página eliminada",
+    "neverOpened": "Nunca",
+    "column": {
+      "page": "Página",
+      "status": "Estado",
+      "scope": "Abre",
+      "created": "Creado",
+      "expires": "Caduca",
+      "views": "Visitas",
+      "lastOpened": "Última apertura",
+      "actions": "Acciones"
+    }
   },
   "settings": {
     "menuLabel": "Enlaces públicos",

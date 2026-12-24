@@ -35,7 +35,9 @@
   "link": {
     "status": {
       "active": "Aktiv",
-      "expired": "Abgelaufen"
+      "expired": "Abgelaufen",
+      "dangling": "Seite gelöscht",
+      "unknown": "Unbekannt"
     },
     "scope": {
       "page": "Nur diese Seite",
@@ -59,6 +61,25 @@
     "confirm": "Link widerrufen",
     "revokedToast": "Öffentlicher Link widerrufen",
     "errorFallback": "Der öffentliche Link konnte nicht widerrufen werden"
+  },
+  "allLinks": {
+    "sectionTitle": "Alle öffentlichen Links",
+    "sectionDescription": "Alle öffentlichen Links dieses Wikis, die neuesten zuerst. Aufrufe zählen die über einen Link gelesenen Seiten und werden etwa einmal pro Minute aktualisiert. Hier können Sie einen Link nicht öffnen oder kopieren, nur widerrufen.",
+    "loading": "Öffentliche Links werden geladen…",
+    "empty": "Es gibt noch keine öffentlichen Links.",
+    "loadError": "Die öffentlichen Links können gerade nicht geladen werden.",
+    "deletedPage": "Gelöschte Seite",
+    "neverOpened": "Nie",
+    "column": {
+      "page": "Seite",
+      "status": "Status",
+      "scope": "Öffnet",
+      "created": "Erstellt",
+      "expires": "Läuft ab",
+      "views": "Aufrufe",
+      "lastOpened": "Zuletzt geöffnet",
+      "actions": "Aktionen"
+    }
   },
   "settings": {
     "menuLabel": "Öffentliche Links",
