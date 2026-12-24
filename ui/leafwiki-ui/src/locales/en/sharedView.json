@@ -14,5 +14,13 @@
   },
   "failed": {
     "description": "The page could not be loaded. Try again later."
+  },
+  "nav": {
+    "label": "Pages in this link",
+    "open": "Show pages",
+    "close": "Hide pages",
+    "expand": "Expand {{title}}",
+    "collapse": "Collapse {{title}}",
+    "untitled": "Untitled Page"
   }
 }

@@ -14,5 +14,13 @@
   },
   "failed": {
     "description": "无法加载页面。请稍后再试。"
+  },
+  "nav": {
+    "label": "此链接中的页面",
+    "open": "显示页面",
+    "close": "隐藏页面",
+    "expand": "展开 {{title}}",
+    "collapse": "折叠 {{title}}",
+    "untitled": "未命名页面"
   }
 }

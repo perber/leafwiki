@@ -25,6 +25,15 @@ export type SharedPage = {
   links: SharedPageLink[]
 }
 
+// A page in the navigation of a link (scopedread.TreeNodeView): the shared
+// page on top, for a subtree link every page below it in navigation order.
+export type SharedTreeNode = {
+  id: string
+  title: string
+  kind: 'page' | 'section'
+  children: SharedTreeNode[]
+}
+
 const sharedRequestInit = {
   credentials: 'omit',
   referrerPolicy: 'no-referrer',
@@ -49,6 +58,29 @@ export async function fetchSharedPage(
   }
   const page = (await res.json()) as SharedPage
   return { ...page, links: Array.isArray(page.links) ? page.links : [] }
+}
+
+// fetchSharedTree reads the navigation of a link, with the same errors as
+// fetchSharedPage.
+export async function fetchSharedTree(
+  token: string,
+  signal?: AbortSignal,
+): Promise<SharedTreeNode> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/shared/${encodeURIComponent(token)}/tree`,
+    { ...sharedRequestInit, signal },
+  )
+  if (!res.ok) {
+    throw await sharedReadError(res)
+  }
+  return withChildren((await res.json()) as SharedTreeNode)
+}
+
+// A node without a children list is one without subpages, like a page
+// without links in fetchSharedPage.
+function withChildren(node: SharedTreeNode): SharedTreeNode {
+  const children = Array.isArray(node.children) ? node.children : []
+  return { ...node, children: children.map(withChildren) }
 }
 
 async function sharedReadError(res: Response): Promise<Error> {

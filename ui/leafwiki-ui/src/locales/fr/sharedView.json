@@ -14,5 +14,13 @@
   },
   "failed": {
     "description": "La page n'a pas pu être chargée. Réessayez plus tard."
+  },
+  "nav": {
+    "label": "Pages de ce lien",
+    "open": "Afficher les pages",
+    "close": "Masquer les pages",
+    "expand": "Développer {{title}}",
+    "collapse": "Réduire {{title}}",
+    "untitled": "Page sans titre"
   }
 }

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import SharedLayout from './SharedLayout'
 import SharedLinkUnavailable from './SharedLinkUnavailable'
+import SharedTreeNav from './SharedTreeNav'
 import { createSharedLinkResolver } from './sharedLinkResolver'
 import { useSharedViewStore, type SharedViewOwner } from './sharedViewStore'
 
@@ -16,16 +17,39 @@ import { useSharedViewStore, type SharedViewOwner } from './sharedViewStore'
 export default function SharedViewPage() {
   const { token = '', pageId } = useParams()
 
-  // A new link or page mounts a new body, which owns nothing in the store
-  // yet: it shows the loading state from its first commit instead of the
-  // previous page with the new token or page id.
+  // A new link mounts a new view and a new page a new body, each owning
+  // nothing in the store yet: they show the loading state from their first
+  // commit instead of the previous link's tree or page.
+  return <SharedView key={token} token={token} pageId={pageId} />
+}
+
+// One link: its navigation, read once per token, beside the current page. A
+// link without subpages has none, nor has an unavailable page; a failed tree
+// read just leaves it out (#1252).
+function SharedView({ token, pageId }: { token: string; pageId?: string }) {
+  const [owner] = useState<SharedViewOwner>(() => ({}))
+  const tree = useSharedViewStore((s) =>
+    s.treeOwner === owner ? s.tree : null,
+  )
+  const pageShown = useSharedViewStore(
+    (s) => s.status === 'loading' || s.status === 'ready',
+  )
+  const loadTree = useSharedViewStore((s) => s.loadTree)
+  const clearTree = useSharedViewStore((s) => s.clearTree)
+
+  useEffect(() => {
+    void loadTree(owner, token)
+    return clearTree
+  }, [loadTree, clearTree, owner, token])
+
+  const nav =
+    tree && tree.children.length > 0 && pageShown ? (
+      <SharedTreeNav token={token} tree={tree} currentId={pageId ?? tree.id} />
+    ) : undefined
+
   return (
-    <SharedLayout>
-      <SharedViewBody
-        key={`${token}\u0000${pageId ?? ''}`}
-        token={token}
-        pageId={pageId}
-      />
+    <SharedLayout nav={nav}>
+      <SharedViewBody key={pageId ?? ''} token={token} pageId={pageId} />
     </SharedLayout>
   )
 }

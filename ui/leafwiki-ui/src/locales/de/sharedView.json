@@ -14,5 +14,13 @@
   },
   "failed": {
     "description": "Die Seite konnte nicht geladen werden. Versuchen Sie es später erneut."
+  },
+  "nav": {
+    "label": "Seiten in diesem Link",
+    "open": "Seiten anzeigen",
+    "close": "Seiten ausblenden",
+    "expand": "{{title}} aufklappen",
+    "collapse": "{{title}} zuklappen",
+    "untitled": "Unbenannte Seite"
   }
 }

@@ -1,6 +1,13 @@
 import '@/lib/i18n'
 import { useBrandingStore } from '@/stores/branding'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +32,21 @@ vi.mock('@/features/preview/MarkdownPreview', async (importOriginal) => {
         pathname: previewRenders.pathname(),
       })
       return <Preview {...props} />
+    },
+  }
+})
+
+// Every render of the shared navigation with the link it rendered for.
+const navRenders = vi.hoisted(() => ({
+  log: [] as { token: string; rootTitle: string }[],
+}))
+vi.mock('./SharedTreeNav', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./SharedTreeNav')>()
+  const Nav = actual.default
+  return {
+    default: (props: Parameters<typeof Nav>[0]) => {
+      navRenders.log.push({ token: props.token, rootTitle: props.tree.title })
+      return <Nav {...props} />
     },
   }
 })
@@ -58,21 +80,19 @@ const pages: Record<string, Reply> = {
   },
 }
 
-const fetchMock = vi.fn(
-  async (input: RequestInfo | URL, init?: RequestInit) => {
-    void init
-    const url = String(input)
-    const prefix = `/api/shared/${TOKEN}`
-    const reply = url.startsWith(prefix)
-      ? pages[url.slice(prefix.length)]
-      : null
-    const { status, body } = reply ?? { status: 404, body: notFoundBody }
-    return new Response(JSON.stringify(body), {
-      status,
-      headers: { 'Content-Type': 'application/json' },
-    })
-  },
-)
+async function answer(input: RequestInfo | URL, init?: RequestInit) {
+  void init
+  const url = String(input)
+  const prefix = `/api/shared/${TOKEN}`
+  const reply = url.startsWith(prefix) ? pages[url.slice(prefix.length)] : null
+  const { status, body } = reply ?? { status: 404, body: notFoundBody }
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const fetchMock = vi.fn(answer)
 
 const notFoundBody = {
   error: {
@@ -80,6 +100,19 @@ const notFoundBody = {
     message: 'Share link not found',
     template: 'share link not found',
   },
+}
+
+// The page reads, without the one tree read per link.
+function pageCalls() {
+  return fetchMock.mock.calls.filter(
+    ([input]) => !String(input).endsWith('/tree'),
+  )
+}
+
+function treeCalls() {
+  return fetchMock.mock.calls.filter(([input]) =>
+    String(input).endsWith('/tree'),
+  )
 }
 
 function renderAt(path: string) {
@@ -98,6 +131,7 @@ describe('SharedViewPage', () => {
     previewRenders.log = []
     vi.stubGlobal('fetch', fetchMock)
     useSharedViewStore.getState().clear()
+    useSharedViewStore.getState().clearTree()
     useBrandingStore.setState({ siteName: 'Leaf Site' })
     document.title = ''
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -372,7 +406,7 @@ describe('SharedViewPage', () => {
     await act(() => router.navigate(`/s/${TOKEN}/child-id`))
     await screen.findByText('Child text.')
 
-    const [first, second] = fetchMock.mock.calls
+    const [first, second] = pageCalls()
     expect(first[1]?.signal?.aborted).toBe(true)
     expect(second[1]?.signal?.aborted).toBe(false)
   })
@@ -405,9 +439,7 @@ describe('SharedViewPage', () => {
 
     expect(await screen.findByText(/expired or been revoked/)).toBeVisible()
     expect(screen.queryByText(/Root text with a/)).toBeNull()
-    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe(
-      '/api/shared/other-token/page',
-    )
+    expect(String(pageCalls().at(-1)?.[0])).toBe('/api/shared/other-token/page')
   })
 
   it('shows the failed state when the network fails', async () => {
@@ -442,5 +474,201 @@ describe('SharedViewPage', () => {
     } finally {
       for (const spy of spies) spy.mockRestore()
     }
+  })
+
+  describe('navigation', () => {
+    const subtree = {
+      status: 200,
+      body: {
+        id: 'root',
+        title: 'Shared Root',
+        kind: 'section',
+        children: [
+          { id: 'child-id', title: 'Shared Child', kind: 'page', children: [] },
+        ],
+      },
+    }
+
+    beforeEach(() => {
+      pages['/tree'] = subtree
+    })
+
+    afterEach(() => {
+      delete pages['/tree']
+    })
+
+    function navigation() {
+      return screen.queryByRole('navigation', { name: 'Pages in this link' })
+    }
+
+    it('lists the pages of a subtree link next to the page', async () => {
+      renderAt(`/s/${TOKEN}`)
+      await screen.findByText(/Root text with a/)
+
+      const nav = await screen.findByRole('navigation', {
+        name: 'Pages in this link',
+      })
+      expect(
+        within(nav).getByRole('link', { name: 'Shared Root' }),
+      ).toHaveAttribute('aria-current', 'page')
+      expect(
+        within(nav).getByRole('link', { name: 'Shared Child' }),
+      ).toHaveAttribute('href', `/s/${TOKEN}/child-id`)
+    })
+
+    it('reads the tree once per link, not per page', async () => {
+      renderAt(`/s/${TOKEN}`)
+      const nav = await screen.findByRole('navigation', {
+        name: 'Pages in this link',
+      })
+
+      await userEvent.click(
+        within(nav).getByRole('link', { name: 'Shared Child' }),
+      )
+
+      expect(await screen.findByText('Child text.')).toBeInTheDocument()
+      expect(
+        within(navigation()!).getByRole('link', { name: 'Shared Child' }),
+      ).toHaveAttribute('aria-current', 'page')
+      expect(treeCalls().map(([input]) => String(input))).toEqual([
+        `/api/shared/${TOKEN}/tree`,
+      ])
+    })
+
+    it.each([
+      {
+        name: 'a link without subpages',
+        tree: {
+          status: 200,
+          body: {
+            id: 'root',
+            title: 'Shared Root',
+            kind: 'page',
+            children: [],
+          },
+        },
+      },
+      {
+        name: 'a tree read that fails',
+        tree: { status: 404, body: notFoundBody },
+      },
+      {
+        name: 'a tree read the server answers with an error',
+        tree: { status: 500, body: 'oops' },
+      },
+    ])('shows the page without navigation for $name', async ({ tree }) => {
+      pages['/tree'] = tree
+      renderAt(`/s/${TOKEN}`)
+
+      expect(await screen.findByText(/Root text with a/)).toBeVisible()
+      await waitFor(() => expect(treeCalls()).toHaveLength(1))
+      expect(navigation()).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show pages' })).toBeNull()
+    })
+
+    it('shows the page without navigation when the network fails for the tree', async () => {
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).endsWith('/tree'))
+          throw new TypeError('Failed to fetch')
+        return answer(String(input), init)
+      })
+      try {
+        renderAt(`/s/${TOKEN}`)
+
+        expect(await screen.findByText(/Root text with a/)).toBeVisible()
+        expect(navigation()).toBeNull()
+      } finally {
+        fetchMock.mockImplementation(answer)
+      }
+    })
+
+    it('shows no navigation next to an unavailable page', async () => {
+      renderAt(`/s/${TOKEN}/sibling-id`)
+
+      expect(await screen.findByText(/expired or been revoked/)).toBeVisible()
+      await waitFor(() => expect(treeCalls()).toHaveLength(1))
+      expect(navigation()).toBeNull()
+    })
+
+    // Not even for the first commit after the token changed, before any
+    // effect has run.
+    it('never shows the tree of the previous link', async () => {
+      const router = renderAt(`/s/${TOKEN}`)
+      await screen.findByRole('navigation', { name: 'Pages in this link' })
+      fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}))
+      fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}))
+      navRenders.log = []
+
+      await act(() => router.navigate('/s/other-token'))
+
+      expect(navRenders.log).toEqual([])
+      expect(navigation()).toBeNull()
+    })
+
+    it('aborts the tree read when the view closes', async () => {
+      renderAt(`/s/${TOKEN}`)
+      await waitFor(() => expect(treeCalls()).toHaveLength(1))
+
+      cleanup()
+
+      expect(treeCalls()[0][1]?.signal?.aborted).toBe(true)
+      expect(useSharedViewStore.getState().tree).toBeNull()
+    })
+
+    it('keeps the token out of the store', async () => {
+      renderAt(`/s/${TOKEN}`)
+      await screen.findByRole('navigation', { name: 'Pages in this link' })
+
+      expect(JSON.stringify(useSharedViewStore.getState())).not.toContain(TOKEN)
+    })
+
+    it('puts the navigation in a drawer at mobile width', async () => {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 767px)',
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+      renderAt(`/s/${TOKEN}`)
+      const open = await screen.findByRole('button', { name: 'Show pages' })
+      expect(open).toHaveAttribute('aria-expanded', 'false')
+      expect(navigation()).toBeNull()
+
+      await userEvent.click(open)
+
+      expect(open).toHaveAttribute('aria-expanded', 'true')
+      await userEvent.click(
+        within(navigation()!).getByRole('link', { name: 'Shared Child' }),
+      )
+
+      expect(await screen.findByText('Child text.')).toBeInTheDocument()
+      expect(navigation()).toBeNull()
+      expect(open).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes the drawer from its backdrop', async () => {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 767px)',
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+      renderAt(`/s/${TOKEN}`)
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Show pages' }),
+      )
+
+      await userEvent.click(screen.getByRole('button', { name: 'Hide pages' }))
+
+      expect(navigation()).toBeNull()
+    })
   })
 })

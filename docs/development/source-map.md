@@ -520,9 +520,13 @@ light/dark mode application).
   switcher, `AvatarPanel.tsx`, `ChangeOwnPasswordPanel.tsx`, `TotpPanel.tsx`).
 - **`features/sharedview`** — the public viewer of share links (#1252) at `/s/<token>` and
   `/s/<token>/<pageId>`, routed outside the auth wrappers so it never redirects to a login
-  page: `SharedViewPage.tsx`, `SharedLayout.tsx` (no sidebar, search, user menu or page
-  actions), `SharedLinkUnavailable.tsx` (one state for unknown, expired, revoked and
-  out-of-scope), `sharedViewStore.ts` (the page, never the token) and `sharedLinkResolver.tsx`
+  page: `SharedViewPage.tsx`, `SharedLayout.tsx` (no search, user menu or page actions; the
+  link's navigation beside the page, a drawer at mobile width), `SharedTreeNav.tsx` (the
+  navigation of a subtree link from `/api/shared/<token>/tree`, separate from the wiki's
+  `TreeView`; none when the shared page has no subpages), `SharedLinkUnavailable.tsx` (one
+  state for unknown, expired, revoked and out-of-scope), `sharedViewStore.ts` (the page and
+  the tree, never the token), `sharedPagePath.ts` (the `/s/<token>/<pageId>` URL) and
+  `sharedLinkResolver.tsx`
   (the `PreviewLinkResolver` that links only the pages the server listed in `links`, shows
   every other page link as plain text and loads assets through `/api/shared`). Reads go through
   `lib/api/shared.ts`.
