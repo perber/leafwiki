@@ -341,7 +341,7 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 	}
 
 	// Unknown routes: shell responders, then the embedded SPA shell (see shell.go).
-	shell := newShellHandler(frontendCfg, opts, customStylesheetPath)
+	shell := newShellHandler(frontendCfg, opts, customStylesheetPath, capabilities)
 	if EmbedFrontend == "true" {
 		fsys, err := fs.Sub(frontend, "dist")
 		if err != nil {

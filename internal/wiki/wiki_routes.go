@@ -289,6 +289,9 @@ func (w *Wiki) Registrars() []httpinternal.RouteRegistrar {
 		w.healthRoutes,
 		w.resyncRoutes,
 		w.seoRoutes(),
+		// The share link viewer's path is hardened even when share links
+		// are pinned off, so an old link is never logged (ADR-0029).
+		wikishares.ViewerRoutes{},
 	}
 	if w.backupRoutes != nil {
 		registrars = append(registrars, w.backupRoutes)

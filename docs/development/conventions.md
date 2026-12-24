@@ -78,6 +78,7 @@ Rules:
    |---|---|---|
    | `RouteRegistrar` | `internal/http/registrar.go` | each slice registers its own routes |
    | `RouterContext.CapabilityGroup` | `internal/http/registrar.go` | read-only routes whose URL secret is the authorization (share links); no identity, hardened, never logged ([ADR-0019](./adr/0019-capability-routes-without-identity.md)) |
+   | `RouterContext.CapabilityShellPath` | `internal/http/registrar.go` | SPA routes whose URL carries a secret (the share link viewer's `/s`); the shell there is hardened, never logged, without responders, contributors or `InjectCodeInHeader` ([ADR-0029](./adr/0029-capability-shell-paths.md)) |
    | `PageSideEffect` | `internal/wiki/pagesave` | reactions to page create/update/move/delete/restore |
    | `ShellResponder` / `ShellContributor` on `FrontendConfig` | `internal/http/shell.go` | the HTML document served for SPA routes: title, head and `#root` markup, or another response ([ADR-0017](./adr/0017-spa-shell-contributors.md)) |
    | Top-level URL namespace (`serverTopLevelSegments`, `reserved_top_level_spa_routes.json`) | `internal/http/reserved_top_level.go` | a new top-level route reserves its first segment as a root slug; the composition root injects it into the tree ([ADR-0027](./adr/0027-reserved-top-level-segments.md)) |
