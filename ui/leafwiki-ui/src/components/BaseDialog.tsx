@@ -11,7 +11,7 @@ import { createHotkeyDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { useDialogsStore } from '@/stores/dialogs'
 import { HotKeyDefinition, useHotKeysStore } from '@/stores/hotkeys'
 import { Loader2 } from 'lucide-react'
-import { ReactNode, useEffect } from 'react'
+import { ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { Button } from './ui/button'
 
 // A generic dialog component that can be used as a base for other dialogs.
@@ -75,6 +75,15 @@ export default function BaseDialog({
   const registerHotkey = useHotKeysStore((s) => s.registerHotkey)
   const unregisterHotkey = useHotKeysStore((s) => s.unregisterHotkey)
 
+  // Most dialogs pass onClose, onConfirm and buttons inline, so they change on
+  // every render. The hotkeys read them through this ref instead of depending
+  // on them: re-registering on each render would put the dialog's hotkeys back
+  // on top of the stack, above a nested confirmation's Escape.
+  const latest = useRef({ onClose, onConfirm, buttons })
+  useLayoutEffect(() => {
+    latest.current = { onClose, onConfirm, buttons }
+  })
+
   useEffect(() => {
     // Only register hotkeys when the dialog is open
     if (!open) {
@@ -84,6 +93,7 @@ export default function BaseDialog({
     const confirmHotkey: HotKeyDefinition = createHotkeyDefinition(
       'dialog.confirm',
       async () => {
+        const { onClose, onConfirm, buttons } = latest.current
         if (defaultAction === 'cancel') {
           onClose()
           closeDialog()
@@ -110,7 +120,7 @@ export default function BaseDialog({
     const cancelHotkey: HotKeyDefinition = createHotkeyDefinition(
       'dialog.close',
       () => {
-        onClose()
+        latest.current.onClose()
         closeDialog()
       },
     )
@@ -123,14 +133,11 @@ export default function BaseDialog({
     }
   }, [
     open,
-    onClose,
-    onConfirm,
     closeDialog,
     dialogType,
     registerHotkey,
     unregisterHotkey,
     defaultAction,
-    buttons,
   ])
 
   return (
