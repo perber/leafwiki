@@ -33,9 +33,9 @@ vi.mock('react-i18next', () => ({
         'permalinkDialog.copyLink': 'Copy link',
         'permalinkDialog.openLink': 'Open link',
         'permalinkDialog.purposeNote':
-          'This is a permanent internal link. It keeps working even after the page is renamed or moved.',
+          'An internal link that keeps working when the page is renamed or moved.',
         'permalinkDialog.accessNote':
-          'It is not a public link. Anyone you send it to still needs to sign in to this wiki.',
+          'Not a public link: you need to sign in to open it unless the wiki is public.',
         'permalinkDialog.copiedToast': 'Permalink copied',
         'permalinkDialog.copyErrorToast': 'Could not copy permalink',
       })[key] ?? key,
@@ -63,7 +63,7 @@ describe('PermalinkDialog', () => {
 
     expect(
       screen.getByTestId('permalink-dialog-purpose-note').textContent,
-    ).toMatch(/permanent internal link/i)
+    ).toMatch(/internal link that keeps working/i)
     expect(
       screen.getByTestId('permalink-dialog-access-note').textContent,
     ).toMatch(/not a public link/i)
