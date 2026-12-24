@@ -95,6 +95,12 @@ describe('SharedTreeNav', () => {
       shown: ['Root', 'Guide', 'Install', 'Deep', 'FAQ'],
       hidden: ['FAQ Sub'],
     },
+    {
+      name: 'the shared page for an id outside the tree',
+      currentId: 'not-in-tree',
+      shown: ['Root', 'Guide', 'FAQ'],
+      hidden: ['Install', 'Deep', 'FAQ Sub'],
+    },
   ])(
     'expands the way to $name and its subpages only',
     ({ currentId, shown, hidden }) => {
@@ -202,5 +208,85 @@ describe('SharedTreeNav', () => {
     for (const id of ['root', 'guide', 'install', 'faq']) {
       expect(text).not.toContain(id)
     }
+  })
+
+  it('marks no page for an id outside the tree', () => {
+    renderNav('not-in-tree')
+
+    expect(
+      within(nav())
+        .getAllByRole('link')
+        .filter((a) => a.hasAttribute('aria-current')),
+    ).toEqual([])
+  })
+
+  it('expands every ancestor of a page six levels deep', () => {
+    const levels = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']
+    const deepTree = levels.reduceRight<SharedTreeNode>(
+      (child, id) =>
+        node(id, `Level ${id}`, [child, node(`${id}-side`, `Side ${id}`)]),
+      node('l7', 'Level l7'),
+    )
+    renderNav('l7', TOKEN, node('root', 'Root', [deepTree]))
+
+    for (const id of [...levels, 'l7']) {
+      expect(screen.getByRole('link', { name: `Level ${id}` })).toHaveAttribute(
+        'href',
+        `/s/${TOKEN}/${id}`,
+      )
+    }
+    expect(screen.getByRole('link', { name: 'Level l7' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(
+      screen
+        .getAllByRole('button', { expanded: true })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Collapse Root', ...levels.map((id) => `Collapse Level ${id}`)])
+  })
+
+  it('tells pages with the same title apart by their link', () => {
+    renderNav(
+      'b',
+      TOKEN,
+      node('root', 'Root', [node('a', 'Same'), node('b', 'Same')]),
+    )
+
+    const same = screen.getAllByRole('link', { name: 'Same' })
+    expect(same.map((a) => a.getAttribute('href'))).toEqual([
+      `/s/${TOKEN}/a`,
+      `/s/${TOKEN}/b`,
+    ])
+    expect(same.map((a) => a.getAttribute('aria-current'))).toEqual([
+      null,
+      'page',
+    ])
+  })
+
+  it.each([
+    { name: 'a very long title', title: 'Long '.repeat(400).trim() },
+    { name: 'a right-to-left title', title: 'מדריך התקנה' },
+    { name: 'an emoji and CJK title', title: '🌿 安装指南 Ünïcödé' },
+    { name: 'a title with markup', title: '<img src=x onerror=alert(1)>' },
+  ])('shows $name as plain text', ({ title }) => {
+    renderNav('root', TOKEN, node('root', 'Root', [node('t', title)]))
+
+    const link = screen.getByRole('link', { name: title })
+    expect(link).toHaveAttribute('href', `/s/${TOKEN}/t`)
+    expect(link.textContent).toBe(title)
+    expect(nav().querySelector('img')).toBeNull()
+  })
+
+  it('lists every page of a link with many subpages', () => {
+    const many = Array.from({ length: 2000 }, (_, i) =>
+      node(`p${i}`, `Page ${i}`),
+    )
+    const { container } = renderNav('p1999', TOKEN, node('root', 'Root', many))
+
+    // A DOM query: role queries over 2000 entries are too slow for jsdom.
+    const links = Array.from(container.querySelectorAll('nav a'))
+    expect(links).toHaveLength(2001)
+    expect(links.at(-1)).toHaveAttribute('aria-current', 'page')
   })
 })

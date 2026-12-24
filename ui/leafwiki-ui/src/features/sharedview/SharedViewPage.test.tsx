@@ -115,18 +115,27 @@ function treeCalls() {
   )
 }
 
-// Desktop or mobile width as useIsMobile sees it.
+// Desktop or mobile width as useIsMobile sees it; the returned function
+// resizes the window across the breakpoint.
 function stubViewport({ mobile }: { mobile: boolean }) {
+  let isMobile = mobile
+  const listeners = new Set<() => void>()
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-    matches: mobile && query === '(max-width: 767px)',
+    get matches() {
+      return isMobile && query === '(max-width: 767px)'
+    },
     media: query,
     onchange: null,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
+    addEventListener: (_: string, l: () => void) => listeners.add(l),
+    removeEventListener: (_: string, l: () => void) => listeners.delete(l),
     addListener: vi.fn(),
     removeListener: vi.fn(),
     dispatchEvent: vi.fn(),
   }))
+  return (next: boolean) => {
+    isMobile = next
+    act(() => listeners.forEach((l) => l()))
+  }
 }
 
 function renderAt(path: string) {
@@ -561,6 +570,43 @@ describe('SharedViewPage', () => {
         name: 'a tree read the server answers with an error',
         tree: { status: 500, body: 'oops' },
       },
+      {
+        name: 'a tree read that is rate limited',
+        tree: {
+          status: 429,
+          body: {
+            error: {
+              code: 'share_link_too_many_attempts',
+              message: 'Too many',
+              template: 'too many',
+            },
+          },
+        },
+      },
+      {
+        name: 'a tree read during a restore',
+        tree: {
+          status: 503,
+          body: {
+            error: {
+              code: 'share_link_store_unavailable',
+              message: 'Unavailable',
+              template: 'unavailable',
+            },
+          },
+        },
+      },
+      {
+        name: 'a tree answer that is not JSON',
+        tree: { status: 200, body: undefined },
+      },
+      {
+        name: 'a root without a children list',
+        tree: {
+          status: 200,
+          body: { id: 'root', title: 'Shared Root', kind: 'page' },
+        },
+      },
     ])('shows the page without navigation for $name', async ({ tree }) => {
       pages['/tree'] = tree
       renderAt(`/s/${TOKEN}`)
@@ -656,6 +702,264 @@ describe('SharedViewPage', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Hide pages' }))
 
       expect(navigation()).toBeNull()
+    })
+
+    // Holds back the answer to one kind of read until the test releases it.
+    function holdBack(kind: 'tree' | 'page') {
+      let release: () => void = () => {}
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).endsWith('/tree') === (kind === 'tree')) await gate
+        return answer(input, init)
+      })
+      return async () => {
+        await act(async () => release())
+      }
+    }
+
+    it('shows the navigation while the page is still loading', async () => {
+      const releasePage = holdBack('page')
+      try {
+        renderAt(`/s/${TOKEN}`)
+
+        expect(
+          await screen.findByRole('navigation', { name: 'Pages in this link' }),
+        ).toBeVisible()
+        expect(screen.getByText('Loading shared page…')).toBeInTheDocument()
+
+        await releasePage()
+        expect(await screen.findByText(/Root text with a/)).toBeVisible()
+        expect(navigation()).not.toBeNull()
+      } finally {
+        fetchMock.mockImplementation(answer)
+      }
+    })
+
+    it('adds the navigation when the tree answers after the page', async () => {
+      const releaseTree = holdBack('tree')
+      try {
+        renderAt(`/s/${TOKEN}`)
+        expect(await screen.findByText(/Root text with a/)).toBeVisible()
+        expect(navigation()).toBeNull()
+
+        await releaseTree()
+
+        expect(
+          await screen.findByRole('navigation', { name: 'Pages in this link' }),
+        ).toBeVisible()
+      } finally {
+        fetchMock.mockImplementation(answer)
+      }
+    })
+
+    it('keeps the navigation while the next page loads', async () => {
+      const router = renderAt(`/s/${TOKEN}`)
+      await screen.findByRole('navigation', { name: 'Pages in this link' })
+      await screen.findByText(/Root text with a/)
+      fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}))
+
+      await act(() => router.navigate(`/s/${TOKEN}/child-id`))
+
+      expect(screen.getByText('Loading shared page…')).toBeInTheDocument()
+      expect(
+        within(navigation()!).getByRole('link', { name: 'Shared Child' }),
+      ).toHaveAttribute('aria-current', 'page')
+    })
+
+    // Two links, each with its own tree; the other link's page and tree
+    // answer only once the test releases them.
+    const OTHER = 'other_Token-456'
+    function twoLinks() {
+      let release: () => void = () => {}
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input)
+        const prefix = `/api/shared/${OTHER}`
+        if (!url.startsWith(prefix)) return answer(input, init)
+        await gate
+        const rest = url.slice(prefix.length)
+        const body =
+          rest === '/tree'
+            ? {
+                id: 'o-root',
+                title: 'Other Root',
+                kind: 'section',
+                children: [
+                  {
+                    id: 'o-child',
+                    title: 'Other Child',
+                    kind: 'page',
+                    children: [],
+                  },
+                ],
+              }
+            : {
+                ...(pages['/pages/child-id'].body as object),
+                content: 'Other text.',
+              }
+        return new Response(JSON.stringify(body), { status: 200 })
+      })
+      return async () => {
+        await act(async () => release())
+      }
+    }
+
+    it('shows the tree of the new link after a switch between two links', async () => {
+      const releaseOther = twoLinks()
+      try {
+        const router = renderAt(`/s/${TOKEN}`)
+        await screen.findByRole('navigation', { name: 'Pages in this link' })
+
+        await act(() => router.navigate(`/s/${OTHER}`))
+        expect(navigation()).toBeNull()
+        await releaseOther()
+
+        const nav = await screen.findByRole('navigation', {
+          name: 'Pages in this link',
+        })
+        expect(
+          within(nav).getByRole('link', { name: 'Other Child' }),
+        ).toHaveAttribute('href', `/s/${OTHER}/o-child`)
+        expect(
+          within(nav).queryByRole('link', { name: 'Shared Child' }),
+        ).toBeNull()
+        expect(await screen.findByText('Other text.')).toBeVisible()
+      } finally {
+        fetchMock.mockImplementation(answer)
+      }
+    })
+
+    it('never shows a tree that answers after the reader switched links', async () => {
+      const releaseTree = holdBack('tree')
+      try {
+        const router = renderAt(`/s/${TOKEN}`)
+        await screen.findByText(/Root text with a/)
+        await act(() => router.navigate('/s/other-token'))
+        await screen.findByText(/expired or been revoked/)
+        navRenders.log = []
+
+        await releaseTree()
+
+        expect(treeCalls()[0][1]?.signal?.aborted).toBe(true)
+        expect(navRenders.log).toEqual([])
+        expect(navigation()).toBeNull()
+      } finally {
+        fetchMock.mockImplementation(answer)
+      }
+    })
+
+    it('shows neither the token nor page ids as text', async () => {
+      renderAt(`/s/${TOKEN}/child-id`)
+      await screen.findByRole('navigation', { name: 'Pages in this link' })
+      await screen.findByText('Child text.')
+
+      const text = document.body.textContent ?? ''
+      expect(text).not.toContain(TOKEN)
+      expect(text).not.toContain('child-id')
+    })
+
+    it('opens, uses and closes the drawer with the keyboard', async () => {
+      stubViewport({ mobile: true })
+      const user = userEvent.setup()
+      renderAt(`/s/${TOKEN}`)
+      const open = await screen.findByRole('button', { name: 'Show pages' })
+      await screen.findByText(/Root text with a/)
+
+      await user.tab()
+      expect(open).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(open).toHaveAttribute('aria-expanded', 'true')
+      await user.keyboard(' ')
+      expect(open).toHaveAttribute('aria-expanded', 'false')
+      expect(navigation()).toBeNull()
+
+      await user.keyboard('{Enter}')
+      const child = within(navigation()!).getByRole('link', {
+        name: 'Shared Child',
+      })
+      for (let i = 0; i < 10 && document.activeElement !== child; i++) {
+        await user.tab()
+      }
+      expect(child).toHaveFocus()
+      await user.keyboard('{Enter}')
+
+      expect(await screen.findByText('Child text.')).toBeInTheDocument()
+      expect(navigation()).toBeNull()
+      expect(open).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes the drawer when the reader picks the page already shown', async () => {
+      stubViewport({ mobile: true })
+      renderAt(`/s/${TOKEN}`)
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Show pages' }),
+      )
+
+      await userEvent.click(
+        within(navigation()!).getByRole('link', { name: 'Shared Root' }),
+      )
+
+      expect(navigation()).toBeNull()
+      expect(
+        screen.getByRole('button', { name: 'Show pages' }),
+      ).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes the drawer when the window grows past mobile width', async () => {
+      const resize = stubViewport({ mobile: true })
+      renderAt(`/s/${TOKEN}`)
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Show pages' }),
+      )
+
+      resize(false)
+      expect(navigation()).not.toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show pages' })).toBeNull()
+      resize(true)
+
+      expect(navigation()).toBeNull()
+      expect(
+        screen.getByRole('button', { name: 'Show pages' }),
+      ).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('locks page scrolling while the drawer is open', async () => {
+      stubViewport({ mobile: true })
+      renderAt(`/s/${TOKEN}`)
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Show pages' }),
+      )
+      expect(document.body.style.overflow).toBe('hidden')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Hide pages' }))
+      expect(document.body.style.overflow).toBe('')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Show pages' }))
+      cleanup()
+      expect(document.body.style.overflow).toBe('')
+    })
+
+    it('treats a page without a children list as one without subpages', async () => {
+      pages['/tree'] = {
+        status: 200,
+        body: {
+          id: 'root',
+          title: 'Shared Root',
+          kind: 'section',
+          children: [{ id: 'child-id', title: 'Shared Child', kind: 'page' }],
+        },
+      }
+      renderAt(`/s/${TOKEN}/child-id`)
+
+      const nav = await screen.findByRole('navigation', {
+        name: 'Pages in this link',
+      })
+      expect(
+        within(nav).getByRole('link', { name: 'Shared Child' }),
+      ).toHaveAttribute('aria-current', 'page')
+      expect(
+        within(nav).queryByRole('button', { name: /Shared Child/ }),
+      ).toBeNull()
     })
   })
 })
