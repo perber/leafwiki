@@ -22,16 +22,31 @@ describe('shareLinks API', () => {
     mockFetchWithAuth.mockReset()
   })
 
-  it('reads the settings from the share link slice', async () => {
-    const reply = { enabled: true, envManaged: false }
+  it.each([
+    {
+      name: 'the settings from the share link slice',
+      call: (signal: AbortSignal) => fetchShareLinksSettings(signal),
+      url: '/api/share-links/settings',
+      reply: { enabled: true, envManaged: false },
+    },
+    {
+      name: "the page's links",
+      call: (signal: AbortSignal) => fetchPageShareLinks('page-1', signal),
+      url: '/api/pages/page-1/share-links',
+      reply: [{ id: 'l1', pageId: 'page-1', status: 'active' }],
+    },
+    {
+      name: 'all links for admins',
+      call: (signal: AbortSignal) => fetchAllShareLinks(signal),
+      url: '/api/share-links',
+      reply: [{ id: 'l1', status: 'dangling', views: 3 }],
+    },
+  ])('reads $name', async ({ call, url, reply }) => {
     mockFetchWithAuth.mockResolvedValueOnce(reply)
     const signal = new AbortController().signal
 
-    await expect(fetchShareLinksSettings(signal)).resolves.toEqual(reply)
-    expect(mockFetchWithAuth).toHaveBeenCalledWith(
-      '/api/share-links/settings',
-      { signal },
-    )
+    await expect(call(signal)).resolves.toEqual(reply)
+    expect(mockFetchWithAuth).toHaveBeenCalledWith(url, { signal })
   })
 
   it.each([true, false])(
@@ -68,29 +83,6 @@ describe('shareLinks API', () => {
       '/api/pages/page-1/share-links',
       { method: 'POST', body: JSON.stringify(input) },
     )
-  })
-
-  it("lists the page's links", async () => {
-    const reply = [{ id: 'l1', pageId: 'page-1', status: 'active' }]
-    mockFetchWithAuth.mockResolvedValueOnce(reply)
-    const signal = new AbortController().signal
-
-    await expect(fetchPageShareLinks('page-1', signal)).resolves.toEqual(reply)
-    expect(mockFetchWithAuth).toHaveBeenCalledWith(
-      '/api/pages/page-1/share-links',
-      { signal },
-    )
-  })
-
-  it('lists all links for admins', async () => {
-    const reply = [{ id: 'l1', status: 'dangling', views: 3 }]
-    mockFetchWithAuth.mockResolvedValueOnce(reply)
-    const signal = new AbortController().signal
-
-    await expect(fetchAllShareLinks(signal)).resolves.toEqual(reply)
-    expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/share-links', {
-      signal,
-    })
   })
 
   it('revokes a link by its ID', async () => {
