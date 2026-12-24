@@ -1,5 +1,9 @@
 import { PageNode } from '@/lib/api/pages'
 
+// What a [[Title]] lookup returns per match: only the path the link points
+// to (without leading slash) is read, so callers need not build PageNodes.
+export type WikilinkTarget = Pick<PageNode, 'path'>
+
 const WIKILINK_RE = /\[\[(\S[^\]|#\n]*?)(?:\|([^\]\n]+?))?\]\]/g
 
 // Splits content into alternating [text, code, text, code, ...] segments.
@@ -31,11 +35,11 @@ const CODE_SPLIT_RE = /(```[\s\S]*?```|`[^`\n]+`)/g
  */
 export function preprocessWikilinks(
   content: string,
-  getPagesByTitle: (title: string) => PageNode[],
+  getPagesByTitle: (title: string) => WikilinkTarget[],
 ): string {
-  const cache = new Map<string, PageNode[]>()
+  const cache = new Map<string, WikilinkTarget[]>()
 
-  const getMatches = (title: string): PageNode[] => {
+  const getMatches = (title: string): WikilinkTarget[] => {
     const key = title.toLowerCase()
     if (!cache.has(key)) cache.set(key, getPagesByTitle(title))
     return cache.get(key)!

@@ -90,6 +90,7 @@ Rules:
    | Share dialog sections (`ShareDialogSection`) | `lib/registries/shareDialogSectionRegistry.ts`, registered in `lib/registries/index.tsx` | content of the "Share {{item}}" dialog (permalink, public links, …) ([ADR-0031](./adr/0031-share-dialog-sections.md)) |
    | Toolbar actions | `useToolbarActions` per feature | toolbar buttons |
    | Page panel sections (`PagePanelSection`) | `features/preview/pagePanelSection.ts`, composed in `features/viewer/PageViewer.tsx` | groups in the page side panel and its dropdown (headings, attachments, …) ([ADR-0021](./adr/0021-page-side-panel-sections.md)) |
+   | Preview link resolver (`PreviewLinkResolver`) | `features/preview/previewLinkResolver.ts`, passed to `MarkdownPreview` as `linkResolver`; default `features/preview/wikiLinkResolver.ts` | where page links, wikilinks, assets and image clicks in rendered Markdown lead, per audience (wiki, shared view) ([ADR-0030](./adr/0030-preview-link-resolver.md)) |
 
 2. **No fitting seam → add the extension point first**, in its own PR, with the existing
    behaviour as its first user and no behaviour change. Then build the feature on it. A new

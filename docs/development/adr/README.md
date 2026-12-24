@@ -74,4 +74,5 @@ Status values: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded by 
 | [0027](./0027-reserved-top-level-segments.md) | The top-level URL namespace is declared in `internal/http` and injected into the tree | Proposed |
 | [0028](./0028-share-links-runtime-switch.md) | Share links are switched at runtime by an admin unless `--enable-share-links` pins them; only `ShareLinkService` reads the switch; views counted in memory and stored per UTC day in batches | Proposed |
 | [0029](./0029-capability-shell-paths.md) | SPA routes that carry a secret are registered as capability shell paths: hardened, never logged, without shell contributors or `InjectCodeInHeader` | Proposed |
+| [0030](./0030-preview-link-resolver.md) | The Markdown preview resolves links and assets through a `PreviewLinkResolver` | Proposed |
 | [0031](./0031-share-dialog-sections.md) | The share dialog renders registered sections | Proposed |
