@@ -1,10 +1,16 @@
 import { ApiError } from '@/lib/api/auth'
 import { asApiLocalizedError } from '@/lib/api/errors'
-import { fetchSharedPage, type SharedPage } from '@/lib/api/shared'
+import {
+  fetchSharedPage,
+  fetchSharedTree,
+  type SharedPage,
+  type SharedTreeNode,
+} from '@/lib/api/shared'
 import { create } from 'zustand'
 
-// What the shared view shows: the page, or why there is none. The token is
-// passed to load and never kept here (#1252).
+// What the shared view shows: the page, or why there is none, and the
+// navigation of the link. The token is passed to load and loadTree and never
+// kept here (#1252).
 export type SharedViewStatus =
   | 'loading'
   | 'ready'
@@ -28,11 +34,18 @@ type SharedViewStore = {
     pageId?: string,
   ) => Promise<void>
   clear: () => void
+  // The link's navigation, read once per token and owned like the page; null
+  // while loading or when the read failed, which only hides the navigation.
+  treeOwner: SharedViewOwner | null
+  tree: SharedTreeNode | null
+  loadTree: (owner: SharedViewOwner, token: string) => Promise<void>
+  clearTree: () => void
 }
 
 // The read in flight; a newer load aborts it, so a slow answer for a page the
 // reader already left never replaces the current one.
 let inFlight: AbortController | null = null
+let treeInFlight: AbortController | null = null
 
 export const useSharedViewStore = create<SharedViewStore>((set) => ({
   owner: null,
@@ -55,6 +68,28 @@ export const useSharedViewStore = create<SharedViewStore>((set) => ({
       if (!controller.signal.aborted) set({ status: 'ready', page })
     } catch (err) {
       if (!controller.signal.aborted) set({ status: statusOf(err) })
+    }
+  },
+
+  treeOwner: null,
+  tree: null,
+
+  clearTree: () => {
+    treeInFlight?.abort()
+    treeInFlight = null
+    set({ treeOwner: null, tree: null })
+  },
+
+  loadTree: async (owner, token) => {
+    treeInFlight?.abort()
+    const controller = new AbortController()
+    treeInFlight = controller
+    set({ treeOwner: owner, tree: null })
+    try {
+      const tree = await fetchSharedTree(token, controller.signal)
+      if (!controller.signal.aborted) set({ tree })
+    } catch {
+      // The page still shows; it just has no navigation.
     }
   },
 }))

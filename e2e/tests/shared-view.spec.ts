@@ -51,6 +51,8 @@ test.describe('shared view', () => {
   let admin: APIRequestContext;
   let rootId: string;
   let childId: string;
+  let grandchildId: string;
+  let otherId: string;
   const stamp = Date.now();
   const slug = `shared-root-${stamp}`;
   const otherSlug = `shared-other-${stamp}`;
@@ -58,7 +60,7 @@ test.describe('shared view', () => {
   test.beforeAll(async () => {
     admin = await loggedIn();
     await setShareLinksEnabled(admin, true);
-    await createPageViaApi(admin, {
+    otherId = await createPageViaApi(admin, {
       title: `Other ${stamp}`,
       slug: otherSlug,
       content: 'Other page.',
@@ -71,6 +73,13 @@ test.describe('shared view', () => {
       parentId: rootId,
     });
     await setContent(admin, childId, 'Child body text.');
+    grandchildId = await createNodeViaApi(admin, {
+      title: `Shared Grandchild ${stamp}`,
+      slug: 'grandchild',
+      kind: 'page',
+      parentId: childId,
+    });
+    await setContent(admin, grandchildId, 'Grandchild body text.');
 
     const upload = await admin.post(`/api/pages/${rootId}/assets`, {
       headers: await csrfHeader(admin),
@@ -170,6 +179,60 @@ test.describe('shared view', () => {
     // Guards the check above: the same page does send the session elsewhere.
     expect(requests.some((r) => r.path.startsWith('/api/') && r.headers.cookie)).toBeTruthy();
     await context.close();
+  });
+
+  test('a subtree link reaches a grandchild through its navigation', async ({ page }) => {
+    const token = await createShareLink(admin, rootId, true);
+
+    await page.goto(toAppPath(`/s/${token}`));
+    const nav = page.getByRole('navigation', { name: 'Pages in this link' });
+    await expect(nav.getByRole('link', { name: `Shared Root ${stamp}` })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // The link shares the root and what is below it, nothing beside it.
+    await expect(nav.getByText(`Other ${stamp}`)).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: `Shared Grandchild ${stamp}` })).toHaveCount(0);
+
+    await nav.getByRole('button', { name: `Expand Shared Child ${stamp}` }).click();
+    await nav.getByRole('link', { name: `Shared Grandchild ${stamp}` }).click();
+
+    await expect(page.getByText('Grandchild body text.')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/s/${token}/${grandchildId}$`));
+    await expect(nav.getByRole('link', { name: `Shared Grandchild ${stamp}` })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(nav).not.toContainText(token);
+
+    // After a reload the way to the current page is expanded again.
+    await page.reload();
+    await expect(nav.getByRole('link', { name: `Shared Grandchild ${stamp}` })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  test('a sibling outside a subtree link is unavailable', async ({ page }) => {
+    const token = await createShareLink(admin, rootId, true);
+
+    await page.goto(toAppPath(`/s/${token}/${otherId}`));
+
+    await expect(page.getByTestId('shared-link-unavailable')).toBeVisible();
+    await expect(page.getByText('Other page.')).toHaveCount(0);
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+  });
+
+  test('a single-page link has no navigation', async ({ page }) => {
+    const token = await createShareLink(admin, rootId, false);
+    const treeRead = page.waitForResponse((r) => r.url().endsWith(`/api/shared/${token}/tree`));
+
+    await page.goto(toAppPath(`/s/${token}`));
+
+    await expect(page.getByText('Root body text.')).toBeVisible();
+    expect((await treeRead).ok()).toBeTruthy();
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show pages' })).toHaveCount(0);
   });
 
   test('an unknown link shows the unavailable state, not the login page', async ({ page }) => {

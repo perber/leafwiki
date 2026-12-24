@@ -56,6 +56,16 @@ describe('the /s share-link route', () => {
     redirectToExternal.mockReset()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
+    // The shared layout asks for the viewport width (useIsMobile).
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
     useConfigStore.setState({ authDisabled: false, loginUrl: LOGIN_URL })
     useSessionStore.setState({ user: null, isRefreshing: false })
   })
