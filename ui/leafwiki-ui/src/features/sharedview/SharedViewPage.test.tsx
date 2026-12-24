@@ -1,6 +1,6 @@
 import '@/lib/i18n'
 import { useBrandingStore } from '@/stores/branding'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -364,5 +364,83 @@ describe('SharedViewPage', () => {
         pathname: `/s/${TOKEN}/child-id`,
       })),
     )
+  })
+
+  it('aborts the read of a page the reader left', async () => {
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}))
+    const router = renderAt(`/s/${TOKEN}`)
+    await act(() => router.navigate(`/s/${TOKEN}/child-id`))
+    await screen.findByText('Child text.')
+
+    const [first, second] = fetchMock.mock.calls
+    expect(first[1]?.signal?.aborted).toBe(true)
+    expect(second[1]?.signal?.aborted).toBe(false)
+  })
+
+  it('aborts the read and forgets the page when the view closes', async () => {
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}))
+    renderAt(`/s/${TOKEN}`)
+    expect(screen.getByText('Loading shared page…')).toBeInTheDocument()
+
+    cleanup()
+
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true)
+
+    renderAt(`/s/${TOKEN}`)
+    await screen.findByText(/Root text with a/)
+
+    cleanup()
+
+    expect(useSharedViewStore.getState()).toMatchObject({
+      status: 'loading',
+      page: null,
+    })
+  })
+
+  it('reads with the new token when the link changes', async () => {
+    const router = renderAt(`/s/${TOKEN}`)
+    await screen.findByText(/Root text with a/)
+
+    await act(() => router.navigate('/s/other-token'))
+
+    expect(await screen.findByText(/expired or been revoked/)).toBeVisible()
+    expect(screen.queryByText(/Root text with a/)).toBeNull()
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe(
+      '/api/shared/other-token/page',
+    )
+  })
+
+  it('shows the failed state when the network fails', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    renderAt(`/s/${TOKEN}`)
+
+    expect(await screen.findByText(/could not be loaded/)).toBeVisible()
+    expect(document.body.textContent).not.toContain(TOKEN)
+  })
+
+  // The token must not end up in the console, where error reporting or a
+  // screen share could pick it up (#1252).
+  it.each([
+    { name: 'a shown page', path: `/s/${TOKEN}`, text: /Root text with a/ },
+    {
+      name: 'an unavailable link',
+      path: `/s/${TOKEN}/missing`,
+      text: /expired or been revoked/,
+    },
+  ])('logs nothing with the token for $name', async ({ path, text }) => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
+      (level) => vi.spyOn(console, level),
+    )
+    try {
+      renderAt(path)
+      await screen.findByText(text)
+
+      for (const spy of spies) {
+        expect(JSON.stringify(spy.mock.calls)).not.toContain(TOKEN)
+      }
+      expect(document.body.textContent).not.toContain(TOKEN)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   })
 })

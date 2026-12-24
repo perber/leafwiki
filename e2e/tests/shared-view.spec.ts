@@ -140,6 +140,38 @@ test.describe('shared view', () => {
     await expect(page.getByText('Child body text.')).toBeVisible();
   });
 
+  // A visitor who is also logged in to the wiki: the shared reads must not
+  // carry the session or the CSRF token.
+  test('a logged-in visitor reads through the link without the session', async ({ browser }) => {
+    const token = await createShareLink(admin, rootId, false);
+    const context = await browser.newContext({ storageState: await admin.storageState() });
+    const page = await context.newPage();
+    const requests: { path: string; type: string; headers: Record<string, string> }[] = [];
+    page.on('request', async (req) => {
+      requests.push({
+        path: new URL(req.url()).pathname,
+        type: req.resourceType(),
+        headers: await req.allHeaders(),
+      });
+    });
+
+    await page.goto(toAppPath(`/s/${token}`));
+    const image = page.locator('article').getByRole('img', { name: 'pixel' });
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+
+    const sharedReads = requests.filter(
+      (r) => r.path.includes('/api/shared/') && (r.type === 'fetch' || r.type === 'xhr'),
+    );
+    expect(sharedReads.length).toBeGreaterThan(0);
+    for (const r of sharedReads) {
+      expect(r.headers.cookie, `cookie on ${r.path}`).toBeUndefined();
+      expect(r.headers['x-csrf-token'], `csrf on ${r.path}`).toBeUndefined();
+    }
+    // Guards the check above: the same page does send the session elsewhere.
+    expect(requests.some((r) => r.path.startsWith('/api/') && r.headers.cookie)).toBeTruthy();
+    await context.close();
+  });
+
   test('an unknown link shows the unavailable state, not the login page', async ({ page }) => {
     await page.goto(toAppPath(`/s/not-a-real-token-${stamp}`));
 
