@@ -518,6 +518,14 @@ light/dark mode application).
   entry's `redirectFrom` keeps the old `/settings/toc-display` URL working), and `account/`
   (visible to every user: `AccountSettings.tsx`, `PreferencesPanel.tsx` with the language
   switcher, `AvatarPanel.tsx`, `ChangeOwnPasswordPanel.tsx`, `TotpPanel.tsx`).
+- **`features/sharedview`** — the public viewer of share links (#1252) at `/s/<token>` and
+  `/s/<token>/<pageId>`, routed outside the auth wrappers so it never redirects to a login
+  page: `SharedViewPage.tsx`, `SharedLayout.tsx` (no sidebar, search, user menu or page
+  actions), `SharedLinkUnavailable.tsx` (one state for unknown, expired, revoked and
+  out-of-scope), `sharedViewStore.ts` (the page, never the token) and `sharedLinkResolver.tsx`
+  (the `PreviewLinkResolver` that links only the pages the server listed in `links`, shows
+  every other page link as plain text and loads assets through `/api/shared`). Reads go through
+  `lib/api/shared.ts`.
 - **`features/sharelinks`** — share links (#1252): `PublicLinkSection.tsx`, the share dialog
   section (create, the page's links, revoke), and `ShareLinksSettings.tsx`, the admin switch
   under Settings > Public links (read-only when `--enable-share-links` pins it, an explanation
@@ -621,7 +629,9 @@ building new ones.
   `assets.ts`, `avatar.ts`, `backup.ts`, `branding.ts`, `config.ts`, `favorites.ts`, `import.ts`,
   `instanceSettings.ts`, `links.ts`, `properties.ts`, `restore.ts`, `resync.ts`, `revisions.ts`,
   `search.ts`, `snapshot.ts`, `tags.ts`, `userSettings.ts`, `users.ts`), each a thin `fetch`-based client mirroring the matching
-  `internal/wiki/<domain>` route surface. `errors.ts` (`mapApiError` — translates backend
+  `internal/wiki/<domain>` route surface. `shared.ts` reads through a share link
+  (`internal/wiki/shares`) with plain `fetch` instead of `fetchWithAuth`: no cookies, no
+  referrer, no cache, no login redirect. `errors.ts` (`mapApiError` — translates backend
   `*LocalizedError` JSON shape into UI-facing errors/field errors).
 - **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts`/
   `shareDialogSectionRegistry.ts` (typed registries so features self-register

@@ -1,0 +1,149 @@
+import { APIRequestContext, expect, test } from '@playwright/test';
+import { createNodeViaApi, createPageViaApi, csrfHeader, loggedIn } from '../helpers/apiContext';
+import { toAppPath } from '../pages/appPath';
+
+// A 1x1 PNG, so the shared view has a real image to load through the link.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+async function setShareLinksEnabled(admin: APIRequestContext, enabled: boolean) {
+  const resp = await admin.put('/api/admin/settings/share-links', {
+    headers: await csrfHeader(admin),
+    data: { enabled },
+  });
+  expect(resp.ok(), `share links enabled=${enabled}`).toBeTruthy();
+}
+
+async function createShareLink(admin: APIRequestContext, pageId: string, includeChildren: boolean) {
+  const resp = await admin.post(`/api/pages/${pageId}/share-links`, {
+    headers: await csrfHeader(admin),
+    data: includeChildren ? { includeChildren: true, confirmSubtree: true } : {},
+  });
+  expect(resp.status(), 'create share link').toBe(201);
+  return (await resp.json()).token as string;
+}
+
+async function setContent(admin: APIRequestContext, id: string, content: string) {
+  const headers = await csrfHeader(admin);
+  const current = await admin.get(`/api/pages/${id}`);
+  expect(current.ok(), `read page ${id}`).toBeTruthy();
+  const page = await current.json();
+  const resp = await admin.put(`/api/pages/${id}`, {
+    headers,
+    data: {
+      version: page.version,
+      title: page.title,
+      slug: page.slug,
+      content,
+      tags: [],
+      properties: {},
+    },
+  });
+  expect(resp.ok(), `update page ${id}`).toBeTruthy();
+}
+
+// The public viewer of share links (#1252): an anonymous visitor reads the
+// shared page, reaches pages inside the link and sees every other page link
+// as plain text, without ever being sent to the login page.
+test.describe('shared view', () => {
+  let admin: APIRequestContext;
+  let rootId: string;
+  let childId: string;
+  const stamp = Date.now();
+  const slug = `shared-root-${stamp}`;
+  const otherSlug = `shared-other-${stamp}`;
+
+  test.beforeAll(async () => {
+    admin = await loggedIn();
+    await setShareLinksEnabled(admin, true);
+    await createPageViaApi(admin, {
+      title: `Other ${stamp}`,
+      slug: otherSlug,
+      content: 'Other page.',
+    });
+    rootId = await createPageViaApi(admin, { title: `Shared Root ${stamp}`, slug, content: '' });
+    childId = await createNodeViaApi(admin, {
+      title: `Shared Child ${stamp}`,
+      slug: 'child',
+      kind: 'page',
+      parentId: rootId,
+    });
+    await setContent(admin, childId, 'Child body text.');
+
+    const upload = await admin.post(`/api/pages/${rootId}/assets`, {
+      headers: await csrfHeader(admin),
+      multipart: { file: { name: 'pixel.png', mimeType: 'image/png', buffer: PNG } },
+    });
+    expect(upload.status(), 'upload image').toBe(201);
+    const { file } = await upload.json();
+
+    await setContent(
+      admin,
+      rootId,
+      [
+        'Root body text.',
+        '',
+        `[To the child](/${slug}/child) and [elsewhere](/${otherSlug}).`,
+        '',
+        `![pixel](${file})`,
+      ].join('\n'),
+    );
+  });
+
+  test.afterAll(async () => {
+    await setShareLinksEnabled(admin, false);
+    await admin.dispose();
+  });
+
+  test('a single-page link shows the page, other page links as plain text', async ({ page }) => {
+    const token = await createShareLink(admin, rootId, false);
+    const sharedRequests: string[] = [];
+    page.on('request', (req) => {
+      const path = new URL(req.url()).pathname;
+      if (path.includes('/api/shared/')) sharedRequests.push(path);
+    });
+
+    await page.goto(toAppPath(`/s/${token}`));
+
+    await expect(page.getByText('Root body text.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: `Shared Root ${stamp}` })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/s/${token}$`));
+    await expect(page).toHaveTitle(new RegExp(`^Shared Root ${stamp}`));
+    // The child is outside a single-page link: as plain as an unrelated page.
+    const article = page.locator('article');
+    await expect(article.getByText('To the child')).toBeVisible();
+    await expect(article.getByRole('link', { name: 'To the child' })).toHaveCount(0);
+    await expect(article.getByRole('link', { name: 'elsewhere' })).toHaveCount(0);
+
+    const image = article.getByRole('img', { name: 'pixel' });
+    await expect(image).toHaveAttribute(
+      'src',
+      new RegExp(`/api/shared/${token}/assets/${rootId}/pixel\\.png`),
+    );
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+    expect(sharedRequests.some((p) => p.endsWith(`/api/shared/${token}/page`))).toBeTruthy();
+  });
+
+  test('a subtree link opens a child page inside the link', async ({ page }) => {
+    const token = await createShareLink(admin, rootId, true);
+
+    await page.goto(toAppPath(`/s/${token}`));
+    await page.locator('article').getByRole('link', { name: 'To the child' }).click();
+
+    await expect(page.getByText('Child body text.')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/s/${token}/${childId}$`));
+    await expect(page.locator('article').getByRole('link', { name: 'elsewhere' })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText('Child body text.')).toBeVisible();
+  });
+
+  test('an unknown link shows the unavailable state, not the login page', async ({ page }) => {
+    await page.goto(toAppPath(`/s/not-a-real-token-${stamp}`));
+
+    await expect(page.getByTestId('shared-link-unavailable')).toBeVisible();
+    await expect(page).toHaveURL(/\/s\/not-a-real-token-/);
+  });
+});

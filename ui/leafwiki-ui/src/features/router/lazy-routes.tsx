@@ -69,3 +69,7 @@ export const PageHistoryPage = lazy(() => import('../page/PageHistoryPage'))
 export const PermalinkRedirect = lazy(() => import('../page/PermalinkRedirect'))
 export const RootRedirect = lazy(() => import('../page/RootRedirect'))
 export { default as PageViewer } from '../viewer/PageViewer'
+export const SharedViewPage = lazy(() => import('../sharedview/SharedViewPage'))
+export const SharedLinkUnavailablePage = lazy(
+  () => import('../sharedview/SharedLinkUnavailablePage'),
+)
