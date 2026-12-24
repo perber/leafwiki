@@ -1,10 +1,30 @@
 import type { PageNode } from '@/lib/api/pages'
+import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { useDialogsStore } from '@/stores/dialogs'
 import { useTreeStore } from '@/stores/tree'
-import { fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MarkdownPreview from './MarkdownPreview'
-import type { PreviewLinkResolver } from './previewLinkResolver'
+import type {
+  PreviewLinkResolver,
+  PreviewPageLinkProps,
+} from './previewLinkResolver'
+
+// Counts subscriptions to the tree store, so a test can prove that a preview
+// with a custom resolver never reads the wiki tree.
+const treeStoreReads = vi.hoisted(() => ({ count: 0 }))
+vi.mock('@/stores/tree', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/stores/tree')>('@/stores/tree')
+  const counted = (...args: Parameters<typeof actual.useTreeStore>) => {
+    treeStoreReads.count++
+    return actual.useTreeStore(...args)
+  }
+  return {
+    ...actual,
+    useTreeStore: Object.assign(counted, actual.useTreeStore),
+  }
+})
 
 function page(id: string, path: string, title: string): PageNode {
   return {
@@ -189,5 +209,146 @@ describe('MarkdownPreview with a custom PreviewLinkResolver', () => {
       alt: 'Pic',
     })
     expect(useDialogsStore.getState().dialogType).toBeNull()
+  })
+
+  it.each([
+    {
+      name: 'an image inside a link',
+      content: '[![Pic](/assets/p/pic.png)](https://example.com/x)',
+      init: {},
+    },
+    {
+      name: 'a ctrl-click',
+      content: '![Pic](/assets/p/pic.png)',
+      init: { ctrlKey: true },
+    },
+    {
+      name: 'a meta-click',
+      content: '![Pic](/assets/p/pic.png)',
+      init: { metaKey: true },
+    },
+    {
+      name: 'a shift-click',
+      content: '![Pic](/assets/p/pic.png)',
+      init: { shiftKey: true },
+    },
+    {
+      name: 'an alt-click',
+      content: '![Pic](/assets/p/pic.png)',
+      init: { altKey: true },
+    },
+    {
+      name: 'a middle click',
+      content: '![Pic](/assets/p/pic.png)',
+      init: { button: 1 },
+    },
+  ])('leaves $name on an image to the browser', ({ content, init }) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      const { getByAltText } = renderWithResolver(content)
+
+      fireEvent.click(getByAltText('Pic'), init)
+
+      expect(openImage).not.toHaveBeenCalled()
+      expect(useDialogsStore.getState().dialogType).toBeNull()
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('never reads the wiki tree store', () => {
+    const pageLinkRenders = vi.fn()
+    function CountingPageLink(props: PreviewPageLinkProps) {
+      pageLinkRenders()
+      const { PageLink } = customResolver
+      return <PageLink {...props} />
+    }
+    const resolver: PreviewLinkResolver = {
+      ...customResolver,
+      PageLink: CountingPageLink,
+    }
+    treeStoreReads.count = 0
+    const { getAllByTestId } = renderWithResolver(
+      '[[Shared Page]] [Docs](/docs/other) [[Missing]]',
+      { linkResolver: resolver },
+    )
+    const kinds = () =>
+      getAllByTestId('page-link').map((el) => el.getAttribute('data-kind'))
+    expect(kinds()).toEqual(['page', 'page', 'notFound'])
+    expect(treeStoreReads.count).toBe(0)
+    const rendersBefore = pageLinkRenders.mock.calls.length
+
+    // The wiki tree now knows every target: a resolver that never touches
+    // the tree store must neither re-render nor change its answers.
+    const other = page('wiki-2', 'docs/other', 'Missing')
+    act(() =>
+      useTreeStore.setState({
+        byId: { 'wiki-2': other },
+        byPath: { 'docs/other': other },
+      }),
+    )
+
+    expect(pageLinkRenders).toHaveBeenCalledTimes(rendersBefore)
+    expect(kinds()).toEqual(['page', 'page', 'notFound'])
+  })
+
+  it('re-runs the wikilink lookup only when the content changes', () => {
+    const lookup = vi.fn((title: string) =>
+      title.toLowerCase() === 'shared page' ? [sharedPage] : [],
+    )
+    const resolver: PreviewLinkResolver = {
+      ...customResolver,
+      useWikilinkTitleLookup: () => lookup,
+    }
+    const renderPreview = (content: string, enableHeadlineLinks: boolean) => (
+      <MarkdownPreview
+        content={content}
+        path="docs/current"
+        linkResolver={resolver}
+        enableHeadlineLinks={enableHeadlineLinks}
+      />
+    )
+    const { rerender } = render(renderPreview('[[Shared Page]]', true))
+    const callsAfterMount = lookup.mock.calls.length
+    expect(callsAfterMount).toBeGreaterThan(0)
+
+    rerender(renderPreview('[[Shared Page]]', false))
+    expect(lookup).toHaveBeenCalledTimes(callsAfterMount)
+
+    rerender(renderPreview('[[Shared Page]] [[Missing]]', false))
+    expect(lookup.mock.calls.length).toBeGreaterThan(callsAfterMount)
+  })
+})
+
+describe('MarkdownPreview with the default resolver', () => {
+  beforeEach(() => {
+    useDialogsStore.setState({ dialogType: null, dialogProps: null })
+    useTreeStore.setState({ byId: {}, byPath: {} })
+  })
+
+  // Like RevisionDetailPanels: a resolveAssetUrl prop and no resolver.
+  it('loads an image through the resolveAssetUrl prop and opens it in the preview dialog', () => {
+    const { getByAltText } = render(
+      <MarkdownPreview
+        content="![Pic](/assets/p1/pic.png)"
+        path="docs/current"
+        resolveAssetUrl={(src) =>
+          src.replace('/assets/p1/', '/api/pages/p1/revisions/r1/assets/')
+        }
+      />,
+    )
+    const img = getByAltText('Pic')
+    expect(img.getAttribute('src')).toContain(
+      '/api/pages/p1/revisions/r1/assets/pic.png',
+    )
+
+    fireEvent.click(img)
+
+    const state = useDialogsStore.getState()
+    expect(state.dialogType).toBe(DIALOG_IMAGE_PREVIEW)
+    expect(state.dialogProps).toEqual({
+      src: img.getAttribute('src'),
+      alt: 'Pic',
+    })
   })
 })

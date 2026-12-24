@@ -1,6 +1,9 @@
 import type { PageNode } from '@/lib/api/pages'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { DIALOG_CREATE_PAGE_BY_PATH } from '@/lib/registries'
+import {
+  DIALOG_CREATE_PAGE_BY_PATH,
+  DIALOG_WIKILINK_DISAMBIGUATION,
+} from '@/lib/registries'
 import { useConfigStore } from '@/stores/config'
 import { useDialogsStore } from '@/stores/dialogs'
 import { useSessionStore } from '@/stores/session'
@@ -112,6 +115,42 @@ describe('MarkdownLink wikilink-notfound', () => {
       initialPath,
       initialTitle: title,
     })
+  })
+})
+
+describe('MarkdownLink wikilink-ambiguous', () => {
+  beforeEach(() => {
+    useDialogsStore.setState({ dialogType: null, dialogProps: null })
+  })
+
+  it.each([
+    { name: 'a plain title', encoded: 'Guide', title: 'Guide' },
+    {
+      name: 'a title with a slash and spaces',
+      encoded: encodeURIComponent('TCP/IP Basics'),
+      title: 'TCP/IP Basics',
+    },
+    {
+      name: 'a Unicode title',
+      encoded: encodeURIComponent('Übersicht 日本'),
+      title: 'Übersicht 日本',
+    },
+    { name: 'a malformed escape', encoded: '100%', title: '100%' },
+  ])('opens the disambiguation dialog for $name', ({ encoded, title }) => {
+    render(
+      <MemoryRouter>
+        <MarkdownLink href={`wikilink-ambiguous:${encoded}`}>
+          {title}
+        </MarkdownLink>
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: title }))
+
+    expect(useDialogsStore.getState().dialogType).toBe(
+      DIALOG_WIKILINK_DISAMBIGUATION,
+    )
+    expect(useDialogsStore.getState().dialogProps).toEqual({ title })
   })
 })
 
@@ -534,6 +573,22 @@ describe('MarkdownLink tree updates', () => {
       expect(screen.queryByRole('link')).toBeNull()
       expect(screen.queryByRole('button')).toBeNull()
       expect(screen.getByText('Target')).toHaveClass('text-error')
+    })
+
+    it('shows broken text for a wikilink without a match (read-only)', () => {
+      render(
+        <MemoryRouter>
+          <TooltipProvider>
+            <MarkdownLink href="wikilink-notfound:Missing">
+              Missing
+            </MarkdownLink>
+          </TooltipProvider>
+        </MemoryRouter>,
+      )
+
+      expect(screen.queryByRole('link')).toBeNull()
+      expect(screen.queryByRole('button')).toBeNull()
+      expect(screen.getByText('Missing')).toHaveClass('text-error')
     })
   })
 })
