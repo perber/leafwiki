@@ -96,6 +96,13 @@ func TestShell_CapabilityPath_IsHardened(t *testing.T) {
 		{name: "base path", basePath: "/wiki", method: http.MethodGet, path: "/wiki/s/" + shellToken, wantLog: "/wiki/s/…"},
 		{name: "HEAD with base path", basePath: "/wiki", method: http.MethodHead, path: "/wiki/s/" + shellToken, wantLog: "/wiki/s/…"},
 		{name: "another registered path", method: http.MethodGet, path: "/view/" + shellToken, wantLog: "/view/…"},
+		{name: "percent-encoded prefix", method: http.MethodGet, path: "/%73/" + shellToken, wantLog: "/s/…"},
+		{name: "encoded slash after the prefix", method: http.MethodGet, path: "/s%2F" + shellToken, wantLog: "/s/…"},
+		{name: "prefix alone", method: http.MethodGet, path: "/s", wantLog: "/s/…"},
+		{name: "prefix without a token", method: http.MethodGet, path: "/s/", wantLog: "/s/…"},
+		{name: "very long token", method: http.MethodGet, path: "/s/" + strings.Repeat(shellToken, 512), wantLog: "/s/…"},
+		{name: "base path, upper case prefix", basePath: "/wiki", method: http.MethodGet, path: "/wiki/S/" + shellToken, wantLog: "/wiki/s/…"},
+		{name: "base path, dot segments", basePath: "/wiki", method: http.MethodGet, path: "/wiki/x/../s/" + shellToken, wantLog: "/wiki/s/…"},
 	}
 	for _, shareLinksOn := range []bool{true, false} {
 		w := newPinnedShareLinksWiki(t, shareLinksOn)
@@ -193,6 +200,90 @@ func TestShell_OutsideCapabilityPath_IsUnchanged(t *testing.T) {
 			got := recordsNamed(t, logs, "http request")
 			if len(got) != 1 || got[0].Path != tc.path {
 				t.Errorf("access log = %+v, want one record with path %q", got, tc.path)
+			}
+		})
+	}
+}
+
+// Edges of the capability shell path that do not get the 200 shell: a base
+// path sent in another case is no shell route (404) but still hardened and
+// redacted, and a panic while rendering the shell below /s logs only the
+// prefix.
+func TestShell_CapabilityPathEdges_AreHardened(t *testing.T) {
+	tests := []struct {
+		name      string
+		basePath  string
+		path      string
+		panicking bool
+		wantCode  int
+		wantLog   string
+	}{
+		{name: "base path in another case", basePath: "/wiki", path: "/WIKI/s/" + shellToken, wantCode: http.StatusNotFound, wantLog: "/wiki/s/…"},
+		{name: "panic while rendering", path: "/s/" + shellToken + "?t=" + shellToken, panicking: true, wantCode: http.StatusInternalServerError, wantLog: "/s/…"},
+		{name: "panic while rendering under a base path", basePath: "/wiki", path: "/wiki/S/" + shellToken, panicking: true, wantCode: http.StatusInternalServerError, wantLog: "/wiki/s/…"},
+	}
+	w := newPinnedShareLinksWiki(t, true)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			frontend := w.FrontendConfig()
+			if tc.panicking {
+				frontend.GetSiteName = func() string { panic("site name boom") }
+			}
+			opts := testRouterOptions()
+			opts.BasePath = tc.basePath
+			router := httpinternal.NewRouter(w.Registrars(), frontend, opts)
+			httpinternal.SetShellIndex(router, seamTestTemplate)
+
+			rec := serveCapability(router, http.MethodGet, tc.path, nil)
+
+			if rec.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.wantCode)
+			}
+			if tc.wantCode == http.StatusNotFound {
+				assertCapabilityHeaders(t, rec)
+			}
+			if strings.Contains(rec.Body.String(), shellToken) {
+				t.Errorf("body holds the token:\n%s", rec.Body.String())
+			}
+			if strings.Contains(logs.String(), shellToken) {
+				t.Errorf("log holds the token:\n%s", logs.String())
+			}
+			got := recordsNamed(t, logs, "http request")
+			if len(got) != 1 || got[0].Path != tc.wantLog {
+				t.Errorf("access log = %+v, want one record with path %q", got, tc.wantLog)
+			}
+			if tc.panicking {
+				panics := recordsNamed(t, logs, "panic recovered")
+				if len(panics) != 1 || panics[0].Path != tc.wantLog || panics[0].Panic != "site name boom" {
+					t.Errorf("panic log = %+v, want one record with path %q", panics, tc.wantLog)
+				}
+			}
+		})
+	}
+}
+
+// The prefix "/s" decides nothing for the server segments next to it: static
+// assets and API routes starting with "s" keep their normal answers, without
+// the capability headers.
+func TestShell_CapabilityPath_LeavesServerSegmentsAlone(t *testing.T) {
+	w := newPinnedShareLinksWiki(t, true)
+	for _, path := range []string{"/static/s/app.js", "/static/assets/index.js", "/api/s/x", "/sitemap.xml"} {
+		t.Run(path, func(t *testing.T) {
+			logs := captureLogs(t)
+			router := newCapabilityShellRouter(t, w, "")
+
+			rec := serveCapability(router, http.MethodGet, path, nil)
+
+			if got := rec.Header().Get("X-Robots-Tag"); got != "" {
+				t.Errorf("X-Robots-Tag = %q, want none (status %d)", got, rec.Code)
+			}
+			if got := rec.Header().Get("Referrer-Policy"); got == "no-referrer" {
+				t.Errorf("Referrer-Policy = %q, want the default (status %d)", got, rec.Code)
+			}
+			got := recordsNamed(t, logs, "http request")
+			if len(got) != 1 || got[0].Path != path {
+				t.Errorf("access log = %+v, want one record with path %q", got, path)
 			}
 		})
 	}
