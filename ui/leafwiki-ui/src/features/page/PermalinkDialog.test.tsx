@@ -257,10 +257,10 @@ describe('PermalinkDialog sections', () => {
     ).toEqual(['everyone: My Page'])
   })
 
-  it('renders the permalink as the only built-in section', () => {
+  it('renders only the permalink when nobody is signed in', () => {
     expect(
       shareDialogSectionRegistry.getAllSections().map((s) => s.id),
-    ).toEqual(['permalink'])
+    ).toEqual(['permalink', 'public-link'])
 
     const { container } = render(<PermalinkDialog page={page} />)
 

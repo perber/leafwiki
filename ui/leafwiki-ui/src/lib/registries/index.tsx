@@ -4,8 +4,10 @@ import i18next from '@/lib/i18n'
 import { DialogRegistry } from '@/lib/registries/dialogRegistry'
 import { PanelItemRegistry } from '@/lib/registries/panelItemRegistry'
 import { ShareDialogSectionRegistry } from '@/lib/registries/shareDialogSectionRegistry'
+import { hasRole } from '@/lib/roles'
 import { getShortcutDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { FolderTree, Search as SearchIcon } from 'lucide-react'
+import { Suspense } from 'react'
 import {
   AddPageDialog,
   ApiKeyFormDialog,
@@ -31,6 +33,7 @@ import {
   UserFormDialog,
   WikiLinkDisambiguationDialog,
 } from './lazy-dialogs'
+import { PublicLinkSection } from './lazy-share-sections'
 
 export const panelItemRegistry = new PanelItemRegistry()
 export const dialogRegistry = new DialogRegistry()
@@ -171,4 +174,21 @@ shareDialogSectionRegistry.register({
   id: SHARE_SECTION_PERMALINK,
   order: 100,
   render: ({ page }) => <PermalinkSection page={page} />,
+})
+
+export const SHARE_SECTION_PUBLIC_LINK = 'public-link'
+
+// Lazy: the form, store and API client of share links stay out of the main
+// bundle (ADR-0031). Share links are for editors and admins; with auth
+// disabled nobody is signed in, so the section is hidden. Whether share
+// links are available is decided inside the section, after its request.
+shareDialogSectionRegistry.register({
+  id: SHARE_SECTION_PUBLIC_LINK,
+  order: 200,
+  isEnabled: ({ role }) => hasRole(role, ['editor', 'admin']),
+  render: ({ page }) => (
+    <Suspense fallback={null}>
+      <PublicLinkSection pageId={page.id} />
+    </Suspense>
+  ),
 })
