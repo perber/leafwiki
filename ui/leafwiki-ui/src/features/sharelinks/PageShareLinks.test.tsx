@@ -355,24 +355,6 @@ describe('revoking a link', () => {
     expect(items()).toHaveLength(2)
   })
 
-  it('treats a link revoked meanwhile (404) as revoked', async () => {
-    revokeShareLink.mockRejectedValue(
-      new ApiLocalizedError({
-        code: 'share_link_not_found',
-        message: 'share link not found',
-        template: 'share link not found',
-      }),
-    )
-    fetchPageShareLinks.mockResolvedValueOnce([link({ id: 'l2' })])
-    const { user } = await openConfirmation()
-
-    await user.click(screen.getByTestId('public-link-revoke-confirm'))
-
-    expect(toast.success).toHaveBeenCalledWith('Public link revoked')
-    expect(toast.error).not.toHaveBeenCalled()
-    expect(items()).toHaveLength(1)
-  })
-
   it('revokes once when confirm is double-clicked', async () => {
     revokeShareLink.mockResolvedValue(null)
     fetchPageShareLinks.mockResolvedValue([link({ id: 'l2' })])

@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from './auth'
+import { ApiLocalizedError } from './errors'
 
 const mockFetchWithAuth = vi.fn()
-vi.mock('./auth', () => ({
+vi.mock('./auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./auth')>()),
   fetchWithAuth: (...args: unknown[]) => mockFetchWithAuth(...args),
 }))
 
@@ -85,6 +88,35 @@ describe('shareLinks API', () => {
     expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/share-links/l1', {
       method: 'DELETE',
     })
+  })
+
+  it('treats a link that is already gone (share_link_not_found) as revoked', async () => {
+    mockFetchWithAuth.mockRejectedValueOnce(
+      new ApiLocalizedError({
+        code: 'share_link_not_found',
+        message: 'share link not found',
+        template: 'share link not found',
+      }),
+    )
+
+    await expect(revokeShareLink('l1')).resolves.toBeUndefined()
+  })
+
+  it.each([
+    {
+      name: 'another coded error',
+      err: new ApiLocalizedError({
+        code: 'share_link_store_unavailable',
+        message: 'share link store is suspended',
+        template: 'share link store is suspended',
+      }),
+    },
+    // Pinned off, the route doesn't exist: no proof that the link is gone.
+    { name: 'a 404 without the code', err: new ApiError('not found', 404) },
+  ])('rejects a revoke that fails with $name', async ({ err }) => {
+    mockFetchWithAuth.mockRejectedValueOnce(err)
+
+    await expect(revokeShareLink('l1')).rejects.toBe(err)
   })
 
   it.each([

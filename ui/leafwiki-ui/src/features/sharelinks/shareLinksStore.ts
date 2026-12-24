@@ -45,7 +45,8 @@ type ShareLinksStore = {
   // answers after the dialog moved to another page must not take it over.
   refreshPageLinks: (pageId: string) => Promise<void>
   // Revokes a link and refreshes the list. A link that is already gone counts
-  // as revoked; other failures reject and leave the list as it was.
+  // as revoked (revokeShareLink); other failures reject and leave the list as
+  // it was.
   revokePageLink: (pageId: string, id: string) => Promise<void>
 }
 
@@ -157,13 +158,7 @@ export const useShareLinksStore = create<ShareLinksStore>((set, get) => ({
   },
 
   revokePageLink: async (pageId, id) => {
-    try {
-      await revokeShareLink(id)
-    } catch (err) {
-      if (asApiLocalizedError(err)?.code !== 'share_link_not_found') {
-        throw err
-      }
-    }
+    await revokeShareLink(id)
     const shown = get().pageLinks
     if (shown?.pageId !== pageId) {
       return

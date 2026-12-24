@@ -1,4 +1,5 @@
 import { fetchWithAuth } from './auth'
+import { asApiLocalizedError } from './errors'
 
 // Share links (#1252), internal/wiki/sharelinks. Every route needs an editor
 // or admin in a browser session; pinned off by --enable-share-links=false,
@@ -91,11 +92,19 @@ export async function fetchPageShareLinks(
 }
 
 /**
- * Rejects with an ApiLocalizedError carrying code `share_link_not_found`
- * (HTTP 404) when the link is already gone.
+ * Revokes a link. Idempotent: a link that is already gone (HTTP 404 with code
+ * `share_link_not_found`, e.g. revoked in another tab) counts as revoked. Any
+ * other failure rejects, a 404 without that code too (pinned off, the route
+ * doesn't exist).
  */
 export async function revokeShareLink(id: string): Promise<void> {
-  await fetchWithAuth(`/api/share-links/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  })
+  try {
+    await fetchWithAuth(`/api/share-links/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+  } catch (err) {
+    if (asApiLocalizedError(err)?.code !== 'share_link_not_found') {
+      throw err
+    }
+  }
 }

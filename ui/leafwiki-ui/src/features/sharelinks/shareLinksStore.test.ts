@@ -413,23 +413,6 @@ describe('useShareLinksStore page links', () => {
       })
     })
 
-    it('treats an already revoked link (share_link_not_found) as revoked', async () => {
-      revokeShareLink.mockRejectedValue(
-        new ApiLocalizedError({
-          code: 'share_link_not_found',
-          message: 'share link not found',
-          template: 'share link not found',
-        }),
-      )
-      fetchPageShareLinks.mockResolvedValue([link('l2')])
-
-      await expect(
-        useShareLinksStore.getState().revokePageLink('page-a', 'l1'),
-      ).resolves.toBeUndefined()
-
-      expect(pageLinks()?.links).toEqual([link('l2')])
-    })
-
     it('rejects with the request error and keeps the list', async () => {
       const err = new ApiError('boom', 500)
       revokeShareLink.mockRejectedValue(err)
