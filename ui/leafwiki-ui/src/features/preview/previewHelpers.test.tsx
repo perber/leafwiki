@@ -1,7 +1,6 @@
 import {
   getSemanticShoutoutTitle,
   getShoutoutConfig,
-  isPdfSrc,
   normalizeFootnoteHref,
   transformMarkdownUrl,
 } from './previewHelpers'
@@ -39,23 +38,6 @@ describe('normalizeFootnoteHref', () => {
     ],
   ])('%j -> %j', (input, expected) => {
     expect(normalizeFootnoteHref(input)).toBe(expected)
-  })
-})
-
-describe('isPdfSrc', () => {
-  it.each([
-    [undefined, false],
-    ['', false],
-    ['/assets/manual.pdf', true],
-    ['/assets/MANUAL.PDF', true],
-    ['/assets/manual.pdf?download=1', true],
-    ['/assets/manual.pdf#page=3', true],
-    ['/assets/manual.pdf.png', false],
-    ['/assets/pdf', false],
-    ['/assets/manual.png?x=.pdf', false],
-    ['/assets/übersicht äöü.pdf', true],
-  ])('%j -> %j', (input, expected) => {
-    expect(isPdfSrc(input)).toBe(expected)
   })
 })
 

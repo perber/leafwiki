@@ -1,14 +1,11 @@
 import { versionAssetSrc } from '@/lib/assetSrc'
 import i18next from '@/lib/i18n'
+import type { FileEmbedProps } from '@/lib/registries/fileEmbedRegistry'
 import { ExternalLink } from 'lucide-react'
 import { useMemo } from 'react'
 import { EmbedFileCard } from './EmbedFileCard'
 import { fileNameOf } from './embedSource'
 import { useEmbedAsCard } from './useEmbedAsCard'
-
-type MarkdownPdfEmbedProps = React.ImgHTMLAttributes<HTMLImageElement> & {
-  resolveAssetUrl?: (src: string) => string
-}
 
 // A `#page=N` fragment on the source (e.g. `manual.pdf#page=3`) is a standard
 // PDF "open parameter" that Chrome/Firefox/Edge's built-in viewer honors to
@@ -19,7 +16,7 @@ export function MarkdownPdfEmbed({
   alt,
   width,
   resolveAssetUrl,
-}: MarkdownPdfEmbedProps) {
+}: FileEmbedProps) {
   const resolvedSrc = useMemo(
     () => resolveAssetUrl?.(src) ?? src,
     [resolveAssetUrl, src],

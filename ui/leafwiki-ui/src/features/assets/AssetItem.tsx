@@ -4,9 +4,9 @@ import { mapApiError } from '@/lib/api/errors'
 import {
   AUDIO_EXTENSIONS,
   IMAGE_EXTENSIONS,
-  PDF_EXTENSIONS,
   VIDEO_EXTENSIONS,
 } from '@/lib/config'
+import { findFileEmbedForFile } from '@/lib/registries/fileEmbedRegistry'
 import { withBasePath } from '@/lib/routePath'
 import { createHotkeyDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { HotKeyDefinition, useHotKeysStore } from '@/stores/hotkeys'
@@ -19,7 +19,6 @@ import { AssetPreviewTooltip } from './AssetPreviewTooltip'
 const imageExtensions = IMAGE_EXTENSIONS
 const audioExtensions = AUDIO_EXTENSIONS
 const videoExtensions = VIDEO_EXTENSIONS
-const pdfExtensions = PDF_EXTENSIONS
 
 type Props = {
   pageId: string
@@ -54,9 +53,17 @@ export function AssetItem({
   const isImage = imageExtensions.includes(ext ?? '')
   const isAudio = audioExtensions.includes(ext ?? '')
   const isVideo = videoExtensions.includes(ext ?? '')
-  const isPdf = pdfExtensions.includes(ext ?? '')
+  // The asset list has no MIME types.
+  const fileEmbed = findFileEmbedForFile(filename, '')
   const isPlayableMedia = isAudio || isVideo
-  const isEmbeddable = isImage || isPdf
+  const isEmbeddable = isImage || !!fileEmbed
+  const insertLabelKey = isImage
+    ? 'item.insertImage'
+    : (fileEmbed?.insertLabelKey ?? 'item.insertLink')
+  // Only for files whose default markup isn't a link already.
+  const insertLinkLabelKey = isImage
+    ? 'item.insertImageLink'
+    : fileEmbed?.insertLinkLabelKey
   const baseName = filename.split('/').pop() ?? filename
   const isEditing = editingFilename === filename
   const registerHotkey = useHotKeysStore((s) => s.registerHotkey)
@@ -230,7 +237,7 @@ export function AssetItem({
           </>
         ) : (
           <>
-            {isEmbeddable && (
+            {insertLinkLabelKey && (
               <Button
                 variant="outline"
                 size="icon"
@@ -239,9 +246,7 @@ export function AssetItem({
                   e.stopPropagation()
                   handleInsertLink()
                 }}
-                title={
-                  isImage ? t('item.insertImageLink') : t('item.insertPdfLink')
-                }
+                title={t(insertLinkLabelKey)}
                 data-testid="asset-insert-link-button"
               >
                 <Link2 size={16} />
@@ -274,13 +279,7 @@ export function AssetItem({
                 e.stopPropagation()
                 handleInsertMarkdown()
               }}
-              title={
-                isImage
-                  ? t('item.insertImage')
-                  : isPdf
-                    ? t('item.insertPdf')
-                    : t('item.insertLink')
-              }
+              title={t(insertLabelKey)}
               data-testid="asset-insert-default-button"
             >
               <FileText size={16} />
