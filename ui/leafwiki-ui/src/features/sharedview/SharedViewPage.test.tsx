@@ -115,6 +115,20 @@ function treeCalls() {
   )
 }
 
+// Desktop or mobile width as useIsMobile sees it.
+function stubViewport({ mobile }: { mobile: boolean }) {
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: mobile && query === '(max-width: 767px)',
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }))
+}
+
 function renderAt(path: string) {
   const router = createMemoryRouter(
     [{ path: '/s/:token/:pageId?', element: <SharedViewPage /> }],
@@ -134,16 +148,7 @@ describe('SharedViewPage', () => {
     useSharedViewStore.getState().clearTree()
     useBrandingStore.setState({ siteName: 'Leaf Site' })
     document.title = ''
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    stubViewport({ mobile: false })
   })
 
   afterEach(() => {
@@ -623,16 +628,7 @@ describe('SharedViewPage', () => {
     })
 
     it('puts the navigation in a drawer at mobile width', async () => {
-      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-        matches: query === '(max-width: 767px)',
-        media: query,
-        onchange: null,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      }))
+      stubViewport({ mobile: true })
       renderAt(`/s/${TOKEN}`)
       const open = await screen.findByRole('button', { name: 'Show pages' })
       expect(open).toHaveAttribute('aria-expanded', 'false')
@@ -651,16 +647,7 @@ describe('SharedViewPage', () => {
     })
 
     it('closes the drawer from its backdrop', async () => {
-      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-        matches: query === '(max-width: 767px)',
-        media: query,
-        onchange: null,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      }))
+      stubViewport({ mobile: true })
       renderAt(`/s/${TOKEN}`)
       await userEvent.click(
         await screen.findByRole('button', { name: 'Show pages' }),
