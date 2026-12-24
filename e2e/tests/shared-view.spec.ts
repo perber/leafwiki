@@ -235,6 +235,53 @@ test.describe('shared view', () => {
     await expect(page.getByRole('button', { name: 'Show pages' })).toHaveCount(0);
   });
 
+  // The tree read is the one shared read a single-page link does not make
+  // visible; it must not carry the session or the token either.
+  test('a logged-in visitor reads the tree of a link without the session or a Referer', async ({
+    browser,
+  }) => {
+    const token = await createShareLink(admin, rootId, true);
+    const context = await browser.newContext({ storageState: await admin.storageState() });
+    const page = await context.newPage();
+    const treeRead = page.waitForRequest((r) => r.url().endsWith(`/api/shared/${token}/tree`));
+
+    await page.goto(toAppPath(`/s/${token}`));
+    await expect(page.getByRole('navigation', { name: 'Pages in this link' })).toBeVisible();
+
+    const headers = await (await treeRead).allHeaders();
+    expect(headers.cookie).toBeUndefined();
+    expect(headers['x-csrf-token']).toBeUndefined();
+    expect(headers.referer).toBeUndefined();
+    await context.close();
+  });
+
+  test('at phone width the navigation sits in a drawer', async ({ page }) => {
+    const token = await createShareLink(admin, rootId, true);
+    await page.setViewportSize({ width: 375, height: 700 });
+    const noSideScroll = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      );
+
+    await page.goto(toAppPath(`/s/${token}`));
+    await expect(page.getByText('Root body text.')).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Pages in this link' });
+    const open = page.getByRole('button', { name: 'Show pages' });
+    await expect(nav).toHaveCount(0);
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(await noSideScroll()).toBeTruthy();
+
+    await open.click();
+    await expect(nav).toBeVisible();
+    expect(await noSideScroll()).toBeTruthy();
+    await nav.getByRole('link', { name: `Shared Child ${stamp}` }).click();
+
+    await expect(page.getByText('Child body text.')).toBeVisible();
+    await expect(nav).toHaveCount(0);
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(await noSideScroll()).toBeTruthy();
+  });
+
   test('an unknown link shows the unavailable state, not the login page', async ({ page }) => {
     await page.goto(toAppPath(`/s/not-a-real-token-${stamp}`));
 
