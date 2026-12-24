@@ -684,6 +684,8 @@ func TestShareLinks_CreateUnusualValidBody_Is201(t *testing.T) {
 		{name: "expiry with an offset", body: `{"expiresAt":"2099-06-01T12:00:00+02:00"}`, wantExpiresAt: "2099-06-01T10:00:00Z"},
 		{name: "expiry with a negative offset", body: `{"expiresAt":"2099-06-01T12:00:00-05:30"}`, wantExpiresAt: "2099-06-01T17:30:00Z"},
 		{name: "expiry in year 9999", body: `{"expiresAt":"9999-12-31T23:59:59Z"}`, wantExpiresAt: "9999-12-31T23:59:59Z"},
+		// The share dialog sends Date.toISOString(), with milliseconds (#1252).
+		{name: "expiry with milliseconds", body: `{"expiresAt":"2099-06-01T12:00:00.123Z"}`, wantExpiresAt: "2099-06-01T12:00:00Z"},
 		{name: "subpages confirmed", body: `{"includeChildren":true,"confirmSubtree":true}`, wantChildren: true},
 	}
 	for _, tc := range tests {

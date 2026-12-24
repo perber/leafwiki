@@ -1,6 +1,6 @@
 import { ApiLocalizedError } from '@/lib/api/errors'
 import { endOfLocalDayRFC3339 } from '@/lib/dateInput'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CreateShareLinkForm } from './CreateShareLinkForm'
@@ -328,5 +328,72 @@ describe('CreateShareLinkForm', () => {
     )
     expect(onSwitchedOff).not.toHaveBeenCalled()
     expect(createButton()).toBeEnabled()
+  })
+
+  it('creates one link however often Create is clicked while it runs', async () => {
+    let resolve!: (v: unknown) => void
+    createShareLink.mockReturnValue(new Promise((r) => (resolve = r)))
+    const { user } = setup()
+
+    await user.dblClick(createButton())
+    await user.click(createButton())
+
+    expect(createButton()).toBeDisabled()
+    expect(createShareLink).toHaveBeenCalledTimes(1)
+
+    await act(async () => resolve({ link: { id: 'l1' }, token: TOKEN }))
+
+    expect(screen.getByTestId('public-link-url-input')).toBeTruthy()
+    expect(createShareLink).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the answer when the dialog closes while creating', async () => {
+    const consoleError = vi.spyOn(console, 'error')
+    let resolve!: (v: unknown) => void
+    createShareLink.mockReturnValue(new Promise((r) => (resolve = r)))
+    const { user, unmount } = setup()
+    await user.click(createButton())
+
+    unmount()
+    await act(async () => resolve({ link: { id: 'l1' }, token: TOKEN }))
+
+    expect(document.body.textContent).not.toContain(TOKEN)
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('clears the error when a retry succeeds', async () => {
+    createShareLink.mockRejectedValueOnce('nope')
+    const { user } = setup()
+    await user.click(createButton())
+    expect(screen.getByTestId('public-link-create-error')).toBeTruthy()
+
+    await user.click(createButton())
+
+    expect(screen.queryByTestId('public-link-create-error')).toBeNull()
+    expect(screen.getByTestId('public-link-url-input')).toBeTruthy()
+  })
+
+  it('never puts the token in the title, the console or a toast', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
+      (m) => vi.spyOn(console, m),
+    )
+    const { user } = setup()
+    expect(document.body.innerHTML).not.toContain(TOKEN)
+
+    await user.click(createButton())
+    await user.click(screen.getByTestId('public-link-copy-button'))
+    copyMock.mockReturnValueOnce(false)
+    await user.click(screen.getByTestId('public-link-copy-button'))
+
+    expect(document.title).not.toContain(TOKEN)
+    const calls = [
+      ...spies.flatMap((s) => s.mock.calls),
+      ...vi.mocked(toast.success).mock.calls,
+      ...vi.mocked(toast.error).mock.calls,
+    ]
+    expect(JSON.stringify(calls)).not.toContain(TOKEN)
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(TOKEN)
+    spies.forEach((s) => s.mockRestore())
   })
 })

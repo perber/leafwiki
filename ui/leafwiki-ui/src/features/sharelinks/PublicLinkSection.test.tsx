@@ -3,9 +3,19 @@ import { ApiLocalizedError } from '@/lib/api/errors'
 import { shareDialogSectionRegistry } from '@/lib/registries'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PermalinkDialog } from '@/features/page/PermalinkDialog'
+import { useSessionStore } from '@/stores/session'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PublicLinkSection } from './PublicLinkSection'
 import { useShareLinksStore } from './shareLinksStore'
+
+// Only the sections matter here, not the dialog frame.
+vi.mock('@/components/BaseDialog', () => ({
+  default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}))
+
+const TOKEN = 'tok_SECRET-abc123'
 
 const fetchShareLinksSettings = vi.fn()
 const createShareLink = vi.fn()
@@ -154,5 +164,63 @@ describe('public link section registration', () => {
 
     expect(await screen.findByTestId('public-link-create-button')).toBeTruthy()
     expect(fetchShareLinksSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('public link section in the share dialog', () => {
+  const page = { id: 'page-1', slug: 'my-page', title: 'My Page' }
+
+  function signIn(role: 'admin' | 'editor' | 'viewer') {
+    useSessionStore.setState({
+      user: {
+        id: 'u1',
+        username: 'u1',
+        email: 'u1@example.com',
+        role,
+        totpEnabled: false,
+      },
+    })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useShareLinksStore.setState(useShareLinksStore.getInitialState())
+    fetchShareLinksSettings.mockResolvedValue({
+      enabled: true,
+      envManaged: false,
+    })
+  })
+
+  afterEach(() => {
+    useSessionStore.setState({ user: null })
+  })
+
+  it('goes away, with the shown link, when the role drops to viewer while open', async () => {
+    createShareLink.mockResolvedValue({ link: { id: 'l1' }, token: TOKEN })
+    const user = userEvent.setup()
+    signIn('editor')
+    render(<PermalinkDialog page={page} />)
+    await user.click(await screen.findByTestId('public-link-create-button'))
+    expect(screen.getByTestId('public-link-url-input')).toBeTruthy()
+
+    act(() => signIn('viewer'))
+
+    expect(screen.queryByTestId('public-link-section')).toBeNull()
+    expect(document.body.textContent).not.toContain(TOKEN)
+    act(() => signIn('editor'))
+    expect(await screen.findByTestId('public-link-create-button')).toBeTruthy()
+  })
+
+  it('shows the form after a failed settings read once a reopen succeeds', async () => {
+    fetchShareLinksSettings.mockRejectedValueOnce(new ApiError('boom', 500))
+    signIn('editor')
+    const first = render(<PermalinkDialog page={page} />)
+    expect(await screen.findByTestId('public-link-load-error')).toBeTruthy()
+    first.unmount()
+
+    render(<PermalinkDialog page={page} />)
+
+    expect(await screen.findByTestId('public-link-create-button')).toBeTruthy()
+    expect(screen.queryByTestId('public-link-load-error')).toBeNull()
   })
 })
