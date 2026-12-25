@@ -533,8 +533,10 @@ light/dark mode application).
 - **`features/sharelinks`** — share links (#1252): `PublicLinkSection.tsx`, the share dialog
   section (create, the page's links, revoke), and `ShareLinksSettings.tsx`, the admin switch
   under Settings > Public links (read-only when `--enable-share-links` pins it, an explanation
-  when pinned off). Both read the switch from `shareLinksStore.ts`, so an open dialog follows
-  a change made in the settings.
+  when pinned off) above `AllShareLinks.tsx`, the admin list of every link with its views, last
+  opening and a revoke (own component state, not the store). Both read the switch from
+  `shareLinksStore.ts`, so an open dialog follows a change made in the settings. Calls go
+  through `lib/api/shareLinks.ts`. User docs: [docs/share-links.md](../share-links.md).
 - **`features/shortcuts`** — keyboard shortcuts help dialog (`ShortcutsDialog.tsx`), consumes
   `lib/shortcuts/shortcutCatalog.ts`.
 - **`features/sidebar`** — left navigation sidebar shell and its accordion sections
@@ -632,7 +634,7 @@ building new ones.
 - **`lib/api/*`** — one file per backend domain (`pages.ts`, `auth.ts`, `totp.ts`, `apikeys.ts`,
   `assets.ts`, `avatar.ts`, `backup.ts`, `branding.ts`, `config.ts`, `favorites.ts`, `import.ts`,
   `instanceSettings.ts`, `links.ts`, `properties.ts`, `restore.ts`, `resync.ts`, `revisions.ts`,
-  `search.ts`, `snapshot.ts`, `tags.ts`, `userSettings.ts`, `users.ts`), each a thin `fetch`-based client mirroring the matching
+  `search.ts`, `shareLinks.ts`, `snapshot.ts`, `tags.ts`, `userSettings.ts`, `users.ts`), each a thin `fetch`-based client mirroring the matching
   `internal/wiki/<domain>` route surface. `shared.ts` reads through a share link
   (`internal/wiki/shares`) with plain `fetch` instead of `fetchWithAuth`: no cookies, no
   referrer, no cache, no login redirect. `errors.ts` (`mapApiError` — translates backend
@@ -642,7 +644,8 @@ building new ones.
   dialogs/sidebar-panel-items/share dialog sections without a central switch statement;
   share dialog sections: [ADR-0031](./adr/0031-share-dialog-sections.md)), `index.tsx` (the
   actual registration calls, plus icon/shortcut wiring), `lazy-dialogs.tsx` (code-split
-  dialog imports).
+  dialog imports), `lazy-share-sections.tsx` (code-split share dialog sections from other
+  features, e.g. the public link section).
 - **`lib/shortcuts/shortcutCatalog.ts`** — canonical list of keyboard shortcuts with metadata,
   consumed by both `features/shortcuts` (help dialog) and `stores/hotkeys.ts`.
 - **`lib/i18n.ts`** — `react-i18next` setup. Uses `import.meta.glob('../locales/*/*.json', {

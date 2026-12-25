@@ -221,7 +221,7 @@ Open `https://wiki.example.com/wiki/` and confirm that the page and its CSS/Java
 
 ## 7. Share links behind a proxy that requires a login
 
-Skip this section unless share links are enabled (experimental, `--enable-share-links`) and the proxy in front of LeafWiki asks every visitor to log in, for example nginx with `auth_request` or oauth2-proxy. A share link is opened by people without an account, so the proxy has to let these requests through without a login:
+Skip this section unless [share links](../share-links.md) are on (experimental: switched on under Settings → Public links, or pinned with `--enable-share-links`) and the proxy in front of LeafWiki asks every visitor to log in, for example nginx with `auth_request` or oauth2-proxy. A share link is opened by people without an account, so the proxy has to let these requests through without a login:
 
 | Path | What it is |
 |---|---|
