@@ -1,5 +1,11 @@
 import { APIRequestContext, expect, test } from '@playwright/test';
-import { createNodeViaApi, createPageViaApi, csrfHeader, loggedIn } from '../helpers/apiContext';
+import {
+  createNodeViaApi,
+  createPageViaApi,
+  csrfHeader,
+  loggedIn,
+  setShareLinksEnabled,
+} from '../helpers/apiContext';
 import { toAppPath } from '../pages/appPath';
 
 // A 1x1 PNG, so the shared view has a real image to load through the link.
@@ -7,14 +13,6 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-
-async function setShareLinksEnabled(admin: APIRequestContext, enabled: boolean) {
-  const resp = await admin.put('/api/admin/settings/share-links', {
-    headers: await csrfHeader(admin),
-    data: { enabled },
-  });
-  expect(resp.ok(), `share links enabled=${enabled}`).toBeTruthy();
-}
 
 async function createShareLink(admin: APIRequestContext, pageId: string, includeChildren: boolean) {
   const resp = await admin.post(`/api/pages/${pageId}/share-links`, {
