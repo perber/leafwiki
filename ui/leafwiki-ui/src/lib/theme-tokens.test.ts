@@ -1,6 +1,6 @@
 /// <reference types="node" />
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -16,6 +16,10 @@ import { describe, expect, it } from 'vitest'
  * when it did (#1541 briefly collapsed `--muted` into the fill role), `bg-muted`
  * blocks rendered as a heavy fill with their inactive label sitting on
  * near-identical color, and every `text-muted` in the app turned near-invisible.
+ *
+ * Distinct token values alone don't stop a `bg-muted` class: `--muted` is a
+ * valid color, so the fill renders in the text grey and a `text-muted-*`
+ * label on it is unreadable in both themes. The source scan below forbids it.
  *
  * Each token is defined once per theme block (`:root`, `.dark`, and the
  * forced-light `@media print` override). Pair them in document order and assert
@@ -48,4 +52,31 @@ describe('theme tokens', () => {
       ).not.toBe(foreground[i])
     })
   })
+
+  // Reads every source file, which takes several seconds on a loaded
+  // machine: hence the longer timeout.
+  it('uses no bg-muted fill in the sources', () => {
+    const srcDir = resolve(process.cwd(), 'src')
+    // `bg-muted` as a whole class, also with a variant prefix or an opacity
+    // suffix (`hover:bg-muted/50`), but not `bg-muted-surface`.
+    const bgMuted = /(?<![\w-])bg-muted(?![\w-])/
+    const offenders: string[] = []
+    for (const entry of readdirSync(srcDir, { recursive: true })) {
+      const file = String(entry)
+      // Tests may name the class, like the comment above.
+      if (!/\.(tsx?|css)$/.test(file) || /\.test\.tsx?$/.test(file)) continue
+      readFileSync(join(srcDir, file), 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (bgMuted.test(line)) {
+            offenders.push(`${file.replaceAll('\\', '/')}:${i + 1}`)
+          }
+        })
+    }
+
+    expect(
+      offenders,
+      'use bg-muted-surface for a fill: --muted is a text color',
+    ).toEqual([])
+  }, 20_000)
 })

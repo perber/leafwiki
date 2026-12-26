@@ -13,6 +13,7 @@ import {
   DisplaySettings,
   Importer,
   PublicAccessSettings,
+  ShareLinksSettings,
   SnapshotSettings,
   UserManagement,
   BrokenLinks,
@@ -26,6 +27,7 @@ import {
   KeyRound,
   Monitor,
   Palette,
+  Share2,
   Upload,
   User,
   Users,
@@ -108,6 +110,17 @@ export const settingsSections: SettingsSection[] = [
     // Always visible to admins; env-managed instances render a status-only
     // view inside the component rather than being hidden.
     Component: PublicAccessSettings,
+  },
+  {
+    id: 'share-links',
+    path: 'share-links',
+    labelKey: 'settings.menuLabel',
+    ns: 'shareLinks',
+    icon: Share2,
+    roles: ['admin'],
+    // Always visible to admins: pinned (or pinned off) instances render a
+    // status-only view inside the component rather than being hidden.
+    Component: ShareLinksSettings,
   },
   {
     id: 'display',

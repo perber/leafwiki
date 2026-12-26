@@ -32,6 +32,11 @@ export const PublicAccessSettings = lazy(() =>
     default: m.PublicAccessSettings,
   })),
 )
+export const ShareLinksSettings = lazy(() =>
+  import('../settings/adminSections').then((m) => ({
+    default: m.ShareLinksSettings,
+  })),
+)
 export const SnapshotSettings = lazy(() =>
   import('../settings/adminSections').then((m) => ({
     default: m.SnapshotSettings,

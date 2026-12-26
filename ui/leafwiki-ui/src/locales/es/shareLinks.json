@@ -1,0 +1,83 @@
+{
+  "section": {
+    "title": "Enlace público",
+    "description": "Cualquier persona que tenga un enlace público puede leer esta página sin iniciar sesión.",
+    "switchedOffNote": "Los enlaces públicos están desactivados en esta wiki.",
+    "loadError": "Ahora mismo no se pueden cargar los enlaces públicos."
+  },
+  "createForm": {
+    "includeChildrenLabel": "Incluir subpáginas",
+    "subtreeWarning": "El enlace también abre todas las páginas que están debajo de esta, incluidas las que se añadan o se muevan debajo más adelante.",
+    "confirmSubtreeLabel": "Entiendo que las páginas que se añadan o se muevan debajo de esta más adelante también serán visibles",
+    "expiryLabel": "Caduca",
+    "expiryNever": "Nunca",
+    "expiryDays_one": "En {{count}} día",
+    "expiryDays_other": "En {{count}} días",
+    "expiryCustom": "Fecha personalizada…",
+    "expiryDateLabel": "Fecha de caducidad",
+    "expiryDateError": "Elige hoy o un día posterior.",
+    "createButton": "Crear enlace público",
+    "errorFallback": "No se pudo crear el enlace público"
+  },
+  "result": {
+    "linkLabel": "Enlace público",
+    "shownOnceNote": "Este enlace solo se muestra una vez. Cópialo ahora: no se podrá volver a mostrar.",
+    "copyButton": "Copiar enlace",
+    "copiedToast": "Enlace público copiado",
+    "copyErrorToast": "No se pudo copiar el enlace público"
+  },
+  "pageLinks": {
+    "heading_one": "{{count}} enlace público a esta página",
+    "heading_other": "{{count}} enlaces públicos a esta página",
+    "empty": "Esta página aún no tiene enlaces públicos.",
+    "loadError": "Ahora mismo no se pueden cargar los enlaces públicos de esta página.",
+    "status": {
+      "active": "Activo",
+      "expired": "Caducado"
+    },
+    "scope": {
+      "page": "Solo esta página",
+      "subtree": "Esta página y sus subpáginas"
+    },
+    "expires": "Caduca el {{date}}",
+    "expired": "Caducó el {{date}}",
+    "neverExpires": "No caduca nunca",
+    "created": {
+      "user": "Creado el {{date}} por {{name}}",
+      "publicEditor": "Creado el {{date}} por el editor público",
+      "deletedUser": "Creado el {{date}} por un usuario eliminado",
+      "unknown": "Creado el {{date}}"
+    },
+    "revokeButton": "Revocar",
+    "revokedToast": "Enlace público revocado",
+    "revokeErrorFallback": "No se pudo revocar el enlace público"
+  },
+  "revokeDialog": {
+    "title": "¿Revocar este enlace público?",
+    "description": "Quien tenga el enlace pierde el acceso de inmediato. No se puede deshacer; puedes crear un enlace nuevo más adelante.",
+    "cancel": "Cancelar",
+    "confirm": "Revocar enlace"
+  },
+  "settings": {
+    "menuLabel": "Enlaces públicos",
+    "pageTitle": "Enlaces públicos",
+    "sectionTitle": "Enlaces públicos a páginas",
+    "sectionDescription": "Con los enlaces públicos, los editores pueden compartir una página, o una página y sus subpáginas, con personas sin cuenta. Cualquier persona que tenga un enlace puede leer lo que abarca.",
+    "statusOn": "Los enlaces públicos están activados. Los editores pueden crear enlaces y los enlaces existentes se abren.",
+    "statusOff": "Los enlaces públicos están desactivados. Ningún enlace se abre y no se pueden crear enlaces nuevos.",
+    "keptNote": "Al desactivarlos se conservan los enlaces existentes: siguen apareciendo en sus páginas, se pueden revocar y vuelven a funcionar cuando se activan de nuevo los enlaces públicos.",
+    "enableButton": "Activar enlaces públicos",
+    "disableButton": "Desactivar enlaces públicos",
+    "confirmTitle": "¿Activar los enlaces públicos?",
+    "confirmDescription": "Los editores podrán crear enlaces públicos. Los enlaces creados antes y no revocados vuelven a abrirse para cualquier persona que los tenga.",
+    "confirmAction": "Activar",
+    "cancel": "Cancelar",
+    "enabledToast": "Los enlaces públicos están activados",
+    "disabledToast": "Los enlaces públicos están desactivados",
+    "updateError": "No se pudieron cambiar los enlaces públicos",
+    "envManagedTitle": "Definido por la configuración del entorno",
+    "envManagedDescription": "Los enlaces públicos se controlan en esta instancia con LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links y solo se pueden cambiar allí.",
+    "unavailable": "Los enlaces públicos no están disponibles en esta instancia: --enable-share-links=false (LEAFWIKI_ENABLE_SHARE_LINKS=false) los desactiva por completo. Elimine ese ajuste para poder cambiarlos aquí.",
+    "loadError": "Ahora mismo no se pueden cargar los ajustes de los enlaces públicos."
+  }
+}

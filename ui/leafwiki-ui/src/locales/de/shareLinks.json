@@ -1,0 +1,83 @@
+{
+  "section": {
+    "title": "Öffentlicher Link",
+    "description": "Wer einen öffentlichen Link hat, kann diese Seite ohne Anmeldung lesen.",
+    "switchedOffNote": "Öffentliche Links sind in diesem Wiki ausgeschaltet.",
+    "loadError": "Öffentliche Links können gerade nicht geladen werden."
+  },
+  "createForm": {
+    "includeChildrenLabel": "Unterseiten einschließen",
+    "subtreeWarning": "Der Link öffnet auch alle Seiten unterhalb dieser Seite, auch solche, die später darunter angelegt oder dorthin verschoben werden.",
+    "confirmSubtreeLabel": "Mir ist klar, dass später darunter angelegte oder verschobene Seiten ebenfalls sichtbar werden",
+    "expiryLabel": "Läuft ab",
+    "expiryNever": "Nie",
+    "expiryDays_one": "In {{count}} Tag",
+    "expiryDays_other": "In {{count}} Tagen",
+    "expiryCustom": "Eigenes Datum…",
+    "expiryDateLabel": "Ablaufdatum",
+    "expiryDateError": "Wählen Sie heute oder einen späteren Tag.",
+    "createButton": "Öffentlichen Link erstellen",
+    "errorFallback": "Der öffentliche Link konnte nicht erstellt werden"
+  },
+  "result": {
+    "linkLabel": "Öffentlicher Link",
+    "shownOnceNote": "Dieser Link wird nur einmal angezeigt. Kopieren Sie ihn jetzt: Er kann später nicht mehr angezeigt werden.",
+    "copyButton": "Link kopieren",
+    "copiedToast": "Öffentlicher Link kopiert",
+    "copyErrorToast": "Der öffentliche Link konnte nicht kopiert werden"
+  },
+  "pageLinks": {
+    "heading_one": "{{count}} öffentlicher Link auf diese Seite",
+    "heading_other": "{{count}} öffentliche Links auf diese Seite",
+    "empty": "Für diese Seite gibt es noch keine öffentlichen Links.",
+    "loadError": "Die öffentlichen Links dieser Seite können gerade nicht geladen werden.",
+    "status": {
+      "active": "Aktiv",
+      "expired": "Abgelaufen"
+    },
+    "scope": {
+      "page": "Nur diese Seite",
+      "subtree": "Diese Seite und ihre Unterseiten"
+    },
+    "expires": "Läuft ab am {{date}}",
+    "expired": "Abgelaufen am {{date}}",
+    "neverExpires": "Läuft nie ab",
+    "created": {
+      "user": "Erstellt am {{date}} von {{name}}",
+      "publicEditor": "Erstellt am {{date}} vom öffentlichen Bearbeiter",
+      "deletedUser": "Erstellt am {{date}} von einem gelöschten Benutzer",
+      "unknown": "Erstellt am {{date}}"
+    },
+    "revokeButton": "Widerrufen",
+    "revokedToast": "Öffentlicher Link widerrufen",
+    "revokeErrorFallback": "Der öffentliche Link konnte nicht widerrufen werden"
+  },
+  "revokeDialog": {
+    "title": "Diesen öffentlichen Link widerrufen?",
+    "description": "Wer den Link hat, verliert sofort den Zugriff. Das lässt sich nicht rückgängig machen; Sie können später einen neuen Link erstellen.",
+    "cancel": "Abbrechen",
+    "confirm": "Link widerrufen"
+  },
+  "settings": {
+    "menuLabel": "Öffentliche Links",
+    "pageTitle": "Öffentliche Links",
+    "sectionTitle": "Öffentliche Links auf Seiten",
+    "sectionDescription": "Mit öffentlichen Links können Bearbeiter eine Seite oder eine Seite mit ihren Unterseiten mit Personen ohne Konto teilen. Wer einen Link hat, kann lesen, was er umfasst.",
+    "statusOn": "Öffentliche Links sind eingeschaltet. Bearbeiter können Links erstellen, und vorhandene Links öffnen sich.",
+    "statusOff": "Öffentliche Links sind ausgeschaltet. Kein Link öffnet sich, und es können keine neuen Links erstellt werden.",
+    "keptNote": "Beim Ausschalten bleiben vorhandene Links erhalten: Sie bleiben auf ihren Seiten aufgelistet, können weiterhin widerrufen werden und funktionieren wieder, sobald Sie öffentliche Links wieder einschalten.",
+    "enableButton": "Öffentliche Links einschalten",
+    "disableButton": "Öffentliche Links ausschalten",
+    "confirmTitle": "Öffentliche Links einschalten?",
+    "confirmDescription": "Bearbeiter können dann öffentliche Links erstellen. Früher erstellte und nicht widerrufene Links öffnen sich wieder für alle, die sie haben.",
+    "confirmAction": "Einschalten",
+    "cancel": "Abbrechen",
+    "enabledToast": "Öffentliche Links sind jetzt eingeschaltet",
+    "disabledToast": "Öffentliche Links sind jetzt ausgeschaltet",
+    "updateError": "Öffentliche Links konnten nicht umgeschaltet werden",
+    "envManagedTitle": "Durch Umgebungskonfiguration festgelegt",
+    "envManagedDescription": "Öffentliche Links werden auf dieser Instanz über LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links gesteuert und können nur dort geändert werden.",
+    "unavailable": "Öffentliche Links sind auf dieser Instanz nicht verfügbar: --enable-share-links=false (LEAFWIKI_ENABLE_SHARE_LINKS=false) schaltet sie vollständig ab. Entfernen Sie diese Einstellung, um sie hier umschalten zu können.",
+    "loadError": "Die Einstellungen für öffentliche Links können gerade nicht geladen werden."
+  }
+}
