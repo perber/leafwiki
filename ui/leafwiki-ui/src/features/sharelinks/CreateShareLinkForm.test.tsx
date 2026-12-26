@@ -55,6 +55,13 @@ function setExpiryDate(value: string) {
   })
 }
 
+// Keeps the create request open until the returned function answers it.
+function pendingCreate() {
+  let resolve!: (v: unknown) => void
+  createShareLink.mockReturnValue(new Promise((r) => (resolve = r)))
+  return () => resolve({ link: { id: 'l1' }, token: TOKEN })
+}
+
 function createButton() {
   return screen.getByTestId('public-link-create-button')
 }
@@ -150,10 +157,7 @@ describe('CreateShareLinkForm', () => {
       await user.click(screen.getByTestId('public-link-include-children'))
       await user.click(screen.getByTestId('public-link-confirm-subtree'))
     }
-    if (expiry) {
-      await user.click(screen.getByTestId('public-link-expiry-select'))
-      await user.click(await screen.findByRole('option', { name: expiry }))
-    }
+    if (expiry) await pickExpiry(user, expiry)
     // The expiry counts from the click on Create, not from opening the form.
     vi.setSystemTime(NOW)
 
@@ -331,8 +335,7 @@ describe('CreateShareLinkForm', () => {
   })
 
   it('creates one link however often Create is clicked while it runs', async () => {
-    let resolve!: (v: unknown) => void
-    createShareLink.mockReturnValue(new Promise((r) => (resolve = r)))
+    const resolve = pendingCreate()
     const { user } = setup()
 
     await user.dblClick(createButton())
@@ -341,7 +344,7 @@ describe('CreateShareLinkForm', () => {
     expect(createButton()).toBeDisabled()
     expect(createShareLink).toHaveBeenCalledTimes(1)
 
-    await act(async () => resolve({ link: { id: 'l1' }, token: TOKEN }))
+    await act(async () => resolve())
 
     expect(screen.getByTestId('public-link-url-input')).toBeTruthy()
     expect(createShareLink).toHaveBeenCalledTimes(1)
@@ -349,13 +352,12 @@ describe('CreateShareLinkForm', () => {
 
   it('drops the answer when the dialog closes while creating', async () => {
     const consoleError = vi.spyOn(console, 'error')
-    let resolve!: (v: unknown) => void
-    createShareLink.mockReturnValue(new Promise((r) => (resolve = r)))
+    const resolve = pendingCreate()
     const { user, unmount } = setup()
     await user.click(createButton())
 
     unmount()
-    await act(async () => resolve({ link: { id: 'l1' }, token: TOKEN }))
+    await act(async () => resolve())
 
     expect(document.body.textContent).not.toContain(TOKEN)
     expect(consoleError).not.toHaveBeenCalled()
