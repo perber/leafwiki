@@ -8,7 +8,8 @@ reads (`/api/pages/{id}/revisions/…`), the asset routes (`/api/pages/{id}/asse
 upload, rename, delete), API-key management (`/api/api-keys…`: list, create, revoke),
 share link management (`POST`/`GET
 /api/pages/{id}/share-links`, `DELETE /api/share-links/{id}`, and the admin list
-`GET /api/share-links` with each link's views and last access, and the admin switch `PUT /api/admin/settings/share-links`), the
+`GET /api/share-links` with each link's views and last access, the settings read
+`GET /api/share-links/settings`, and the admin switch `PUT /api/admin/settings/share-links`), the
 share link reads (`/api/shared/{token}/…`), the caller's own avatar and settings
 (`/api/user/avatar`: upload, delete; `/api/user-settings`: read, update) and the branding
 routes (`/api/branding…`: read, update, upload and delete the logo and favicon) are documented;

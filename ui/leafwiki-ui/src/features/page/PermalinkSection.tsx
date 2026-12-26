@@ -1,0 +1,78 @@
+import { FormInput } from '@/components/FormInput'
+import { Button } from '@/components/ui/button'
+import type { Page } from '@/lib/api/pages'
+import { copyWithToast } from '@/lib/copyWithToast'
+import { buildPermalinkPath, toAbsoluteUrl } from '@/lib/routePath'
+import { Copy, ExternalLink, Lock } from 'lucide-react'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+
+type PermalinkSectionProps = {
+  page: Pick<Page, 'id' | 'slug'>
+}
+
+// The permanent internal link, the first section of the share dialog
+// (ADR-0031).
+export function PermalinkSection({ page }: PermalinkSectionProps) {
+  const { t } = useTranslation('page')
+  const permalink = useMemo(
+    () => toAbsoluteUrl(buildPermalinkPath(page.id, page.slug)),
+    [page.id, page.slug],
+  )
+
+  const handleCopy = () => {
+    copyWithToast(
+      permalink,
+      t('permalinkDialog.copiedToast'),
+      t('permalinkDialog.copyErrorToast'),
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      <FormInput
+        label={t('permalinkDialog.urlLabel')}
+        value={permalink}
+        onChange={() => {}}
+        readOnly={true}
+        testid="permalink-dialog-url-input"
+        autoFocus={true}
+      />
+      <div className="flex items-center justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleCopy}
+          data-testid="permalink-dialog-copy-button"
+        >
+          <Copy />
+          {t('permalinkDialog.copyLink')}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          asChild
+          data-testid="permalink-dialog-open-button"
+        >
+          <a href={permalink} target="_blank" rel="noreferrer">
+            <ExternalLink />
+            {t('permalinkDialog.openLink')}
+          </a>
+        </Button>
+      </div>
+      <p
+        className="text-muted-foreground text-sm"
+        data-testid="permalink-dialog-purpose-note"
+      >
+        {t('permalinkDialog.purposeNote')}
+      </p>
+      <div
+        className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        data-testid="permalink-dialog-access-note"
+      >
+        <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>{t('permalinkDialog.accessNote')}</span>
+      </div>
+    </div>
+  )
+}
