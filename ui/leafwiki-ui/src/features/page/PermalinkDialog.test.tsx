@@ -172,6 +172,20 @@ describe('PermalinkDialog sections', () => {
     expect(isEnabled).toHaveBeenCalledWith({ page, role: want })
   })
 
+  it('keeps the sections in a body that scrolls on its own', () => {
+    stubSections(section('first', 1), section('second', 2))
+
+    render(<PermalinkDialog page={page} />)
+
+    // The footer with Close is outside the body, so it stays in view
+    // however tall the sections get (e2e share-link-create checks it).
+    const body = screen.getByTestId('permalink-dialog-body')
+    expect(body).toHaveClass('overflow-y-auto')
+    for (const el of screen.getAllByTestId('test-section')) {
+      expect(body).toContainElement(el)
+    }
+  })
+
   it('leaves nothing behind for a section that renders nothing', () => {
     function Nothing() {
       return null
@@ -182,11 +196,12 @@ describe('PermalinkDialog sections', () => {
       render: () => <Nothing />,
     })
 
-    const { container } = render(<PermalinkDialog page={page} />)
+    render(<PermalinkDialog page={page} />)
 
-    // The mocked dialog body holds the description and the sections; an
-    // empty section adds no wrapper that could take up space.
-    expect(container.firstElementChild?.childNodes).toHaveLength(2)
+    // An empty section adds no wrapper that could take up space.
+    expect(screen.getByTestId('permalink-dialog-body').childNodes).toHaveLength(
+      1,
+    )
     expect(screen.getByTestId('test-section').textContent).toBe(
       'first: My Page',
     )
@@ -254,6 +269,7 @@ describe('PermalinkDialog sections', () => {
         el.getAttribute('data-testid'),
       ),
     ).toEqual([
+      'permalink-dialog-body',
       'permalink-dialog-url-input',
       'permalink-dialog-copy-button',
       'permalink-dialog-open-button',

@@ -42,9 +42,18 @@ export function PermalinkDialog({ page }: PermalinkDialogProps) {
         variant: 'outline',
       }}
     >
-      {shareDialogSectionRegistry.getSections(ctx).map((section) => (
-        <Fragment key={section.id}>{section.render(ctx)}</Fragment>
-      ))}
+      {/* The sections scroll inside the dialog so the footer with Close
+          stays in view however many there are. 16rem leaves room for the
+          header, the footer and the dialog padding; -m-1/p-1 keep focus
+          rings from being clipped by the scroll box. */}
+      <div
+        className="custom-scrollbar -m-1 grid max-h-[calc(100dvh-16rem)] gap-4 overflow-y-auto p-1"
+        data-testid="permalink-dialog-body"
+      >
+        {shareDialogSectionRegistry.getSections(ctx).map((section) => (
+          <Fragment key={section.id}>{section.render(ctx)}</Fragment>
+        ))}
+      </div>
     </BaseDialog>
   )
 }
