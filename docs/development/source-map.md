@@ -464,8 +464,11 @@ light/dark mode application).
   `previewSanitizeSchema.ts`, error boundary in `MarkdownPreviewErrorBoundary.tsx`, pure
   renderer helpers in `previewHelpers.ts`), custom renderers
   (`MarkdownCodeBlock.tsx`, `MarkdownImage.tsx`, `MarkdownLink.tsx`, `MermaidBlock.tsx`,
-  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), rehype/remark plugins
-  (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
+  `Headline.tsx`, `MarkdownPdfEmbed.tsx`, `MarkdownInlineCode.tsx`), the link resolver seam
+  (`previewLinkResolver.ts`, [ADR-0030](./adr/0030-preview-link-resolver.md): where page
+  links, wikilinks, assets and image clicks lead; the default `wikiLinkResolver.ts` resolves
+  against the tree store and renders page links through `WikiPageLink.tsx`), rehype/remark
+  plugins (`rehypeLineNumber.ts`, `rehypeCodeFenceLineNumbers.ts`, `rehypeWhitelistStyles.ts`,
   `remarkImageSize.ts`), markdown normalizers (`normalizeMarkdownBlocks.ts`,
   `normalizeMarkdownListIndentation.ts`), syntax highlighting (`syntaxHighlightLanguages.ts`,
   `splitHighlightedLines.ts`), and the page side panel / table of contents
@@ -505,6 +508,18 @@ light/dark mode application).
   entry's `redirectFrom` keeps the old `/settings/toc-display` URL working), and `account/`
   (visible to every user: `AccountSettings.tsx`, `PreferencesPanel.tsx` with the language
   switcher, `AvatarPanel.tsx`, `ChangeOwnPasswordPanel.tsx`, `TotpPanel.tsx`).
+- **`features/sharedview`** — the public viewer of share links (#1252) at `/s/<token>` and
+  `/s/<token>/<pageId>`, routed outside the auth wrappers so it never redirects to a login
+  page: `SharedViewPage.tsx`, `SharedLayout.tsx` (no search, user menu or page actions; the
+  link's navigation beside the page, a drawer at mobile width), `SharedTreeNav.tsx` (the
+  navigation of a subtree link from `/api/shared/<token>/tree`, separate from the wiki's
+  `TreeView`; none when the shared page has no subpages), `SharedLinkUnavailable.tsx` (one
+  state for unknown, expired, revoked and out-of-scope), `sharedViewStore.ts` (the page and
+  the tree, never the token), `sharedPagePath.ts` (the `/s/<token>/<pageId>` URL) and
+  `sharedLinkResolver.tsx`
+  (the `PreviewLinkResolver` that links only the pages the server listed in `links`, shows
+  every other page link as plain text and loads assets through `/api/shared`). Reads go through
+  `lib/api/shared.ts`.
 - **`features/shortcuts`** — keyboard shortcuts help dialog (`ShortcutsDialog.tsx`), consumes
   `lib/shortcuts/shortcutCatalog.ts`.
 - **`features/sidebar`** — left navigation sidebar shell and its accordion sections
@@ -603,7 +618,9 @@ building new ones.
   `assets.ts`, `avatar.ts`, `backup.ts`, `branding.ts`, `config.ts`, `favorites.ts`, `import.ts`,
   `instanceSettings.ts`, `links.ts`, `properties.ts`, `restore.ts`, `resync.ts`, `revisions.ts`,
   `search.ts`, `snapshot.ts`, `tags.ts`, `userSettings.ts`, `users.ts`), each a thin `fetch`-based client mirroring the matching
-  `internal/wiki/<domain>` route surface. `errors.ts` (`mapApiError` — translates backend
+  `internal/wiki/<domain>` route surface. `shared.ts` reads through a share link
+  (`internal/wiki/shares`) with plain `fetch` instead of `fetchWithAuth`: no cookies, no
+  referrer, no cache, no login redirect. `errors.ts` (`mapApiError` — translates backend
   `*LocalizedError` JSON shape into UI-facing errors/field errors).
 - **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts` (typed registries so
   features self-register dialogs/sidebar-panel-items without a central switch statement),

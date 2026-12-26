@@ -1,0 +1,26 @@
+{
+  "loading": {
+    "srOnly": "Loading shared page…"
+  },
+  "unavailable": {
+    "title": "This link isn't available",
+    "description": "The link may have expired or been revoked, or the page no longer exists. Ask the person who shared it for a new link."
+  },
+  "tooManyAttempts": {
+    "description": "Too many invalid links were opened from your network. Try again in a few minutes."
+  },
+  "restoring": {
+    "description": "The wiki is being restored. Try again in a moment."
+  },
+  "failed": {
+    "description": "The page could not be loaded. Try again later."
+  },
+  "nav": {
+    "label": "Pages in this link",
+    "open": "Show pages",
+    "close": "Hide pages",
+    "expand": "Expand {{title}}",
+    "collapse": "Collapse {{title}}",
+    "untitled": "Untitled Page"
+  }
+}

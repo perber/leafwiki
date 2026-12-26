@@ -1,10 +1,6 @@
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
 import { normalizeAssetSrc } from '@/lib/assetSrc'
-import {
-  buildWikiTitleIndex,
-  preprocessWikilinks,
-} from '@/lib/preprocessWikilinks'
-import { useTreeStore } from '@/stores/tree'
+import { preprocessWikilinks } from '@/lib/preprocessWikilinks'
 import 'katex/dist/katex.min.css'
 import {
   AnchorHTMLAttributes,
@@ -62,12 +58,17 @@ import {
   transformMarkdownUrl,
   type MarkdownNodeProp,
 } from './previewHelpers'
+import type { PreviewLinkResolver } from './previewLinkResolver'
 import { previewSanitizeSchema } from './previewSanitizeSchema'
+import { wikiLinkResolver } from './wikiLinkResolver'
 
 type Props = {
   content: string
   path?: string
+  // Takes precedence over the resolver's resolveAssetUrl.
   resolveAssetUrl?: (src: string) => string
+  // Where page links, wikilinks, assets and image clicks lead (ADR-0030).
+  linkResolver?: PreviewLinkResolver
   enableHeadlineLinks?: boolean
   showToc?: boolean
   tocClickable?: boolean
@@ -112,13 +113,15 @@ function ThemedMermaidBlock(
 export default function MarkdownPreview({
   content,
   path,
-  resolveAssetUrl,
+  resolveAssetUrl: resolveAssetUrlProp,
+  linkResolver = wikiLinkResolver,
   enableHeadlineLinks = true,
   showToc = false,
   tocClickable = true,
   onStickyTocChange,
 }: Props) {
-  const treeById = useTreeStore((s) => s.byId)
+  const resolveAssetUrl = resolveAssetUrlProp ?? linkResolver.resolveAssetUrl
+  const lookupWikilinkTitle = linkResolver.useWikilinkTitleLookup()
 
   // Where mermaid measures labels before the SVG goes into its block.
   const mermaidSandboxRef = useRef<HTMLDivElement>(null)
@@ -135,12 +138,13 @@ export default function MarkdownPreview({
         <MarkdownLink
           path={path}
           resolveAssetUrl={resolveAssetUrl}
+          linkResolver={linkResolver}
           {...props}
           href={normalizeFootnoteHref(props.href)}
         />
       )
     },
-    [path, resolveAssetUrl],
+    [path, resolveAssetUrl, linkResolver],
   )
 
   const components = useMemo(
@@ -158,7 +162,13 @@ export default function MarkdownPreview({
             <MarkdownPdfEmbed {...props} resolveAssetUrl={resolveAssetUrl} />
           )
         }
-        return <MarkdownImage {...props} resolveAssetUrl={resolveAssetUrl} />
+        return (
+          <MarkdownImage
+            {...props}
+            resolveAssetUrl={resolveAssetUrl}
+            linkResolver={linkResolver}
+          />
+        )
       },
       audio: ({
         node,
@@ -418,25 +428,17 @@ export default function MarkdownPreview({
         )
       },
     }),
-    [enableHeadlineLinks, markdownLink, resolveAssetUrl],
-  )
-
-  const wikiTitleIndex = useMemo(
-    () => buildWikiTitleIndex(treeById),
-    [treeById],
+    [enableHeadlineLinks, markdownLink, resolveAssetUrl, linkResolver],
   )
 
   const normalizedContent = useMemo(
     () =>
       normalizeMarkdownListIndentation(
         normalizeMarkdownBlocks(
-          preprocessWikilinks(
-            content,
-            (title) => wikiTitleIndex.get(title.toLowerCase()) ?? [],
-          ),
+          preprocessWikilinks(content, lookupWikilinkTitle),
         ),
       ),
-    [content, wikiTitleIndex],
+    [content, lookupWikilinkTitle],
   )
 
   const tocEntries = useMemo(
