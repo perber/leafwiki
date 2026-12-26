@@ -103,6 +103,15 @@ describe('PageShareLinks', () => {
       ],
     },
     {
+      // The status comes from the server, not from the client's clock.
+      name: 'a link the server still counts as active past its expiry',
+      link: link({ expiresAt: '2000-01-01T00:00:00Z' }),
+      want: [
+        'Active',
+        `Expires ${formatDateTime('2000-01-01T00:00:00Z', 'en', PREFS)}`,
+      ],
+    },
+    {
       name: 'a link that never expires',
       link: link({ expiresAt: undefined }),
       want: ['Never expires'],
@@ -217,13 +226,27 @@ describe('PageShareLinks', () => {
     expect(items()).toHaveLength(1)
   })
 
-  it('counts the links in the heading', async () => {
+  it('counts the links in the heading and as a list', async () => {
     fetchPageShareLinks.mockResolvedValue([link(), link({ id: 'l2' })])
 
     await renderLinks()
 
     expect(items()).toHaveLength(2)
     expect(screen.getByText('2 public links to this page')).toBeTruthy()
+    expect(
+      within(screen.getByRole('list')).getAllByRole('listitem'),
+    ).toHaveLength(2)
+  })
+
+  it('lists a hundred links', async () => {
+    fetchPageShareLinks.mockResolvedValue(
+      Array.from({ length: 100 }, (_, i) => link({ id: `l${i}` })),
+    )
+
+    await renderLinks()
+
+    expect(items()).toHaveLength(100)
+    expect(screen.getByText('100 public links to this page')).toBeTruthy()
   })
 
   it('says so when the page has no links', async () => {
@@ -348,6 +371,81 @@ describe('revoking a link', () => {
     expect(toast.success).toHaveBeenCalledWith('Public link revoked')
     expect(toast.error).not.toHaveBeenCalled()
     expect(items()).toHaveLength(1)
+  })
+
+  it('revokes once when confirm is double-clicked', async () => {
+    revokeShareLink.mockResolvedValue(null)
+    fetchPageShareLinks.mockResolvedValue([link({ id: 'l2' })])
+    const { user } = await openConfirmation()
+
+    await user.dblClick(screen.getByTestId('public-link-revoke-confirm'))
+
+    expect(revokeShareLink).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables the button while its revoke is in flight', async () => {
+    revokeShareLink.mockReturnValue(new Promise(() => {}))
+    const { user } = await openConfirmation()
+
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    const [first] = items()
+    expect(
+      within(first)
+        .getByTestId('public-link-revoke-button')
+        .hasAttribute('disabled'),
+    ).toBe(true)
+  })
+
+  it('survives the list being closed while a revoke is in flight', async () => {
+    const consoleError = vi.spyOn(console, 'error')
+    let settle!: () => void
+    revokeShareLink.mockReturnValue(
+      new Promise<void>((resolve) => (settle = resolve)),
+    )
+    fetchPageShareLinks.mockResolvedValue([link({ id: 'l2' })])
+    const { user, unmount } = await openConfirmation()
+    await user.click(screen.getByTestId('public-link-revoke-confirm'))
+
+    unmount()
+    await act(async () => settle())
+
+    expect(toast.success).toHaveBeenCalledWith('Public link revoked')
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('works by keyboard and returns focus to the button on cancel', async () => {
+    const { user } = await renderLinks('page-a', { expand: false })
+
+    await user.tab()
+    await user.keyboard('{Enter}')
+    await user.tab()
+    const [first] = items()
+    const button = within(first).getByTestId('public-link-revoke-button')
+    expect(document.activeElement).toBe(button)
+    await user.keyboard('{Enter}')
+    const confirmation = screen.getByRole('alertdialog')
+    expect(confirmation.contains(document.activeElement)).toBe(true)
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+    expect(revokeShareLink).not.toHaveBeenCalled()
+  })
+
+  it('names which link each revoke button revokes', async () => {
+    await renderLinks()
+
+    const names = screen
+      .getAllByTestId('public-link-revoke-button')
+      .map(
+        (b) =>
+          b.getAttribute('aria-label') ??
+          b.getAttribute('aria-describedby') ??
+          b.textContent,
+      )
+    expect(new Set(names).size).toBe(names.length)
   })
 
   describe('inside the share dialog', () => {

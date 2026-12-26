@@ -124,6 +124,41 @@ describe('PublicLinkSection', () => {
     },
   )
 
+  it("keeps another page's list when a create from a closed dialog answers late", async () => {
+    const user = userEvent.setup()
+    fetchShareLinksSettings.mockResolvedValue(ON)
+    let settleCreate!: (v: unknown) => void
+    createShareLink.mockReturnValue(
+      new Promise((resolve) => (settleCreate = resolve)),
+    )
+    fetchPageShareLinks.mockImplementation(async (pageId: string) =>
+      pageId === 'page-2'
+        ? [
+            {
+              id: 'l2',
+              pageId: 'page-2',
+              includeChildren: false,
+              creatorKind: 'unknown',
+              createdAt: '2026-12-24T10:00:00Z',
+              status: 'active',
+            },
+          ]
+        : [],
+    )
+    const first = await renderSection()
+    await user.click(screen.getByTestId('public-link-create-button'))
+    first.unmount()
+
+    // The share dialog is opened on another page meanwhile.
+    render(<PublicLinkSection pageId="page-2" />)
+    await act(async () => {})
+    const toggle = screen.getByTestId('public-link-list-toggle')
+    expect(toggle.textContent).toBe('1 public link to this page')
+    await act(async () => settleCreate({ link: { id: 'l1' }, token: TOKEN }))
+
+    expect(toggle.textContent).toBe('1 public link to this page')
+  })
+
   it('renders nothing while the settings are loading', () => {
     fetchShareLinksSettings.mockReturnValue(new Promise(() => {}))
 

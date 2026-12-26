@@ -278,5 +278,46 @@ describe('useShareLinksStore page links', () => {
       expect(fetchPageShareLinks).not.toHaveBeenCalled()
       expect(pageLinks()?.links).toEqual([link('l1'), link('l2')])
     })
+
+    it('keeps the revoked link out when an older reload answers last', async () => {
+      let settleStale!: (links: unknown) => void
+      fetchPageShareLinks
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (settleStale = resolve)),
+        )
+        .mockResolvedValueOnce([link('l2')])
+      revokeShareLink.mockResolvedValue(null)
+      const staleLoad = useShareLinksStore.getState().loadPageLinks('page-a')
+
+      await useShareLinksStore.getState().revokePageLink('page-a', 'l1')
+      settleStale([link('l1'), link('l2')])
+      await staleLoad
+
+      expect(pageLinks()?.links).toEqual([link('l2')])
+    })
+
+    it("leaves another page's list alone when the revoke answers after a page switch", async () => {
+      let settleRevoke!: () => void
+      revokeShareLink.mockReturnValue(
+        new Promise<void>((resolve) => (settleRevoke = resolve)),
+      )
+      fetchPageShareLinks.mockImplementation(async (pageId: string) =>
+        pageId === 'page-b' ? [link('lb', 'page-b')] : [link('l2')],
+      )
+      const revoke = useShareLinksStore
+        .getState()
+        .revokePageLink('page-a', 'l1')
+
+      // The share dialog was closed and opened on page B meanwhile.
+      await useShareLinksStore.getState().loadPageLinks('page-b')
+      settleRevoke()
+      await revoke
+
+      expect(pageLinks()).toEqual({
+        pageId: 'page-b',
+        status: 'ready',
+        links: [link('lb', 'page-b')],
+      })
+    })
   })
 })
