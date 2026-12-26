@@ -1,0 +1,61 @@
+{
+  "section": {
+    "title": "Lien public",
+    "description": "Toute personne disposant d'un lien public peut lire cette page sans se connecter.",
+    "switchedOffNote": "Les liens publics sont désactivés sur ce wiki.",
+    "loadError": "Les liens publics ne peuvent pas être chargés pour le moment."
+  },
+  "createForm": {
+    "includeChildrenLabel": "Inclure les sous-pages",
+    "subtreeWarning": "Le lien ouvre aussi toutes les pages situées sous celle-ci, y compris celles qui y seront ajoutées ou déplacées plus tard.",
+    "confirmSubtreeLabel": "Je comprends que les pages ajoutées ou déplacées sous cette page plus tard seront aussi visibles",
+    "expiryLabel": "Expire",
+    "expiryNever": "Jamais",
+    "expiryDays_one": "Dans {{count}} jour",
+    "expiryDays_other": "Dans {{count}} jours",
+    "expiryCustom": "Date personnalisée…",
+    "expiryDateLabel": "Date d'expiration",
+    "expiryDateError": "Choisissez aujourd'hui ou un jour ultérieur.",
+    "createButton": "Créer un lien public",
+    "errorFallback": "Impossible de créer le lien public"
+  },
+  "result": {
+    "linkLabel": "Lien public",
+    "shownOnceNote": "Ce lien n'est affiché qu'une seule fois. Copiez-le maintenant : il ne pourra plus être affiché.",
+    "copyButton": "Copier le lien",
+    "copiedToast": "Lien public copié",
+    "copyErrorToast": "Impossible de copier le lien public"
+  },
+  "pageLinks": {
+    "heading_one": "{{count}} lien public vers cette page",
+    "heading_other": "{{count}} liens publics vers cette page",
+    "empty": "Cette page n'a pas encore de lien public.",
+    "loadError": "Les liens publics de cette page ne peuvent pas être chargés pour le moment.",
+    "status": {
+      "active": "Actif",
+      "expired": "Expiré"
+    },
+    "scope": {
+      "page": "Cette page uniquement",
+      "subtree": "Cette page et ses sous-pages"
+    },
+    "expires": "Expire le {{date}}",
+    "expired": "Expiré le {{date}}",
+    "neverExpires": "N'expire jamais",
+    "created": {
+      "user": "Créé le {{date}} par {{name}}",
+      "publicEditor": "Créé le {{date}} par l'éditeur public",
+      "deletedUser": "Créé le {{date}} par un utilisateur supprimé",
+      "unknown": "Créé le {{date}}"
+    },
+    "revokeButton": "Révoquer",
+    "revokedToast": "Lien public révoqué",
+    "revokeErrorFallback": "Impossible de révoquer le lien public"
+  },
+  "revokeDialog": {
+    "title": "Révoquer ce lien public ?",
+    "description": "Toute personne disposant du lien perd immédiatement l'accès. Cette action est irréversible ; vous pourrez créer un nouveau lien plus tard.",
+    "cancel": "Annuler",
+    "confirm": "Révoquer le lien"
+  }
+}

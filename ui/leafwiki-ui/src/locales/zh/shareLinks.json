@@ -1,0 +1,61 @@
+{
+  "section": {
+    "title": "公开链接",
+    "description": "持有公开链接的任何人无需登录即可阅读此页面。",
+    "switchedOffNote": "此 Wiki 已关闭公开链接。",
+    "loadError": "暂时无法加载公开链接。"
+  },
+  "createForm": {
+    "includeChildrenLabel": "包含子页面",
+    "subtreeWarning": "该链接还会打开此页面下的所有页面，包括以后添加或移动到其下的页面。",
+    "confirmSubtreeLabel": "我了解以后添加或移动到此页面下的页面也会可见",
+    "expiryLabel": "过期时间",
+    "expiryNever": "永不",
+    "expiryDays_one": "{{count}} 天后",
+    "expiryDays_other": "{{count}} 天后",
+    "expiryCustom": "自定义日期…",
+    "expiryDateLabel": "过期日期",
+    "expiryDateError": "请选择今天或之后的日期。",
+    "createButton": "创建公开链接",
+    "errorFallback": "无法创建公开链接"
+  },
+  "result": {
+    "linkLabel": "公开链接",
+    "shownOnceNote": "此链接只显示一次。请立即复制：之后将无法再次显示。",
+    "copyButton": "复制链接",
+    "copiedToast": "已复制公开链接",
+    "copyErrorToast": "无法复制公开链接"
+  },
+  "pageLinks": {
+    "heading_one": "此页面有 {{count}} 个公开链接",
+    "heading_other": "此页面有 {{count}} 个公开链接",
+    "empty": "此页面还没有公开链接。",
+    "loadError": "暂时无法加载此页面的公开链接。",
+    "status": {
+      "active": "有效",
+      "expired": "已过期"
+    },
+    "scope": {
+      "page": "仅此页面",
+      "subtree": "此页面及其子页面"
+    },
+    "expires": "{{date}} 过期",
+    "expired": "已于 {{date}} 过期",
+    "neverExpires": "永不过期",
+    "created": {
+      "user": "由 {{name}} 创建于 {{date}}",
+      "publicEditor": "由公共编辑者创建于 {{date}}",
+      "deletedUser": "由已删除的用户创建于 {{date}}",
+      "unknown": "创建于 {{date}}"
+    },
+    "revokeButton": "撤销",
+    "revokedToast": "已撤销公开链接",
+    "revokeErrorFallback": "无法撤销公开链接"
+  },
+  "revokeDialog": {
+    "title": "撤销此公开链接？",
+    "description": "持有该链接的任何人将立即失去访问权限。此操作无法撤消；您可以稍后创建新链接。",
+    "cancel": "取消",
+    "confirm": "撤销链接"
+  }
+}

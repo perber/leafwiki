@@ -1,0 +1,61 @@
+{
+  "section": {
+    "title": "Public link",
+    "description": "Anyone who has a public link can read this page without signing in.",
+    "switchedOffNote": "Public links are switched off on this wiki.",
+    "loadError": "Public links can't be loaded right now."
+  },
+  "createForm": {
+    "includeChildrenLabel": "Include subpages",
+    "subtreeWarning": "The link also opens every page below this one, including pages that are added or moved below it later.",
+    "confirmSubtreeLabel": "I understand that pages added or moved below this page later will be visible too",
+    "expiryLabel": "Expires",
+    "expiryNever": "Never",
+    "expiryDays_one": "In {{count}} day",
+    "expiryDays_other": "In {{count}} days",
+    "expiryCustom": "Custom date…",
+    "expiryDateLabel": "Expiry date",
+    "expiryDateError": "Choose today or a later day.",
+    "createButton": "Create public link",
+    "errorFallback": "Could not create the public link"
+  },
+  "result": {
+    "linkLabel": "Public link",
+    "shownOnceNote": "This link is shown only once. Copy it now: it can't be displayed again.",
+    "copyButton": "Copy link",
+    "copiedToast": "Public link copied",
+    "copyErrorToast": "Could not copy the public link"
+  },
+  "pageLinks": {
+    "heading_one": "{{count}} public link to this page",
+    "heading_other": "{{count}} public links to this page",
+    "empty": "This page has no public links yet.",
+    "loadError": "This page's public links can't be loaded right now.",
+    "status": {
+      "active": "Active",
+      "expired": "Expired"
+    },
+    "scope": {
+      "page": "This page only",
+      "subtree": "This page and its subpages"
+    },
+    "expires": "Expires {{date}}",
+    "expired": "Expired {{date}}",
+    "neverExpires": "Never expires",
+    "created": {
+      "user": "Created {{date}} by {{name}}",
+      "publicEditor": "Created {{date}} by the public editor",
+      "deletedUser": "Created {{date}} by a deleted user",
+      "unknown": "Created {{date}}"
+    },
+    "revokeButton": "Revoke",
+    "revokedToast": "Public link revoked",
+    "revokeErrorFallback": "Could not revoke the public link"
+  },
+  "revokeDialog": {
+    "title": "Revoke this public link?",
+    "description": "Anyone who has the link loses access right away. This cannot be undone; you can create a new link later.",
+    "cancel": "Cancel",
+    "confirm": "Revoke link"
+  }
+}

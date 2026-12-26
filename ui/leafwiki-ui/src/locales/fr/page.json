@@ -85,8 +85,8 @@
     "urlLabel": "Lien permanent",
     "copyLink": "Copier le lien",
     "openLink": "Ouvrir le lien",
-    "purposeNote": "Ceci est un lien interne permanent. Il continue de fonctionner même après le renommage ou le déplacement de la page, vous pouvez donc le mettre en favori ou le référencer depuis d'autres pages en toute sécurité.",
-    "accessNote": "Ce n'est pas un lien public. Toute personne à qui vous l'envoyez devra se connecter à ce wiki pour l'ouvrir, sauf si le wiki est configuré en accès public. LeafWiki ne peut pas rendre une seule page publique tandis que le reste reste privé."
+    "purposeNote": "Un lien interne qui fonctionne même après le renommage ou le déplacement de la page.",
+    "accessNote": "Ce n'est pas un lien public : il faut se connecter pour l'ouvrir, sauf si le wiki est public."
   },
   "createByPathDialog": {
     "createdToast": "Page créée avec succès",
