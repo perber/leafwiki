@@ -1,0 +1,18 @@
+{
+  "loading": {
+    "srOnly": "正在加载共享页面…"
+  },
+  "unavailable": {
+    "title": "此链接不可用",
+    "description": "该链接可能已过期或已被撤销，或者页面已不存在。请向分享者索取新链接。"
+  },
+  "tooManyAttempts": {
+    "description": "从您的网络打开了过多无效链接。请几分钟后再试。"
+  },
+  "restoring": {
+    "description": "Wiki 正在恢复中。请稍后再试。"
+  },
+  "failed": {
+    "description": "无法加载页面。请稍后再试。"
+  }
+}

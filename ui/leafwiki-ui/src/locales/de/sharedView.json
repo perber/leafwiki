@@ -1,0 +1,18 @@
+{
+  "loading": {
+    "srOnly": "Geteilte Seite wird geladen…"
+  },
+  "unavailable": {
+    "title": "Dieser Link ist nicht verfügbar",
+    "description": "Der Link ist möglicherweise abgelaufen oder wurde widerrufen, oder die Seite existiert nicht mehr. Bitten Sie die Person, die ihn geteilt hat, um einen neuen Link."
+  },
+  "tooManyAttempts": {
+    "description": "Aus Ihrem Netzwerk wurden zu viele ungültige Links geöffnet. Versuchen Sie es in ein paar Minuten erneut."
+  },
+  "restoring": {
+    "description": "Das Wiki wird gerade wiederhergestellt. Versuchen Sie es gleich noch einmal."
+  },
+  "failed": {
+    "description": "Die Seite konnte nicht geladen werden. Versuchen Sie es später erneut."
+  }
+}
