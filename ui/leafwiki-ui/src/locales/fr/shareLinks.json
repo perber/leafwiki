@@ -1,0 +1,106 @@
+{
+  "section": {
+    "title": "Lien public",
+    "description": "Toute personne disposant d'un lien public peut lire cette page sans se connecter.",
+    "switchedOffNote": "Les liens publics sont désactivés sur ce wiki.",
+    "loadError": "Les liens publics ne peuvent pas être chargés pour le moment."
+  },
+  "createForm": {
+    "includeChildrenLabel": "Inclure les sous-pages",
+    "subtreeWarning": "Le lien ouvre aussi toutes les pages situées sous celle-ci, y compris celles qui y seront ajoutées ou déplacées plus tard.",
+    "confirmSubtreeLabel": "Je comprends que les pages ajoutées ou déplacées sous cette page plus tard seront aussi visibles",
+    "expiryLabel": "Expire",
+    "expiryNever": "Jamais",
+    "expiryDays_one": "Dans {{count}} jour",
+    "expiryDays_other": "Dans {{count}} jours",
+    "expiryCustom": "Date personnalisée…",
+    "expiryDateLabel": "Date d'expiration",
+    "expiryDateError": "Choisissez aujourd'hui ou un jour ultérieur.",
+    "createButton": "Créer un lien public",
+    "errorFallback": "Impossible de créer le lien public"
+  },
+  "result": {
+    "linkLabel": "Lien public",
+    "shownOnceNote": "Ce lien n'est affiché qu'une seule fois. Copiez-le maintenant : il ne pourra plus être affiché.",
+    "copyButton": "Copier le lien",
+    "copiedToast": "Lien public copié",
+    "copyErrorToast": "Impossible de copier le lien public"
+  },
+  "pageLinks": {
+    "heading_one": "{{count}} lien public vers cette page",
+    "heading_other": "{{count}} liens publics vers cette page",
+    "empty": "Cette page n'a pas encore de lien public.",
+    "loadError": "Les liens publics de cette page ne peuvent pas être chargés pour le moment."
+  },
+  "link": {
+    "status": {
+      "active": "Actif",
+      "expired": "Expiré",
+      "dangling": "Page supprimée",
+      "unknown": "Inconnu"
+    },
+    "scope": {
+      "page": "Cette page uniquement",
+      "subtree": "Cette page et ses sous-pages"
+    },
+    "expires": "Expire le {{date}}",
+    "expired": "Expiré le {{date}}",
+    "neverExpires": "N'expire jamais",
+    "created": {
+      "user": "Créé le {{date}} par {{name}}",
+      "publicEditor": "Créé le {{date}} par l'éditeur public",
+      "deletedUser": "Créé le {{date}} par un utilisateur supprimé",
+      "unknown": "Créé le {{date}}"
+    }
+  },
+  "revokeDialog": {
+    "revokeButton": "Révoquer",
+    "title": "Révoquer ce lien public ?",
+    "description": "Toute personne disposant du lien perd immédiatement l'accès. Cette action est irréversible ; vous pourrez créer un nouveau lien plus tard.",
+    "cancel": "Annuler",
+    "confirm": "Révoquer le lien",
+    "revokedToast": "Lien public révoqué",
+    "errorFallback": "Impossible de révoquer le lien public"
+  },
+  "allLinks": {
+    "sectionTitle": "Tous les liens publics",
+    "sectionDescription": "Tous les liens publics de ce wiki, les plus récents en premier. Les vues comptent les pages lues via un lien et sont mises à jour environ une fois par minute. Ici, un lien ne peut être ni ouvert ni copié, seulement révoqué.",
+    "loading": "Chargement des liens publics…",
+    "empty": "Il n'y a pas encore de lien public.",
+    "loadError": "Les liens publics ne peuvent pas être chargés pour le moment.",
+    "deletedPage": "Page supprimée",
+    "neverOpened": "Jamais",
+    "column": {
+      "page": "Page",
+      "status": "Statut",
+      "scope": "Ouvre",
+      "created": "Créé",
+      "expires": "Expire",
+      "views": "Vues",
+      "lastOpened": "Dernière ouverture",
+      "actions": "Actions"
+    }
+  },
+  "settings": {
+    "menuLabel": "Liens publics",
+    "pageTitle": "Liens publics",
+    "sectionTitle": "Liens publics vers des pages",
+    "sectionDescription": "Avec les liens publics, les éditeurs peuvent partager une page, ou une page et ses sous-pages, avec des personnes sans compte. Toute personne disposant d'un lien peut lire ce qu'il couvre.",
+    "statusOn": "Les liens publics sont activés. Les éditeurs peuvent créer des liens et les liens existants s'ouvrent.",
+    "statusOff": "Les liens publics sont désactivés. Aucun lien ne s'ouvre et aucun nouveau lien ne peut être créé.",
+    "keptNote": "La désactivation conserve les liens existants : ils restent listés sur leurs pages, peuvent toujours être révoqués et fonctionnent à nouveau lorsque les liens publics sont réactivés.",
+    "enableButton": "Activer les liens publics",
+    "disableButton": "Désactiver les liens publics",
+    "confirmTitle": "Activer les liens publics ?",
+    "confirmDescription": "Les éditeurs pourront créer des liens publics. Les liens créés auparavant et non révoqués s'ouvrent à nouveau pour toute personne qui les possède.",
+    "confirmAction": "Activer",
+    "cancel": "Annuler",
+    "enabledToast": "Les liens publics sont maintenant activés",
+    "disabledToast": "Les liens publics sont maintenant désactivés",
+    "updateError": "Impossible de modifier les liens publics",
+    "envManagedTitle": "Défini par la configuration de l'environnement",
+    "envManagedDescription": "Les liens publics sont contrôlés sur cette instance par LEAFWIKI_ENABLE_SHARE_LINKS / --enable-share-links et ne peuvent être modifiés que là.",
+    "unavailable": "Les liens publics ne sont pas disponibles sur cette instance : --enable-share-links=false (LEAFWIKI_ENABLE_SHARE_LINKS=false) les désactive complètement. Supprimez ce paramètre pour pouvoir les modifier ici.",
+    "loadError": "Les paramètres des liens publics ne peuvent pas être chargés pour le moment."
+  }
+}

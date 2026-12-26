@@ -120,6 +120,16 @@ export async function setPublicAccess(enabled: boolean) {
   await api.dispose();
 }
 
+// setShareLinksEnabled switches share links on or off as admin (runtime
+// switch, ADR-0028; the e2e server doesn't pin them).
+export async function setShareLinksEnabled(admin: APIRequestContext, enabled: boolean) {
+  const resp = await admin.put('/api/admin/settings/share-links', {
+    headers: await csrfHeader(admin),
+    data: { enabled },
+  });
+  expect(resp.ok(), `share links enabled=${enabled}`).toBeTruthy();
+}
+
 // createNodeViaApi creates an empty page or section under parentId (null for
 // the root) and returns its id.
 export async function createNodeViaApi(

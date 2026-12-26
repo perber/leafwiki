@@ -86,6 +86,7 @@ Rules:
    | State store registration (`stateDBs` + `restore.SwappableStore`) | `internal/restore/swap.go`, `Wiki.StateStores` | a new SQLite store with real state joins snapshots and live restore ([ADR-0016](./adr/0016-state-store-registration.md)) |
    | Scoped readers (`ReadScope` + one reader per resource) | `internal/scopedread` | reading part of the wiki for a caller that may not see all of it ([ADR-0015](./adr/0015-scoped-read-boundary.md)) |
    | Dialog, panel-item and settings-section registries | `ui/leafwiki-ui/src/lib/registries/` | dialogs, sidebar panels, settings pages |
+   | Share dialog sections (`ShareDialogSection`) | `lib/registries/shareDialogSectionRegistry.ts`, registered in `lib/registries/index.tsx` | content of the "Share {{item}}" dialog (permalink, public links, …) ([ADR-0031](./adr/0031-share-dialog-sections.md)) |
    | Toolbar actions | `useToolbarActions` per feature | toolbar buttons |
    | Page panel sections (`PagePanelSection`) | `features/preview/pagePanelSection.ts`, composed in `features/viewer/PageViewer.tsx` | groups in the page side panel and its dropdown (headings, attachments, …) ([ADR-0021](./adr/0021-page-side-panel-sections.md)) |
 
@@ -321,6 +322,8 @@ the slice you are in, don't invent a new one.
   page. Decorate with the CSS Custom Highlight API (`CSS.highlights` plus `::highlight()`, as
   [`lib/scrollToSearchQuery.ts`](../../ui/leafwiki-ui/src/lib/scrollToSearchQuery.ts) does for
   the search match), or render the decoration through the Markdown pipeline.
+- Theme tokens: `--muted` is a text color (`text-muted`, `border-muted`); a subtle fill uses
+  `bg-muted-surface`, never `bg-muted`. `src/lib/theme-tokens.test.ts` enforces it.
 - Reuse `components/` (`BaseDialog`, `ListView`, `FormInput`, …) and `components/ui/` before
   building something new. Strings via i18n, form controls via shadcn (see `AGENTS.md`).
 

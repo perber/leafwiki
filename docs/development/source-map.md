@@ -360,7 +360,10 @@ shape for that domain.
   computed in one mapper (`creatorOf`). `PUT /api/admin/settings/share-links` switches share
   links on or off for admins in a browser session (`SetShareLinksEnabledUseCase`; 409
   `share_link_env_managed` when `--enable-share-links` pins them); it shares the
-  `/api/admin/settings` prefix with `instancesettings`. Registered next to `shares`, unless share
+  `/api/admin/settings` prefix with `instancesettings`. `GET /api/share-links/settings`
+  answers `{enabled, envManaged}` to editors and admins in a browser session
+  (`GetShareLinksSettingsUseCase`) so the UI can tell whether links can be created; it only
+  reports the switch, `sharing` still enforces it. Registered next to `shares`, unless share
   links are pinned off.
 - **`internal/wiki/apikeys`** — API key CRUD HTTP surface over `core/auth`'s `APIKeyService`.
 - **`internal/wiki/assets`** — per-page asset upload/list/delete HTTP surface over
@@ -455,8 +458,10 @@ light/dark mode application).
   `linkStatusStore.ts`).
 - **`features/page`** — page-level dialogs and utilities not owned by the editor/viewer:
   create/copy/move/delete dialogs, `SortPagesDialog.tsx`, `PageRefactorDialog.tsx` (bulk
-  link-refactor trigger UI), `SlugInputWithSuggestion.tsx`, `PermalinkDialog.tsx`/
-  `PermalinkRedirect.tsx`, `RootRedirect.tsx`.
+  link-refactor trigger UI), `SlugInputWithSuggestion.tsx`, `PermalinkDialog.tsx` (the
+  share dialog, renders the registered share dialog sections;
+  [ADR-0031](./adr/0031-share-dialog-sections.md)), `PermalinkSection.tsx` (its permalink
+  section), `PermalinkRedirect.tsx`, `RootRedirect.tsx`.
 - **`features/page-switcher`** — Cmd/Ctrl-K quick page switcher
   (`PageQuickSwitcherDialog.tsx`, `pageQuickSwitcher.ts`).
 - **`features/preview`** — markdown-to-HTML rendering pipeline used by both the editor's live
@@ -505,6 +510,11 @@ light/dark mode application).
   entry's `redirectFrom` keeps the old `/settings/toc-display` URL working), and `account/`
   (visible to every user: `AccountSettings.tsx`, `PreferencesPanel.tsx` with the language
   switcher, `AvatarPanel.tsx`, `ChangeOwnPasswordPanel.tsx`, `TotpPanel.tsx`).
+- **`features/sharelinks`** — share links (#1252): `PublicLinkSection.tsx`, the share dialog
+  section (create, the page's links, revoke), and `ShareLinksSettings.tsx`, the admin switch
+  under Settings > Public links (read-only when `--enable-share-links` pins it, an explanation
+  when pinned off). Both read the switch from `shareLinksStore.ts`, so an open dialog follows
+  a change made in the settings.
 - **`features/shortcuts`** — keyboard shortcuts help dialog (`ShortcutsDialog.tsx`), consumes
   `lib/shortcuts/shortcutCatalog.ts`.
 - **`features/sidebar`** — left navigation sidebar shell and its accordion sections
@@ -605,10 +615,12 @@ building new ones.
   `search.ts`, `snapshot.ts`, `tags.ts`, `userSettings.ts`, `users.ts`), each a thin `fetch`-based client mirroring the matching
   `internal/wiki/<domain>` route surface. `errors.ts` (`mapApiError` — translates backend
   `*LocalizedError` JSON shape into UI-facing errors/field errors).
-- **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts` (typed registries so
-  features self-register dialogs/sidebar-panel-items without a central switch statement),
-  `index.tsx` (the actual registration calls, plus icon/shortcut wiring), `lazy-dialogs.tsx`
-  (code-split dialog imports).
+- **`lib/registries/*`** — `dialogRegistry.ts`/`panelItemRegistry.ts`/
+  `shareDialogSectionRegistry.ts` (typed registries so features self-register
+  dialogs/sidebar-panel-items/share dialog sections without a central switch statement;
+  share dialog sections: [ADR-0031](./adr/0031-share-dialog-sections.md)), `index.tsx` (the
+  actual registration calls, plus icon/shortcut wiring), `lazy-dialogs.tsx` (code-split
+  dialog imports).
 - **`lib/shortcuts/shortcutCatalog.ts`** — canonical list of keyboard shortcuts with metadata,
   consumed by both `features/shortcuts` (help dialog) and `stores/hotkeys.ts`.
 - **`lib/i18n.ts`** — `react-i18next` setup. Uses `import.meta.glob('../locales/*/*.json', {

@@ -137,3 +137,16 @@ export function buildViewUrl(pathname: string): string {
   if (pathname.startsWith('/history/')) return pathname.slice('/history'.length)
   return pathname
 }
+
+/**
+ * Builds the absolute browser URL for a route path: origin, configured base
+ * path and the path. Without a window (no browser), returns the path with the
+ * base path only.
+ */
+export function toAbsoluteUrl(routePath: string): string {
+  const path = withBasePath(routePath)
+  if (typeof window === 'undefined') {
+    return path
+  }
+  return new URL(path, window.location.origin).toString()
+}

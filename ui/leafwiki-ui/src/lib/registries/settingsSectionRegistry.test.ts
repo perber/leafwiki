@@ -131,36 +131,29 @@ describe('settingsSections gating (regression for the pre-registry backup/snapsh
     ).toBe(true)
   })
 
-  it('gates snapshots behind snapshotEnabled', () => {
-    const snapshots = settingsSections.find((s) => s.id === 'snapshots')!
-    expect(
-      isSectionVisible(snapshots, { ...baseCtx, snapshotEnabled: false }),
-    ).toBe(false)
-    expect(
-      isSectionVisible(snapshots, { ...baseCtx, snapshotEnabled: true }),
-    ).toBe(true)
+  it.each([
+    { id: 'snapshots', flag: 'snapshotEnabled' },
+    { id: 'api-keys', flag: 'enableApiKeyManagement' },
+  ] as const)('gates $id behind $flag', ({ id, flag }) => {
+    const section = settingsSections.find((s) => s.id === id)!
+    expect(isSectionVisible(section, { ...baseCtx, [flag]: false })).toBe(false)
+    expect(isSectionVisible(section, { ...baseCtx, [flag]: true })).toBe(true)
   })
 
-  it('shows public-access to admins and hides it from editors, with no feature flag gate', () => {
-    const publicAccess = settingsSections.find((s) => s.id === 'public-access')!
-    expect(publicAccess.isEnabled).toBeUndefined()
-    expect(isSectionVisible(publicAccess, { ...baseCtx, role: 'admin' })).toBe(
-      true,
-    )
-    expect(isSectionVisible(publicAccess, { ...baseCtx, role: 'editor' })).toBe(
-      false,
-    )
-  })
-
-  it('gates api-keys behind enableApiKeyManagement', () => {
-    const apiKeys = settingsSections.find((s) => s.id === 'api-keys')!
-    expect(
-      isSectionVisible(apiKeys, { ...baseCtx, enableApiKeyManagement: false }),
-    ).toBe(false)
-    expect(
-      isSectionVisible(apiKeys, { ...baseCtx, enableApiKeyManagement: true }),
-    ).toBe(true)
-  })
+  // Pinned or env-managed states are explained inside these sections.
+  it.each(['public-access', 'share-links'])(
+    'shows %s to admins and hides it from editors, with no feature flag gate',
+    (id) => {
+      const section = settingsSections.find((s) => s.id === id)!
+      expect(section.isEnabled).toBeUndefined()
+      expect(isSectionVisible(section, { ...baseCtx, role: 'admin' })).toBe(
+        true,
+      )
+      expect(isSectionVisible(section, { ...baseCtx, role: 'editor' })).toBe(
+        false,
+      )
+    },
+  )
 
   it('hides users when editorLimit is 1 (a Solo plan can never have a second editor)', () => {
     const users = settingsSections.find((s) => s.id === 'users')!
@@ -191,6 +184,7 @@ describe('settingsSections gating (regression for the pre-registry backup/snapsh
       'public-access',
       'display',
       'brokenLinks',
+      'share-links',
     ]
     for (const id of adminOnlyIds) {
       const s = settingsSections.find((sec) => sec.id === id)!

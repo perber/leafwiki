@@ -85,8 +85,8 @@
     "urlLabel": "永久链接",
     "copyLink": "复制链接",
     "openLink": "打开链接",
-    "purposeNote": "这是一个永久内部链接。即使页面被重命名或移动也依然有效，可放心收藏或被其他页面引用。",
-    "accessNote": "它不是公开链接。除非整个 Wiki 设为公开访问，否则收件人仍需登录才能打开。LeafWiki 无法在保持其他页面私密的同时单独公开某个页面。"
+    "purposeNote": "内部链接，页面重命名或移动后仍然有效。",
+    "accessNote": "非公开链接：除非 Wiki 设为公开，否则需登录才能打开。"
   },
   "createByPathDialog": {
     "createdToast": "页面创建成功",
