@@ -219,7 +219,135 @@ Open `https://wiki.example.com/wiki/` and confirm that the page and its CSS/Java
 
 ---
 
-## 7. Auto-Renew SSL Certificates
+## 7. Share links behind a proxy that requires a login
+
+Skip this section unless [share links](../share-links.md) are on (experimental: switched on under Settings → Public links, or pinned with `--enable-share-links`) and the proxy in front of LeafWiki asks every visitor to log in, for example nginx with `auth_request` or oauth2-proxy. A share link is opened by people without an account, so the proxy has to let these requests through without a login:
+
+| Path | What it is |
+|---|---|
+| `/s/…` | the share link viewer (the token is in the URL) |
+| `/api/shared/…` | the pages, navigation and files the viewer reads through the link |
+| `/static/…` | the app's JavaScript and CSS |
+| `/api/config`, `/api/branding` | settings and branding the app loads at start |
+| `/branding/…`, `/favicon.svg`, `/favicon.ico`, `/custom.css` | logo, icons and the custom stylesheet |
+| `/api/auth/me` (GET), `/api/auth/refresh-token` (POST) | the calls the app makes at start to learn who is logged in |
+
+With `LEAFWIKI_BASE_PATH`, put the base path in front of every path (`/wiki/s/…`).
+
+Two rules keep this safe:
+
+- **Never forward an identity on these paths that the client sent.** If LeafWiki reads the user from a header (`--enable-http-remote-user`), clear that header on every location below, otherwise a visitor could send `Remote-User: admin` past the login. Clear every identity header you configured, also the one from `--http-remote-user-email-header-name`.
+- **Keep LeafWiki's own access control on.** These paths answer anonymously only what LeafWiki allows anonymous visitors. Do not rely on the proxy alone with `--disable-auth`.
+
+LeafWiki answers below `/s/` and `/api/shared/` with `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` and `Cache-Control: no-store` and logs only `/s/…` and the route template instead of the token. Don't let the proxy cache these responses or write the full URL into its own logs. nginx's default `access_log` does, so turn it off for those locations as below, or use a log format without `$request`; nginx's `error_log` still names the request (`request: "GET /s/<token> …"`) when LeafWiki can't be reached, so keep that file as private as the links. oauth2-proxy logs every request with its URL unless you pass `--request-logging=false`.
+
+### nginx with `auth_request` (oauth2-proxy as the auth service)
+
+This extends the HTTPS `server` block from step 5. It assumes oauth2-proxy listens on `127.0.0.1:4180` with `--set-xauthrequest` and LeafWiki runs with `--enable-http-remote-user` and `--trusted-proxy-ips=127.0.0.1`. Put the shared proxy settings into a snippet, because a location that sets one `proxy_set_header` inherits none from the server block:
+
+```nginx
+# /etc/nginx/snippets/leafwiki-proxy.conf
+proxy_pass         http://127.0.0.1:8080;
+proxy_http_version 1.1;
+proxy_set_header   Host              $host;
+proxy_set_header   X-Real-IP         $remote_addr;
+proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+proxy_set_header   X-Forwarded-Proto $scheme;
+```
+
+```nginx
+location /oauth2/ {
+    proxy_pass       http://127.0.0.1:4180;
+    proxy_set_header Host                    $host;
+    proxy_set_header X-Real-IP               $remote_addr;
+    proxy_set_header X-Auth-Request-Redirect $request_uri;
+}
+
+location = /oauth2/auth {
+    internal;
+    proxy_pass              http://127.0.0.1:4180;
+    proxy_set_header        Host            $host;
+    proxy_set_header        X-Real-IP       $remote_addr;
+    proxy_set_header        X-Forwarded-Uri $request_uri;
+    proxy_set_header        Content-Length  "";
+    proxy_pass_request_body off;
+}
+
+# Share links and what the app needs to start: no login, no identity.
+location ~ ^/(s|api/shared|static|branding)(/|$) {
+    # nginx matches the decoded, cleaned path but forwards the path as sent;
+    # refuse a request whose original path doesn't start the same way.
+    if ($request_uri !~ "^/(s|api/shared|static|branding)(/|\?|$)") {
+        return 404;
+    }
+    access_log off;
+    include          snippets/leafwiki-proxy.conf;
+    proxy_set_header Remote-User "";
+}
+
+location ~ ^/(api/config|api/branding|favicon\.svg|favicon\.ico|custom\.css)$ {
+    if ($request_uri !~ "^/(api/config|api/branding|favicon\.svg|favicon\.ico|custom\.css)(\?|$)") {
+        return 404;
+    }
+    include          snippets/leafwiki-proxy.conf;
+    proxy_set_header Remote-User "";
+}
+
+# Who is logged in: with a login the identity is forwarded, without one
+# LeafWiki answers "not logged in" instead of the proxy redirecting.
+location ~ ^/api/auth/(me|refresh-token)$ {
+    if ($request_uri !~ "^/api/auth/(me|refresh-token)(\?|$)") {
+        return 404;
+    }
+    auth_request     /oauth2/auth;
+    auth_request_set $leafwiki_user $upstream_http_x_auth_request_user;
+    error_page       401 = @leafwiki_anonymous;
+    include          snippets/leafwiki-proxy.conf;
+    proxy_set_header Remote-User $leafwiki_user;
+}
+
+location @leafwiki_anonymous {
+    include          snippets/leafwiki-proxy.conf;
+    proxy_set_header Remote-User "";
+}
+
+# Everything else needs a login.
+location / {
+    auth_request     /oauth2/auth;
+    auth_request_set $leafwiki_user $upstream_http_x_auth_request_user;
+    error_page       401 =403 /oauth2/sign_in;
+    include          snippets/leafwiki-proxy.conf;
+    proxy_set_header Remote-User $leafwiki_user;
+}
+```
+
+If LeafWiki uses its own login form behind the proxy instead of `--enable-http-remote-user`, drop the `Remote-User` lines, the `auth_request_set` lines and the `@leafwiki_anonymous` location, and let `/api/auth/me` and `/api/auth/refresh-token` through like `/api/config`.
+
+### oauth2-proxy as the reverse proxy
+
+When oauth2-proxy itself forwards to LeafWiki (`--upstream=http://127.0.0.1:8080`), list the paths as routes that skip the login. Anchor every pattern with `^`, so a path that only contains `/s/` further down still needs a login:
+
+```bash
+oauth2-proxy \
+  --upstream=http://127.0.0.1:8080 \
+  --skip-auth-route='GET=^/s(/|$)' \
+  --skip-auth-route='GET=^/api/shared/' \
+  --skip-auth-route='GET=^/static/' \
+  --skip-auth-route='GET=^/branding/' \
+  --skip-auth-route='GET=^/(api/config|api/branding|favicon\.svg|favicon\.ico|custom\.css)$' \
+  --skip-auth-strip-headers=true \
+  --pass-user-headers=true \
+  --request-logging=false
+  # plus your provider and cookie settings
+```
+
+With `--enable-http-remote-user`, run LeafWiki with `--http-remote-user-header-name=X-Forwarded-User` (and `--http-remote-user-email-header-name=X-Forwarded-Email` if you use it), the headers `--pass-user-headers=true` sets. oauth2-proxy never sets or removes LeafWiki's default `Remote-User`, so with that default a client-sent `Remote-User` would reach LeafWiki on every route. `--skip-auth-strip-headers=true` removes only the headers oauth2-proxy itself injects (`X-Forwarded-User`, `X-Forwarded-Email`, …) when a client sends them on a skipped route. `--request-logging=false` keeps the token URLs out of oauth2-proxy's request log; alternatively use a `--request-logging-format` without `{{.RequestURI}}`. oauth2-proxy forwards no identity on a skipped route, so with `--enable-http-remote-user` leave `/api/auth/me` behind the login: for a visitor without a login that call fails, and the app carries on as not logged in. With LeafWiki's own login form, also skip `--skip-auth-route='^/api/auth/(me|refresh-token)$'`.
+
+With `LEAFWIKI_BASE_PATH=/wiki`, write `^/wiki/s(/|$)` and so on.
+
+---
+
+## 8. Auto-Renew SSL Certificates
 
 Certbot installs a renewal timer automatically.  
 You can test it with:

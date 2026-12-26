@@ -1,10 +1,11 @@
 import { versionAssetSrc } from '@/lib/assetSrc'
-import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
-import { useDialogsStore } from '@/stores/dialogs'
 import { useMemo } from 'react'
+import type { PreviewLinkResolver } from './previewLinkResolver'
+import { wikiLinkResolver } from './wikiLinkResolver'
 
 type MarkdownImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   resolveAssetUrl?: (src: string) => string
+  linkResolver?: PreviewLinkResolver
 }
 
 function shouldOpenPreview(e: React.MouseEvent<HTMLImageElement>) {
@@ -23,9 +24,9 @@ export function MarkdownImage({
   alt,
   width,
   resolveAssetUrl,
+  linkResolver = wikiLinkResolver,
   ...rest
 }: MarkdownImageProps) {
-  const openDialog = useDialogsStore((s) => s.openDialog)
   const resolvedSrc = useMemo(
     () => resolveAssetUrl?.(src) ?? src,
     [resolveAssetUrl, src],
@@ -85,7 +86,7 @@ export function MarkdownImage({
         }
 
         e.preventDefault()
-        openDialog(DIALOG_IMAGE_PREVIEW, { src: versionedSrc, alt })
+        linkResolver.openImage({ src: versionedSrc, alt })
       }}
     />
   )

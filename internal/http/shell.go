@@ -43,6 +43,9 @@ import (
 //     that always come last, so admin code can override everything else.
 //   - Status codes other than 200 for the shell (404/410) belong in ShellParts
 //     once needed, not in a responder that re-renders the shell.
+//   - Below a capability prefix (RouterContext.CapabilityShellPath, ADR-0029)
+//     the URL carries a secret: no responder or registered contributor runs
+//     and InjectCodeInHeader is left out; only the custom stylesheet stays.
 
 // DefaultSiteName is the shell's site name when branding has none configured.
 const DefaultSiteName = "LeafWiki"
@@ -127,31 +130,59 @@ type shellHandler struct {
 	getFaviconFile func() string
 	responders     []ShellResponder
 	contributors   []ShellContributor // registered ones, then the built-ins
-	csp            string             // document policy, see shellCSP; "" sends none
-	embedded       bool               // index.html is served; without it gin's default 404 stays
-	index          string
-	indexErr       error
+	// capabilityContributors and capabilityCSP render the shell below a
+	// capability prefix: the custom stylesheet only, and the policy without
+	// header code (ADR-0029).
+	capabilityContributors []ShellContributor
+	capabilityCSP          string
+	capabilities           *capabilityPrefixes
+	csp                    string // document policy, see shellCSP; "" sends none
+	embedded               bool   // index.html is served; without it gin's default 404 stays
+	index                  string
+	indexErr               error
 }
 
-func newShellHandler(cfg FrontendConfig, opts RouterOptions, customStylesheetPath string) *shellHandler {
+// newShellHandler builds the fallback handler. capabilities are the router's
+// capability prefixes; nil means there are none.
+func newShellHandler(cfg FrontendConfig, opts RouterOptions, customStylesheetPath string, capabilities *capabilityPrefixes) *shellHandler {
 	csp := shellCSP(opts)
 	if csp != "" && !strings.Contains(csp, "script-src") {
 		slog.Default().Warn("inject-code-in-header contains script; the page policy does not restrict scripts to the wiki's origin",
 			"component", "http")
 	}
+	stylesheet := headContributor(template.HTML(buildCustomStylesheetTag(opts.BasePath, customStylesheetPath)))
+	// No header code is served below a capability prefix, so its policy is
+	// the one without it; every other option still applies.
+	withoutHeaderCode := opts
+	withoutHeaderCode.InjectCodeInHeader = ""
 	contributors := append([]ShellContributor{}, cfg.ShellContributors...)
 	contributors = append(contributors,
-		headContributor(template.HTML(buildCustomStylesheetTag(opts.BasePath, customStylesheetPath))),
+		stylesheet,
 		headContributor(template.HTML(opts.InjectCodeInHeader)), // admin-provided header code is trusted by design
 	)
 	return &shellHandler{
-		basePath:       opts.BasePath,
-		getSiteName:    cfg.GetSiteName,
-		getFaviconFile: cfg.GetFaviconFile,
-		responders:     cfg.ShellResponders,
-		contributors:   contributors,
-		csp:            csp,
+		basePath:               opts.BasePath,
+		getSiteName:            cfg.GetSiteName,
+		getFaviconFile:         cfg.GetFaviconFile,
+		responders:             cfg.ShellResponders,
+		contributors:           contributors,
+		capabilityContributors: []ShellContributor{stylesheet},
+		capabilityCSP:          shellCSP(withoutHeaderCode),
+		capabilities:           capabilities,
+		csp:                    csp,
 	}
+}
+
+// shellFor returns the responders, contributors and page policy for the
+// answer to urlPath. Below a capability prefix the URL carries a secret
+// (ADR-0029): no responder or registered contributor sees it and no admin
+// header code runs next to it, so only the custom stylesheet is left and the
+// policy restricts scripts to the wiki's origin.
+func (h *shellHandler) shellFor(urlPath string) ([]ShellResponder, []ShellContributor, string) {
+	if h.capabilities.match(urlPath) != "" {
+		return nil, h.capabilityContributors, h.capabilityCSP
+	}
+	return h.responders, h.contributors, h.csp
 }
 
 func headContributor(head template.HTML) ShellContributor {
@@ -187,10 +218,11 @@ func (h *shellHandler) serve(c *gin.Context) {
 		return
 	}
 	req := ShellRequest{Request: c.Request, RoutePath: routePath, BasePath: h.basePath}
-	if h.csp != "" {
+	responders, contributors, csp := h.shellFor(c.Request.URL.Path)
+	if csp != "" {
 		// Before the responders, so a redirect or the not-embedded 404 for a
 		// shell route carries the same policy as the document.
-		c.Writer.Header().Set("Content-Security-Policy", h.csp)
+		c.Writer.Header().Set("Content-Security-Policy", csp)
 	}
 	if c.Request.Method == http.MethodHead {
 		// Responders and the shell write as for GET; only the body is dropped.
@@ -203,7 +235,7 @@ func (h *shellHandler) serve(c *gin.Context) {
 	// gin presets 404 on the fallback route; give responders stdlib semantics
 	// (Write without WriteHeader means 200) and restore it when all decline.
 	c.Status(http.StatusOK)
-	for _, r := range h.responders {
+	for _, r := range responders {
 		if r.RespondShell(c.Writer, req) {
 			return
 		}
@@ -217,7 +249,7 @@ func (h *shellHandler) serve(c *gin.Context) {
 	if h.indexErr != nil {
 		return
 	}
-	doc, noCache, vary := h.render(req)
+	doc, noCache, vary := h.render(req, contributors)
 	if noCache {
 		c.Writer.Header().Set("Cache-Control", "no-cache")
 	}
@@ -231,14 +263,14 @@ func (h *shellHandler) serve(c *gin.Context) {
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(doc))
 }
 
-// render returns the shell document, whether a contributor asked for
-// Cache-Control: no-cache and the Vary fields contributors named.
-func (h *shellHandler) render(req ShellRequest) (doc string, noCache bool, vary []string) {
+// render returns the shell document built from contributors, whether one
+// asked for Cache-Control: no-cache and the Vary fields they named.
+func (h *shellHandler) render(req ShellRequest, contributors []ShellContributor) (doc string, noCache bool, vary []string) {
 	ctx := req.Request.Context()
 	var title string
 	var body strings.Builder
 	var heads []template.HTML
-	for _, contributor := range h.contributors {
+	for _, contributor := range contributors {
 		parts := contributor.ContributeShell(ctx, req)
 		noCache = noCache || parts.NoCache
 		vary = append(vary, parts.Vary...)

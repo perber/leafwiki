@@ -149,3 +149,7 @@ Contract for responders and contributors:
   Markdown responder survives). `httpinternal.AddVary` is that rule, shared by responders and
   the router. HEAD gets the same header. `ShellParts` is no longer comparable with `==`.
   No output changes until a contributor sets the field.
+- **2026-12 (#1252, capability shell paths):** below a prefix registered with
+  `RouterContext.CapabilityShellPath` the URL carries a secret, so no responder or registered
+  contributor runs there and `InjectCodeInHeader` is left out; the custom stylesheet stays,
+  see [ADR-0029](./0029-capability-shell-paths.md).

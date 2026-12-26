@@ -103,6 +103,18 @@ func (ctx RouterContext) CapabilityGroup(path string) *gin.RouterGroup {
 	return g
 }
 
+// CapabilityShellPath marks BasePath+path, outside "/api", as an SPA route
+// whose URL carries a secret, like the share link viewer's "/s/<token>"
+// (ADR-0029). It registers no route: the SPA shell answers below the path as
+// for any deep link, hardened like a capability group. The answer carries
+// no-referrer, noindex and no-store, the access log shows only the prefix, no
+// URL below it is redirected, and the shell runs none of the registered
+// responders and contributors and leaves out InjectCodeInHeader; the custom
+// stylesheet stays. The path is matched as a whole segment, ignoring case.
+func (ctx RouterContext) CapabilityShellPath(path string) {
+	ctx.capabilities.add(ctx.Opts.BasePath + path)
+}
+
 func capabilityGuard(c *gin.Context) {
 	c.Set(capabilityRequestKey, true)
 	setCapabilityHeaders(c.Writer.Header())

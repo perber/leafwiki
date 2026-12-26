@@ -1,0 +1,26 @@
+{
+  "loading": {
+    "srOnly": "Cargando la página compartida…"
+  },
+  "unavailable": {
+    "title": "Este enlace no está disponible",
+    "description": "Es posible que el enlace haya caducado o se haya revocado, o que la página ya no exista. Pide un enlace nuevo a la persona que lo compartió."
+  },
+  "tooManyAttempts": {
+    "description": "Se han abierto demasiados enlaces no válidos desde tu red. Inténtalo de nuevo en unos minutos."
+  },
+  "restoring": {
+    "description": "La wiki se está restaurando. Inténtalo de nuevo en un momento."
+  },
+  "failed": {
+    "description": "No se pudo cargar la página. Inténtalo de nuevo más tarde."
+  },
+  "nav": {
+    "label": "Páginas de este enlace",
+    "open": "Mostrar páginas",
+    "close": "Ocultar páginas",
+    "expand": "Expandir {{title}}",
+    "collapse": "Contraer {{title}}",
+    "untitled": "Página sin título"
+  }
+}

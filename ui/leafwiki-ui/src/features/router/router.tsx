@@ -9,6 +9,8 @@ import {
   PermalinkRedirect,
   ResetPasswordPage,
   RootRedirect,
+  SharedLinkUnavailablePage,
+  SharedViewPage,
 } from './lazy-routes'
 import { settingsSections } from '@/lib/registries/settingsSectionRegistry'
 import ExternalRedirect from '../auth/ExternalRedirect'
@@ -152,6 +154,20 @@ export const createLeafWikiRouter = (
             <PermalinkRedirect />
           </AuthWrapper>
         ),
+      },
+      {
+        // Share links (#1252): the token is the only authorization, so the
+        // viewer stays outside the auth wrappers for every configuration and
+        // never redirects to a login page.
+        path: '/s/:token/:pageId?',
+        element: <SharedViewPage />,
+      },
+      {
+        // Every other path under /s (/s, /s/, extra segments) is no share
+        // link either, and must not fall through to a wiki page and its
+        // login redirect.
+        path: '/s/*',
+        element: <SharedLinkUnavailablePage />,
       },
       {
         path: '*',

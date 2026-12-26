@@ -1,0 +1,26 @@
+{
+  "loading": {
+    "srOnly": "Chargement de la page partagée…"
+  },
+  "unavailable": {
+    "title": "Ce lien n'est pas disponible",
+    "description": "Le lien a peut-être expiré ou été révoqué, ou la page n'existe plus. Demandez un nouveau lien à la personne qui l'a partagé."
+  },
+  "tooManyAttempts": {
+    "description": "Trop de liens invalides ont été ouverts depuis votre réseau. Réessayez dans quelques minutes."
+  },
+  "restoring": {
+    "description": "Le wiki est en cours de restauration. Réessayez dans un instant."
+  },
+  "failed": {
+    "description": "La page n'a pas pu être chargée. Réessayez plus tard."
+  },
+  "nav": {
+    "label": "Pages de ce lien",
+    "open": "Afficher les pages",
+    "close": "Masquer les pages",
+    "expand": "Développer {{title}}",
+    "collapse": "Réduire {{title}}",
+    "untitled": "Page sans titre"
+  }
+}

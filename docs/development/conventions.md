@@ -78,6 +78,7 @@ Rules:
    |---|---|---|
    | `RouteRegistrar` | `internal/http/registrar.go` | each slice registers its own routes |
    | `RouterContext.CapabilityGroup` | `internal/http/registrar.go` | read-only routes whose URL secret is the authorization (share links); no identity, hardened, never logged ([ADR-0019](./adr/0019-capability-routes-without-identity.md)) |
+   | `RouterContext.CapabilityShellPath` | `internal/http/registrar.go` | SPA routes whose URL carries a secret (the share link viewer's `/s`); the shell there is hardened, never logged, without responders, contributors or `InjectCodeInHeader` ([ADR-0029](./adr/0029-capability-shell-paths.md)) |
    | `PageSideEffect` | `internal/wiki/pagesave` | reactions to page create/update/move/delete/restore |
    | `ShellResponder` / `ShellContributor` on `FrontendConfig` | `internal/http/shell.go` | the HTML document served for SPA routes: title, head and `#root` markup, or another response ([ADR-0017](./adr/0017-spa-shell-contributors.md)) |
    | Top-level URL namespace (`serverTopLevelSegments`, `reserved_top_level_spa_routes.json`) | `internal/http/reserved_top_level.go` | a new top-level route reserves its first segment as a root slug; the composition root injects it into the tree ([ADR-0027](./adr/0027-reserved-top-level-segments.md)) |
@@ -86,8 +87,10 @@ Rules:
    | State store registration (`stateDBs` + `restore.SwappableStore`) | `internal/restore/swap.go`, `Wiki.StateStores` | a new SQLite store with real state joins snapshots and live restore ([ADR-0016](./adr/0016-state-store-registration.md)) |
    | Scoped readers (`ReadScope` + one reader per resource) | `internal/scopedread` | reading part of the wiki for a caller that may not see all of it ([ADR-0015](./adr/0015-scoped-read-boundary.md)) |
    | Dialog, panel-item and settings-section registries | `ui/leafwiki-ui/src/lib/registries/` | dialogs, sidebar panels, settings pages |
+   | Share dialog sections (`ShareDialogSection`) | `lib/registries/shareDialogSectionRegistry.ts`, registered in `lib/registries/index.tsx` | content of the "Share {{item}}" dialog (permalink, public links, …) ([ADR-0031](./adr/0031-share-dialog-sections.md)) |
    | Toolbar actions | `useToolbarActions` per feature | toolbar buttons |
    | Page panel sections (`PagePanelSection`) | `features/preview/pagePanelSection.ts`, composed in `features/viewer/PageViewer.tsx` | groups in the page side panel and its dropdown (headings, attachments, …) ([ADR-0021](./adr/0021-page-side-panel-sections.md)) |
+   | Preview link resolver (`PreviewLinkResolver`) | `features/preview/previewLinkResolver.ts`, passed to `MarkdownPreview` as `linkResolver`; default `features/preview/wikiLinkResolver.ts` | where page links, wikilinks, assets and image clicks in rendered Markdown lead, per audience (wiki, shared view) ([ADR-0030](./adr/0030-preview-link-resolver.md)) |
 
 2. **No fitting seam → add the extension point first**, in its own PR, with the existing
    behaviour as its first user and no behaviour change. Then build the feature on it. A new
@@ -321,6 +324,8 @@ the slice you are in, don't invent a new one.
   page. Decorate with the CSS Custom Highlight API (`CSS.highlights` plus `::highlight()`, as
   [`lib/scrollToSearchQuery.ts`](../../ui/leafwiki-ui/src/lib/scrollToSearchQuery.ts) does for
   the search match), or render the decoration through the Markdown pipeline.
+- Theme tokens: `--muted` is a text color (`text-muted`, `border-muted`); a subtle fill uses
+  `bg-muted-surface`, never `bg-muted`. `src/lib/theme-tokens.test.ts` enforces it.
 - Reuse `components/` (`BaseDialog`, `ListView`, `FormInput`, …) and `components/ui/` before
   building something new. Strings via i18n, form controls via shadcn (see `AGENTS.md`).
 

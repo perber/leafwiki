@@ -1,4 +1,6 @@
 import { PDF_EXTENSIONS } from '@/lib/config'
+import { buildViewUrl, stripBasePath } from '@/lib/routePath'
+import { normalizeWikiRoutePath } from '@/lib/wikiPath'
 import { Children, ReactElement, ReactNode, isValidElement } from 'react'
 import { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 
@@ -125,4 +127,15 @@ export function findScrollParent(el: HTMLElement | null): HTMLElement | null {
     node = node.parentElement
   }
   return null
+}
+
+// Route path of the page a Markdown link sits on: the preview's `path`, or
+// the wiki page in the address bar when the preview has none.
+export function currentWikiRoutePath(path?: string): string {
+  let locationPath = window.location.pathname
+  const stripped = stripBasePath(locationPath)
+  if (stripped !== null) {
+    locationPath = stripped
+  }
+  return normalizeWikiRoutePath(path ?? buildViewUrl(locationPath))
 }

@@ -32,6 +32,11 @@ export const PublicAccessSettings = lazy(() =>
     default: m.PublicAccessSettings,
   })),
 )
+export const ShareLinksSettings = lazy(() =>
+  import('../settings/adminSections').then((m) => ({
+    default: m.ShareLinksSettings,
+  })),
+)
 export const SnapshotSettings = lazy(() =>
   import('../settings/adminSections').then((m) => ({
     default: m.SnapshotSettings,
@@ -64,3 +69,7 @@ export const PageHistoryPage = lazy(() => import('../page/PageHistoryPage'))
 export const PermalinkRedirect = lazy(() => import('../page/PermalinkRedirect'))
 export const RootRedirect = lazy(() => import('../page/RootRedirect'))
 export { default as PageViewer } from '../viewer/PageViewer'
+export const SharedViewPage = lazy(() => import('../sharedview/SharedViewPage'))
+export const SharedLinkUnavailablePage = lazy(
+  () => import('../sharedview/SharedLinkUnavailablePage'),
+)

@@ -341,7 +341,7 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 	}
 
 	// Unknown routes: shell responders, then the embedded SPA shell (see shell.go).
-	shell := newShellHandler(frontendCfg, opts, customStylesheetPath)
+	shell := newShellHandler(frontendCfg, opts, customStylesheetPath, capabilities)
 	if EmbedFrontend == "true" {
 		fsys, err := fs.Sub(frontend, "dist")
 		if err != nil {
@@ -365,7 +365,7 @@ func NewRouter(registrars []RouteRegistrar, frontendCfg FrontendConfig, opts Rou
 	}
 	engine.NoRoute(capabilities.hardenUnmatched, shell.serve)
 
-	return &Router{engine: engine, capabilities: capabilities, notFound: shell.writeNotFound}
+	return &Router{engine: engine, capabilities: capabilities, shell: shell}
 }
 
 // GetAndHead registers a route for GET and HEAD. Use it for every non-API GET
