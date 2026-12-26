@@ -322,6 +322,8 @@ the slice you are in, don't invent a new one.
   page. Decorate with the CSS Custom Highlight API (`CSS.highlights` plus `::highlight()`, as
   [`lib/scrollToSearchQuery.ts`](../../ui/leafwiki-ui/src/lib/scrollToSearchQuery.ts) does for
   the search match), or render the decoration through the Markdown pipeline.
+- Theme tokens: `--muted` is a text color (`text-muted`, `border-muted`); a subtle fill uses
+  `bg-muted-surface`, never `bg-muted`. `src/lib/theme-tokens.test.ts` enforces it.
 - Reuse `components/` (`BaseDialog`, `ListView`, `FormInput`, …) and `components/ui/` before
   building something new. Strings via i18n, form controls via shadcn (see `AGENTS.md`).
 
