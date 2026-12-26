@@ -73,3 +73,4 @@ Status values: `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded by 
 | [0026](./0026-search-ranks-where-before-how.md) | Search ranks where a query matches before how well it matches: title, headings, then text | Proposed |
 | [0027](./0027-reserved-top-level-segments.md) | The top-level URL namespace is declared in `internal/http` and injected into the tree | Proposed |
 | [0028](./0028-share-links-runtime-switch.md) | Share links are switched at runtime by an admin unless `--enable-share-links` pins them; only `ShareLinkService` reads the switch; views counted in memory and stored per UTC day in batches | Proposed |
+| [0031](./0031-share-dialog-sections.md) | The share dialog renders registered sections | Proposed |
