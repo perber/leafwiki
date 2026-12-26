@@ -28,6 +28,9 @@ vi.mock('@/lib/api/shareLinks', () => ({
 }))
 
 const SWITCHED_OFF = 'Public links are switched off on this wiki.'
+const ON = { enabled: true, envManaged: false }
+const OFF = { enabled: false, envManaged: false }
+const page = { id: 'page-1', slug: 'my-page', title: 'My Page' }
 
 function shareLink(id: string) {
   return {
@@ -55,25 +58,18 @@ beforeEach(() => {
 
 describe('PublicLinkSection', () => {
   it.each([
-    { name: 'switched on', settings: { enabled: true }, listed: true },
+    { name: 'switched on', settings: async () => ON, listed: true },
     // Switched off, existing links stay stored and revocable (#1252).
-    { name: 'switched off', settings: { enabled: false }, listed: true },
+    { name: 'switched off', settings: async () => OFF, listed: true },
     {
       name: 'unreadable',
-      settings: new ApiError('boom', 500),
+      settings: async () => Promise.reject(new ApiError('boom', 500)),
       listed: false,
     },
   ])(
     "lists the page's links when share links are $name: $listed",
     async ({ settings, listed }) => {
-      if (settings instanceof Error) {
-        fetchShareLinksSettings.mockRejectedValue(settings)
-      } else {
-        fetchShareLinksSettings.mockResolvedValue({
-          ...settings,
-          envManaged: false,
-        })
-      }
+      fetchShareLinksSettings.mockImplementation(settings)
 
       await renderSection()
 
@@ -105,10 +101,7 @@ describe('PublicLinkSection', () => {
     'refreshes the list after creating a link and $name',
     async ({ before, openFirst, heading, items }) => {
       const user = userEvent.setup()
-      fetchShareLinksSettings.mockResolvedValue({
-        enabled: true,
-        envManaged: false,
-      })
+      fetchShareLinksSettings.mockResolvedValue(ON)
       createShareLink.mockResolvedValue({ link: { id: 'l1' }, token: TOKEN })
       fetchPageShareLinks
         .mockResolvedValueOnce(before)
@@ -149,10 +142,7 @@ describe('PublicLinkSection', () => {
   })
 
   it('shows a notice when share links are switched off', async () => {
-    fetchShareLinksSettings.mockResolvedValue({
-      enabled: false,
-      envManaged: false,
-    })
+    fetchShareLinksSettings.mockResolvedValue(OFF)
 
     await renderSection()
 
@@ -188,10 +178,7 @@ describe('PublicLinkSection', () => {
   })
 
   it('keeps the last known state while reloading, so the dialog does not jump', async () => {
-    fetchShareLinksSettings.mockResolvedValueOnce({
-      enabled: false,
-      envManaged: false,
-    })
+    fetchShareLinksSettings.mockResolvedValueOnce(OFF)
     const first = await renderSection()
     first.unmount()
     fetchShareLinksSettings.mockReturnValueOnce(new Promise(() => {}))
@@ -204,10 +191,7 @@ describe('PublicLinkSection', () => {
 
   it('switches to the notice when creating answers share_link_disabled', async () => {
     const user = userEvent.setup()
-    fetchShareLinksSettings.mockResolvedValue({
-      enabled: true,
-      envManaged: false,
-    })
+    fetchShareLinksSettings.mockResolvedValue(ON)
     createShareLink.mockRejectedValue(
       new ApiLocalizedError({
         code: 'share_link_disabled',
@@ -227,8 +211,6 @@ describe('PublicLinkSection', () => {
 })
 
 describe('public link section registration', () => {
-  const page = { id: 'page-1', slug: 'my-page', title: 'My Page' }
-
   it.each([
     { name: 'an admin', role: 'admin', shown: true },
     { name: 'an editor', role: 'editor', shown: true },
@@ -244,10 +226,7 @@ describe('public link section registration', () => {
   })
 
   it('loads the section lazily into the dialog', async () => {
-    fetchShareLinksSettings.mockResolvedValue({
-      enabled: true,
-      envManaged: false,
-    })
+    fetchShareLinksSettings.mockResolvedValue(ON)
     const section = shareDialogSectionRegistry
       .getAllSections()
       .find((s) => s.id === 'public-link')!
@@ -260,8 +239,6 @@ describe('public link section registration', () => {
 })
 
 describe('public link section in the share dialog', () => {
-  const page = { id: 'page-1', slug: 'my-page', title: 'My Page' }
-
   function signIn(role: 'admin' | 'editor' | 'viewer') {
     useSessionStore.setState({
       user: {
@@ -275,12 +252,7 @@ describe('public link section in the share dialog', () => {
   }
 
   beforeEach(() => {
-    vi.clearAllMocks()
-    useShareLinksStore.setState(useShareLinksStore.getInitialState())
-    fetchShareLinksSettings.mockResolvedValue({
-      enabled: true,
-      envManaged: false,
-    })
+    fetchShareLinksSettings.mockResolvedValue(ON)
   })
 
   afterEach(() => {
