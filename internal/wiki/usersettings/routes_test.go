@@ -128,7 +128,7 @@ const (
 	csrfNone
 	// csrfMismatch sends the cookie and a header with another value.
 	csrfMismatch
-	// csrfCookieOnly sends only the cookie; the form field, if any, has to match.
+	// csrfCookieOnly sends only the cookie, no header.
 	csrfCookieOnly
 )
 
@@ -348,14 +348,14 @@ func TestUserSettingsRoutes_Put_Rejections(t *testing.T) {
 	test_utils.AssertResponse(t, f.get(f.viewerToken), http.StatusOK, defaultsJSON(f.viewerID))
 }
 
-// TestUserSettingsRoutes_PutWithFormToken_AnswersInvalidPayload pins that
-// the csrf_token form field is no way to send a PUT: a URL-encoded body
-// passes CSRF, but it is not JSON, so the handler answers 400.
-func TestUserSettingsRoutes_PutWithFormToken_AnswersInvalidPayload(t *testing.T) {
+// TestUserSettingsRoutes_PutWithFormToken_FailsCSRF pins that the
+// csrf_token form field is no substitute for the X-CSRF-Token header: a
+// URL-encoded body carrying it fails CSRF and changes nothing.
+func TestUserSettingsRoutes_PutWithFormToken_FailsCSRF(t *testing.T) {
 	f := newUserSettingsRouter(t, noSession, false)
 
 	rec := f.request(http.MethodPut, "/api/user-settings", f.viewerToken, "csrf_token="+csrfToken+"&language=de", "application/x-www-form-urlencoded", csrfCookieOnly)
-	test_utils.AssertResponse(t, rec, http.StatusBadRequest, invalidPayload)
+	test_utils.AssertResponse(t, rec, http.StatusForbidden, `{"error":"Invalid CSRF token"}`)
 	test_utils.AssertResponse(t, f.get(f.viewerToken), http.StatusOK, defaultsJSON(f.viewerID))
 }
 

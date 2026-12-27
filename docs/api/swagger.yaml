@@ -1017,7 +1017,7 @@ info:
   description: |-
     Development API of LeafWiki. This documentation is incomplete, experimental and may change before v1; only a few operations are described so far.
     API keys (Bearer authentication) are available only when LeafWiki runs with `--enable-api-key-management` and authentication enabled. Existing browser API routes are not newly hidden behind that flag.
-    Browser sessions use the access and refresh cookies (`__Host-leafwiki_at` and `__Host-leafwiki_rt` on secure connections, unprefixed names for allowed insecure development). Session writes are protected by CSRF double-submit: send the `X-CSRF-Token` header matching the CSRF cookie (the `csrf_token` form field is accepted as a fallback).
+    Browser sessions use the access and refresh cookies (`__Host-leafwiki_at` and `__Host-leafwiki_rt` on secure connections, unprefixed names for allowed insecure development). Session writes are protected by CSRF double-submit: send the `X-CSRF-Token` header matching the CSRF cookie. The token is accepted only in this header, not as a form field.
     The documented base path is the default mount. A deployment started with `--base-path=/wiki` prepends `/wiki` to every documented URL.
   license:
     name: MIT
@@ -1139,7 +1139,7 @@ paths:
       - application/json
       description: |-
         Creates a key that acts as the user userId, with the lesser of that user's role and the key's role (default viewer), and answers 201 with the stored key and its plaintext secret. The secret is shown only in this response: the server stores just a hash, so it can never be retrieved again; a lost secret means revoking the key and creating a new one. expiresAt is an RFC 3339 date-time in the future (any offset, answered in UTC); empty or omitted means the key never expires. The handler checks the body before it checks for API-key management, so an unusable body answers 400 also when API-key management is off.
-        Access: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF, and this route rejects keys anyway. The csrf_token form field is no alternative here: a form body passes CSRF but is not JSON, so it answers 400 api_key_invalid_request.
+        Access: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF, and this route rejects keys anyway.
       parameters:
       - description: Name, owner, and optionally role and expiry of the key
         in: body
@@ -1210,7 +1210,7 @@ paths:
     delete:
       description: |-
         Revokes the key with this ID, effective with the next request that uses it, and answers 204 without a body. The key stays in the list with revokedAt set; revoking it again answers 204 and keeps the first revocation time. An empty ID never reaches the handler: the router answers a plain-text 404.
-        Access: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF, and this route rejects keys anyway. The csrf_token form field is no alternative here: it is not read from a DELETE body.
+        Access: admin only, browser-session only (a cookie session or a reverse-proxy identity). An API key is rejected with 403, also an admin-scoped one, so keys cannot manage keys. Public access does not open it: anonymous callers get 401 also when public access is on. With authentication disabled (--disable-auth) the answer is 403, and without --enable-api-key-management an admin gets 403 api_keys_disabled. Every caller needs the CSRF cookie and a matching X-CSRF-Token header: a cookie session, a reverse-proxy identity, and also with --disable-auth; only a resolved API key skips CSRF, and this route rejects keys anyway.
       parameters:
       - description: API key ID
         in: path

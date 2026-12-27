@@ -137,6 +137,18 @@ func TestAPIDocs_Metadata_DescribesExperimentalAPI(t *testing.T) {
 			t.Errorf("info.description should mention %q: %q", want, desc)
 		}
 	}
+	// The CSRF token is read from the X-CSRF-Token header only; no
+	// description may offer the csrf_token form field as an alternative.
+	if !strings.Contains(desc, "accepted only in this header") || strings.Contains(desc, "fallback") {
+		t.Errorf("info.description should name the X-CSRF-Token header as the only way to send the CSRF token: %q", desc)
+	}
+	for path := range docObject(t, doc, "paths") {
+		for method, op := range docObject(t, doc, "paths", path) {
+			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
+				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
+			}
+		}
+	}
 
 	if got := docString(doc, "basePath"); got != "/api" {
 		t.Errorf("basePath = %q, want /api", got)
@@ -912,15 +924,6 @@ func TestAPIDocs_Branding_DescribeOperations(t *testing.T) {
 		desc := strings.ToLower(docString(docObject(t, doc, "paths", text.path, text.method), "description"))
 		if !strings.Contains(desc, text.want) {
 			t.Errorf("%s %s description should mention %q: %q", text.method, text.path, text.want, desc)
-		}
-	}
-
-	// The CSRF wording is the header only; the form field is no alternative.
-	for _, path := range []string{"/branding", "/branding/logo", "/branding/favicon"} {
-		for method, op := range docObject(t, doc, "paths", path) {
-			if strings.Contains(docString(op.(map[string]any), "description"), "csrf_token") {
-				t.Errorf("%s %s description must not mention the csrf_token form field", method, path)
-			}
 		}
 	}
 
