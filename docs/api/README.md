@@ -95,9 +95,9 @@ mean a route is public, so each operation states its access in its description.
   matters.
 - **CSRF**: writes (anything but GET/HEAD/OPTIONS) behind the standard auth groups need the
   CSRF cookie (`__Host-leafwiki_csrf`, or `leafwiki_csrf` for insecure development) **and** a
-  matching `X-CSRF-Token` header; the `csrf_token` form field is accepted as a fallback.
-  Login, TOTP login and refresh-token are *not* behind the CSRF middleware, and neither are
-  other pre-auth routes: describe the credentials or cookie they actually use. A request
+  matching `X-CSRF-Token` header. The token is accepted only in this header, not as a form
+  field. Login, TOTP login and refresh-token are *not* behind the CSRF middleware, and neither
+  are other pre-auth routes: describe the credentials or cookie they actually use. A request
   authenticated by a *resolved* API key skips CSRF; a merely present `Authorization` header
   does not.
 - **Session-only routes**: routes guarded by `RequireCookieSession` reject API keys with 403.

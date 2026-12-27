@@ -43,13 +43,12 @@ func CSRFMiddleware(csrf *CSRFCookie) gin.HandlerFunc {
 			return
 		}
 
-		// Expect token in header X-CSRF-Token, alternatively in form field csrf_token
+		// The token is read from the X-CSRF-Token header only. The middleware
+		// must not touch the body: parsing a form here would run before the
+		// route's own body handling and size limits.
 		headerToken := c.GetHeader("X-CSRF-Token")
-		if headerToken == "" {
-			headerToken = c.PostForm("csrf_token")
-		}
 
-		// No token in header/form or no match
+		// No token in header or no match
 		if headerToken == "" || subtle.ConstantTimeCompare([]byte(headerToken), []byte(cookieToken)) != 1 {
 			slog.Default().Warn("CSRF token invalid or does not match cookie")
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
